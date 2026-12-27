@@ -1,9 +1,6 @@
-import { maxLogReplyBytes } from './activity-log.js';
-import { encodedSize } from './bounded-text.js';
-
 // Match credential headers and common sensitive form names, regardless of case, spaces or separators.
 const privateName =
-  /authorization|cookie|password|passwd|passcode|secret|token|api.?key|private.?key|seed.?phrase|routing.?number|credit.?card|card.?number|cc[-_]\w|cvv|cvc|one.?time|security.?code|verification.?code|(?:^|[\s_-])(?:pin|otp|ssn)(?:$|[\s_-])/i;
+  /authorization|cookie|password|passwd|passcode|secret|token|api.?key|private.?key|seed.?phrase|routing.?number|credit.?card|card.?number|cc[-_](?:num|exp|csc|cvv|cvc|type|name|given|additional|family)|cvv|cvc|one.?time|security.?code|verification.?code|(?:^|[\s_-])(?:pin|otp|ssn)(?:$|[\s_-])/i;
 const masked = '[redacted]';
 
 export function redactHeaders(headers, base = '') {
@@ -41,9 +38,75 @@ export function unavailableBody(reason) {
   return { unavailable: reason };
 }
 
+// The largest single body kept for a request. A longer reply is stored whole as a session artifact.
+export const maxBodyBytes = 16 * 1024 * 1024;
+// All the captured bodies of one tab share this much memory. The oldest are released first.
+const maxRetainedBodyChars = 256 * 1024 * 1024;
+
+export function createBodyStore(limit = maxRetainedBodyChars) {
+  const held = [];
+  let total = 0;
+  return (details, side, size) => {
+    held.push({ details, side, size });
+    total += size;
+    while (total > limit && held.length > 1) {
+      const oldest = held.shift();
+      total -= oldest.size;
+      oldest.details[oldest.side] = unavailableBody('released to make room for newer bodies');
+    }
+  };
+}
+
+// Markup, scripts and prose. Their secrets can be found as text, unlike those of binary and tabular formats.
+const textTypes =
+  /^(?:text\/(?:html|plain|xml|css|markdown|javascript|ecmascript|event-stream)|application\/(?:xml|javascript|x-javascript|ecmascript|graphql|x-ndjson|jsonl)|.+\+xml)$/;
+// A body that is one long unbroken run of letters and digits is a bare token, as token endpoints return.
+const bareToken = /^\s*(?=[^\s\d]*\d)(?=[^\sa-z]*[a-z])[\w+/=.~-]{16,}\s*$/i;
+// Three base64url parts beginning with an encoded JSON object form a signed session token.
+const webToken = /\beyJ[\w-]+\.[\w-]+\.[\w-]+/g;
+// One start tag with its attributes, then its text and CDATA up to the next tag. Quoted values may hold ">".
+const markupTag =
+  /<([\w.:-]+)((?:\s+[^\s<>"'=/]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s<>"']+))?)*)(\s*\/?>)((?:[^<]|<!\[CDATA\[[\s\S]*?\]\]>)*)/g;
+// The attributes that say what a tag holds, and the attributes that hold it.
+const namingAttribute = /(?:^|\s)(?:name|id|type|autocomplete|property|itemprop)\s*=\s*("[^"]*"|'[^']*'|[^\s"'>]+)/gi;
+const holdingAttribute = /(\s(?:value|content)\s*=\s*)("[^"]*"|'[^']*'|[^\s"'>]+)/gi;
+
+// Mask what a password field, a token meta tag or a private XML element holds. Text redaction cannot tell.
+// A replace callback: the match, then its name, attributes, closing bracket and text.
+function redactTag(match, ...[name, attributes, close, text]) {
+  const names = [name, ...[...attributes.matchAll(namingAttribute)].map((found) => found[1])];
+  if (!names.some((value) => privateName.test(value.replace(/^["']|["']$/g, '')))) return match;
+  const safe = attributes.replace(holdingAttribute, `$1"${masked}"`);
+  return `<${name}${safe}${close}${text.trim() ? masked : text}`;
+}
+
+// A start tag that opens content, so not one that closes itself.
+const openingTag = /<([\w.:-]+)(?:\s[^<>]*)?(?<!\/)>/g;
+
+// A private element hides everything inside it. Without this, a secret held by its child elements would be shown.
+function redactNested(body) {
+  let shown = '';
+  let cursor = 0;
+  for (const { 0: tag, 1: name, index } of body.matchAll(openingTag)) {
+    const start = index + tag.length;
+    if (index < cursor || !privateName.test(name)) continue;
+    const end = body.indexOf(`</${name}`, start);
+    if (end < 0 || !body.slice(start, end).includes('<')) continue;
+    shown += body.slice(cursor, start) + masked;
+    cursor = end;
+  }
+  return shown + body.slice(cursor);
+}
+
+function redactTextBody(body) {
+  if (bareToken.test(body)) return { format: 'text', body: masked };
+  const markup = redactNested(body).replace(markupTag, redactTag);
+  return { format: 'text', body: redactText(markup).replace(webToken, masked) };
+}
+
 export function redactBody(body, contentType) {
   if (body === undefined) return unavailableBody('not captured');
-  if (encodedSize(body) > maxLogReplyBytes) return unavailableBody('exceeds diagnostic reply size');
+  if (body.length > maxBodyBytes) return unavailableBody('exceeds the largest retained body');
   const mime = String(contentType ?? '')
     .split(';')[0]
     .trim()
@@ -52,6 +115,7 @@ export function redactBody(body, contentType) {
   if (mime === 'application/x-www-form-urlencoded') {
     return { format: 'form', body: redactFormFields(body) };
   }
+  if (textTypes.test(mime)) return redactTextBody(body);
   return unavailableBody('content type cannot be redacted');
 }
 

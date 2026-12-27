@@ -203,14 +203,7 @@
         </div>
         <form id="prompt-form">
           <label class="sr-only" for="prompt"><span data-copy="messageAinsep"></span></label>
-          <textarea
-            id="prompt"
-            rows="2"
-            data-copy-placeholder="chatNeedsKey"
-            maxlength="4000"
-            required
-            disabled
-          ></textarea>
+          <textarea id="prompt" rows="2" data-copy-placeholder="chatNeedsKey" required disabled></textarea>
           <button id="chat-add-key" class="quiet" type="button">
             <svg class="panel-icon" aria-hidden="true"><use href="../core/panel/icons.svg#key"></use></svg
             ><span data-copy-part data-copy="openApiKeys"></span>
@@ -324,9 +317,7 @@
         <div class="settings" id="model-settings">
           <form id="model-form">
             <h3 id="key-form-title" data-copy="addKey"></h3>
-            <label
-              ><span data-copy="keyName"></span><input id="key-name" required maxlength="60" autocomplete="off" />
-            </label>
+            <label><span data-copy="keyName"></span><input id="key-name" required autocomplete="off" /> </label>
             <label
               ><span data-copy="provider"></span
               ><select id="provider">
@@ -352,9 +343,13 @@
               ><span data-copy="effort"></span
               ><select id="effort">
                 <option value="" data-copy="default" data-copy-label="providerDefault"></option>
+                <option value="none" data-copy="effortNone"></option>
+                <option value="minimal" data-copy="effortMinimal"></option>
                 <option value="low" data-copy="low"></option>
                 <option value="medium" data-copy="medium"></option>
                 <option value="high" data-copy="high"></option>
+                <option value="xhigh" data-copy="effortXhigh"></option>
+                <option value="max" data-copy="effortMax"></option>
               </select>
             </label>
             <p class="secondary"><span data-copy="modelEffortHelp"></span></p>
@@ -640,7 +635,7 @@
           ><span data-copy-part data-copy="recordWorkflow"></span>
         </button>
         <form class="settings workflow-editor" id="save-workflow" hidden>
-          <label><span data-copy="workflowName"></span><input id="workflow-name" required maxlength="80" /></label>
+          <label><span data-copy="workflowName"></span><input id="workflow-name" required /></label>
           <div class="actions">
             <button class="primary" type="submit">
               <svg class="panel-icon" aria-hidden="true"><use href="../core/panel/icons.svg#save"></use></svg
@@ -691,8 +686,8 @@
             ><span data-copy="newPageCheck"></span>
           </summary>
           <form id="check-form">
-            <label><span data-copy="name"></span><input id="check-name" required maxlength="80" /></label>
-            <label><span data-copy="textToLookFor"></span><input id="check-phrase" required maxlength="180" /></label>
+            <label><span data-copy="name"></span><input id="check-name" required /></label>
+            <label><span data-copy="textToLookFor"></span><input id="check-phrase" required /></label>
             <button class="primary" id="save-check" type="submit" disabled>
               <svg class="panel-icon" aria-hidden="true"><use href="../core/panel/icons.svg#save"></use></svg
               ><span data-copy-part data-copy="saveCheckForThisTab"></span>

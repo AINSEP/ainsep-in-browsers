@@ -1,4 +1,4 @@
-import { webUrl } from './urls.js';
+import { siteOf, webUrl } from './urls.js';
 
 const blankAddresses = new Set(['about:blank', 'about:srcdoc']);
 
@@ -16,6 +16,7 @@ export function frameSite(chain) {
   const owner = webUrl(chain.find((frame) => !blankAddress(frame))?.url);
   if (!owner) return undefined;
   const address = blankAddress(chain[0]);
-  if (address) return { site: owner.origin, origin: 'null', url: address, blank: true };
-  return { site: owner.origin, origin: owner.origin, url: owner.href, blank: false };
+  const site = siteOf(owner);
+  if (address) return { site, origin: 'null', url: address, blank: true };
+  return { site, origin: owner.origin, url: owner.href, blank: false };
 }

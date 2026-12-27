@@ -28,7 +28,7 @@ function treePage(t, markup) {
     chrome: { dom: { openOrClosedShadowRoot: () => null } },
     __ainsepDocumentNodes: undefined,
     __ainsepStableRefs: undefined,
-    __ainsepTreeRead: undefined,
+    __ainsepTreeReads: undefined,
   };
   for (const name of [
     'HTMLElement',
@@ -240,7 +240,7 @@ test('a page tree read filters actionable elements, limits depth and starts at a
 
 test('a long page tree read continues from a cursor with its ancestors and caps single strings', (t) => {
   const items = Array.from({ length: 30 }, (_, index) => `<li>${String(index).padEnd(6000, '"')}</li>`).join('');
-  const { read } = treePage(t, `<nav aria-label="Pages"><ul>${items}</ul></nav><p>${'x'.repeat(12_000)}</p>`);
+  const { read } = treePage(t, `<nav aria-label="Pages"><ul>${items}</ul></nav><p>${'x'.repeat(120_000)}</p>`);
   const first = read();
   assert.equal(first.nodeCount, 63);
   assert.ok(first.nextOffset > 2 && first.nextOffset < 63, 'stop before the byte budget');
@@ -257,7 +257,7 @@ test('a long page tree read continues from a cursor with its ancestors and caps 
   assert.deepEqual(Object.keys(second.tree[0].children[0]), ['role', 'continued', 'children']);
   const last = pages.at(-1);
   assert.equal(last.truncated, true, 'flag strings cut to the single node limit');
-  assert.equal(last.tree.at(-1).name.length, 10_000);
+  assert.equal(last.tree.at(-1).name.length, 50_000);
   assert.equal(last.nextOffset, undefined);
   assert.deepEqual(read({ cursor: { id: readId, offset: 63 } }), {
     error: 'This page read expired. Read the page again without a cursor.',
@@ -265,6 +265,15 @@ test('a long page tree read continues from a cursor with its ancestors and caps 
   assert.match(read({ cursor: { id: 'other', offset: 1 } }).error, /expired/);
   globalThis.__ainsepDocumentNodes = new Map();
   assert.match(read({ cursor: { id: readId, offset: 1 } }).error, /expired/, 'a snapshot replaced the registry');
+});
+
+test('several page tree reads stay open for their cursors, up to sixteen', (t) => {
+  const { read } = treePage(t, '<button>One</button><button>Two</button>');
+  const ids = Array.from({ length: 17 }, (_, index) => `read-${index}`);
+  for (const snapshotId of ids) read({ snapshotId });
+  const resume = (id) => read({ cursor: { id, offset: 1 } });
+  assert.match(resume(ids[0]).error, /expired/, 'the oldest read goes first');
+  for (const id of ids.slice(1)) assert.equal(resume(id).error, undefined, id);
 });
 
 test('a page tree read starts a new page once it has numbered the most references an id allows', (t) => {
@@ -284,7 +293,7 @@ test('an empty page tree read returns no nodes', (t) => {
   assert.deepEqual(read(), { title: '', tree: [], refs: [], nodeCount: 0 });
 });
 
-test('accessibility names prefer visible content and mark shortened names', (t) => {
+test('accessibility names prefer visible content and keep long names whole', (t) => {
   const { read } = treePage(
     t,
     `
@@ -300,9 +309,9 @@ test('accessibility names prefer visible content and mark shortened names', (t) 
   const page = read();
   assert.deepEqual(
     page.tree.map(({ name }) => name),
-    ['Visible', 'Referenced text', 'x'.repeat(241), 'z'.repeat(320), undefined, 'Continue'],
+    ['Visible', 'Referenced text', `${'x'.repeat(241)} ${'y'.repeat(323)}`, 'z'.repeat(321), undefined, 'Continue'],
   );
-  assert.equal(page.truncated, true);
+  assert.equal(page.truncated, undefined);
   assert.equal(page.tree.at(-2).value, undefined);
 });
 
@@ -315,7 +324,7 @@ test('one oversized first node and continuation ancestors fit the tree budget', 
   large.value = text;
   const first = read();
   assert.equal(first.truncated, true);
-  assert.equal(first.tree[0].role.length, 200);
+  assert.ok(first.tree[0].role.length >= 200 && first.tree[0].role.length < text.length);
   assert.equal(first.nextOffset, undefined);
 
   large.remove();
@@ -594,26 +603,30 @@ test('pattern find reads a line across inline elements and reports named element
   assert.ok(terms[0].ref);
 });
 
-test('pattern find stops at the result limit and reports an incomplete scan', (t) => {
-  const items = Array.from({ length: 12 }, (_, index) => `<p>Item ${index}</p>`).join('');
+test('pattern find returns matches up to the number asked for', (t) => {
+  const items = Array.from({ length: 60 }, (_, index) => `<p>Item ${index}</p>`).join('');
   const { read } = treePage(t, items);
-  const capped = read({ kind: 'pattern-find', pattern: 'Item' });
-  assert.equal(capped.matches.length, 10);
-  assert.equal(capped.omitted, true);
-  const last = read({ kind: 'pattern-find', pattern: '^Item (?!0)' });
-  assert.equal(last.matches.length, 10);
-  assert.equal(last.omitted, true, 'a match on the last line past the limit is reported as omitted');
+  assert.equal(read({ kind: 'pattern-find', pattern: 'Item' }).matches.length, 51, 'one more than a reply holds');
+  assert.equal(read({ kind: 'pattern-find', pattern: 'Item', limit: 101 }).matches.length, 60);
+  assert.equal(read({ kind: 'pattern-find', pattern: '^Item (?!0)', limit: 59 }).matches.length, 59);
   assert.deepEqual(read({ kind: 'pattern-find', pattern: 'Missing' }), { title: '', matches: [], omitted: false });
 });
 
-test('pattern find bounds the visited nodes and text nodes it scans', (t) => {
-  const { read } = treePage(t, `<p>${'<span>word</span>'.repeat(1801)}</p>`);
-  assert.equal(read({ kind: 'pattern-find', pattern: 'absent' }).omitted, true);
+test('pattern and ranked find read past any number of nodes', (t) => {
+  const { read } = treePage(t, `<p>${'<span>word </span>'.repeat(1801)}</p>${'<i></i>'.repeat(12_001)}<p>Needle</p>`);
+  const found = read({ kind: 'pattern-find', pattern: 'Needle' });
+  assert.deepEqual([found.matches.map(({ text }) => text), found.omitted], [['Needle'], false]);
+  const ranked = read({ kind: 'rank-find', query: 'Needle', snapshotId: 'whole' });
+  assert.deepEqual([ranked.matches.map(({ text }) => text), ranked.omitted], [['Needle'], false]);
 });
 
-test('pattern find bounds very large element scans', (t) => {
-  const { read } = treePage(t, '<i></i>'.repeat(12_001));
-  assert.equal(read({ kind: 'pattern-find', pattern: 'absent' }).omitted, true);
+test('find takes a new reference prefix after 999 matches', (t) => {
+  const { read } = treePage(t, '<button>Go</button>'.repeat(1001));
+  const { matches } = read({ kind: 'rank-find', query: 'Go', snapshotId: 'bulk', limit: 1001 });
+  assert.equal(matches.length, 1001);
+  assert.equal(matches[998].ref, 'bulk:999');
+  assert.match(matches[999].ref, /^[0-9a-f-]{36}:1$/);
+  assert.match(matches[1000].ref, /^[0-9a-f-]{36}:2$/);
 });
 
 const wait = (read, query, options) => read({ kind: 'wait-probe', query, ...options });
@@ -645,18 +658,18 @@ test('text split by inline elements reads as one line in literal and pattern sea
   );
 });
 
-test('a split private number stays masked and a cut scan never joins across the cut', (t) => {
+test('a split private number stays masked and a long line is searched to its end', (t) => {
   const { read } = treePage(t, `<p>Card 4111 1111 <b>1111 1111</b> saved</p><p>${'x'.repeat(1900)}<b>tail</b></p>`);
   assert.equal(wait(read, '1111 1111 1111').matched, false);
   // The mask pattern also takes the space after the last digit.
   assert.equal(wait(read, 'Card [masked]saved').matched, true);
-  assert.deepEqual(wait(read, 'xtail'), { matched: false, omitted: true });
+  assert.deepEqual(wait(read, 'xtail'), { matched: true, omitted: false }, 'a long line is searched whole');
 });
 
-test('a line that the scan limit interrupts is still searched', (t) => {
+test('a line split into very many elements is searched whole', (t) => {
   const { read } = treePage(t, `<p>${'<i>ab</i>'.repeat(1801)}</p>`);
   assert.deepEqual(wait(read, 'abab'), { matched: true, omitted: false });
-  assert.deepEqual(wait(read, 'missing'), { matched: false, omitted: true });
+  assert.deepEqual(wait(read, 'missing'), { matched: false, omitted: false });
 });
 
 test('a page-wide search skips the text of frames that are not displayed', (t) => {

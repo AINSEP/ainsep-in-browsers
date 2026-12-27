@@ -9,11 +9,23 @@ export function operateOnDocument(operation) {
   const textPattern = /\b(?:\d[ -]?){13,19}\b|\b(?:sk-[a-z0-9_-]{12,}|Bearer\s+[a-z0-9_.-]{12,})\b/gi;
   // The same values read across element edges, where boxes can join with no space and so leave no word boundary.
   const splitPattern = /(?:\d[ -]?){13,}|(?:sk-[a-z0-9_-]{12,}|Bearer ?[a-z0-9_.-]{12,})/gi;
-  // Require a token boundary for card autocomplete names so ordinary acc-* identifiers stay public.
-  const fieldPattern = /(?:password|passcode|one.time.code|verification.code|security.code|card.number|(?:^|[^a-z0-9])cc-\w|cvv|cvc|credit.card|api.key|access.token|private.key|seed.phrase|routing.number|secret|(?:^|[\s_-])(?:otp|ssn)(?:$|[\s_-]))/i;
+  // The card words. A form that holds one of these pays when it is submitted. Card names need a token boundary and a
+  // known ending, so that ordinary acc-* identifiers and an email form's cc-recipients are not cards.
+  const cardPattern = /(?:card.number|(?:^|[^a-z0-9])cc-(?:num(?:ber)?|exp(?:iry|iration|-month|-year)?|csc|cvv|cvc|type|name|given-name|additional-name|family-name)(?![a-z])|cvv|cvc|credit.card)/i;
+  const otherSecretPattern = /(?:password|passcode|one.time.code|verification.code|security.code|api.key|access.token|private.key|seed.phrase|routing.number|secret|(?:^|[\s_-])(?:otp|ssn)(?:$|[\s_-]))/i;
+  const fieldPattern = new RegExp(`${cardPattern.source}|${otherSecretPattern.source}`, 'i');
+  // The controller knows a payment or permission target by this prefix (core/controller/approvals.js).
+  const approvalMarker = 'approval-needed:';
   // PIN also names ordinary actions such as pinning a tab. Treat it as a credential on value controls.
   const pinPattern = /(?:^|[\s_-])pin(?:$|[\s_-])/i;
   const privateText = 'script, style, noscript, input, textarea, select, [contenteditable]';
+  // These hold or take a value, so a secret one is left to the person. Pressing anything else reveals nothing.
+  const valueFields = 'input, textarea, select, [contenteditable]:not([contenteditable=false]), [role=textbox], [role=searchbox], [role=spinbutton], [role=combobox]';
+  // Their names say what they do, not what they hold: "API keys", "Reset password", "Show password".
+  const namedInputs = 'input[type=button], input[type=submit], input[type=reset], input[type=image], input[type=checkbox], input[type=radio], input[type=file]';
+  const namedControls = 'a[href], area[href], summary, button, [role=button], [role=link], [role=tab], [role=menuitem], [role=menuitemcheckbox], [role=menuitemradio], [role=switch], [role=checkbox], [role=radio]';
+  // Six or more characters without a space that mix letters and digits can be a key or password shown on a button.
+  const shownKey = /^(?=\S*\d)(?=\S*[a-z])\S{6,}$/i;
   const embeddedFrame = 'iframe, frame';
   const pointerControls = [
     'a, area, button, input, textarea, select, option, summary, label, video[controls], audio[controls]',
@@ -55,17 +67,19 @@ export function operateOnDocument(operation) {
     ['focused', (el) => hasFocus(el)],
     ['required', (el) => requiredField(el)],
   ];
-  // MCP replies carry the result twice, as text and as structured content, under the 256 KiB message limit.
+  // MCP replies carry the result twice, as text and as structured content, under the 1 MiB message limit.
   // Covers the children array punctuation that nesting adds around a node in both copies.
   const treeNesting = 32;
-  // Keeps any single node, even with long text in both copies, well inside one page.
-  const treeTextLimit = 10_000;
+  // The most text one field of a node or one extracted string holds. A node too big for a page is cut further.
+  const treeTextLimit = 100_000;
   // Continued ancestors repeat context from an earlier page, so a short name is enough.
   const treeStubLimit = 200;
   // The reference schema numbers at most 999 references for each read id.
   const treeMaxRefs = 999;
   // A very long title would crowd every page header.
-  const treeTitleLimit = 1000;
+  // Each kept page read holds its whole tree, so the oldest goes once this many are being paged.
+  const maxTreeReads = 16;
+  const treeTitleLimit = 10_000;
   const treeEncoder = new TextEncoder();
 
   function clean(text, limit = 160) {
@@ -99,10 +113,9 @@ export function operateOnDocument(operation) {
   }
 
   function* walkTree(root, includeClosed = false) {
-    const stack = [{ nodes: [root].values(), privateScope: false }];
+    const stack = [[root].values()];
     while (stack.length) {
-      const level = stack.at(-1);
-      const next = level.nodes.next();
+      const next = stack.at(-1).next();
       if (next.done) {
         stack.pop();
         continue;
@@ -111,12 +124,12 @@ export function operateOnDocument(operation) {
       if (!pageNode(node)) continue;
       const shadow = elementShadow(node);
       const closed = shadow?.mode === 'closed';
-      const item = { node, privateScope: level.privateScope, closed, skipChildren: closed && !includeClosed };
+      const item = { node, skipChildren: closed && !includeClosed };
       yield item;
       // A consumer can also set skipChildren to leave a subtree out after it has seen the element.
       if (item.skipChildren) continue;
       const children = composedChildren(node, shadow);
-      if (children?.length) stack.push({ nodes: children.values(), privateScope: level.privateScope || closed });
+      if (children?.length) stack.push(children.values());
     }
   }
 
@@ -169,7 +182,7 @@ export function operateOnDocument(operation) {
   }
 
   function basicSensitive(el) {
-    return el.matches('input[type=password], input[type=file], input[type=hidden]')
+    return el.matches('input[type=password], input[type=hidden]')
       || sensitiveName(el, [el.getAttribute('autocomplete'), el.getAttribute('name'), el.id, el.getAttribute('aria-label'),
         el.getAttribute('placeholder')].join(' '));
   }
@@ -179,13 +192,13 @@ export function operateOnDocument(operation) {
     if (!ids) return [];
     const root = el.getRootNode?.() ?? document;
     if (typeof root.getElementById !== 'function') return [];
-    // Cap label lookups so long page-authored ID lists cannot stall control inspection.
-    return ids.split(/\s+/).slice(0, 12)
+    // Cap label lookups so very long page-authored ID lists cannot stall control inspection.
+    return ids.split(/\s+/).slice(0, 1000)
       .map((id) => root.getElementById(id)).filter(Boolean);
   }
 
   // Use a short default sample because snapshots and sensitive-field checks read many labels.
-  const labelScanChars = 240;
+  const labelScanChars = 2_000;
 
   function labelText(el, allowHidden = false, maxChars = labelScanChars) {
     return labelDetails(el, { allowHidden, maxChars }).text;
@@ -200,7 +213,7 @@ export function operateOnDocument(operation) {
     const nodes = readableNodes(el, closed);
     for (const node of nodes) {
       // This work bound also applies to repeated form and sensitivity checks.
-      if (++visited > 500 || value.length >= maxChars) {
+      if (++visited > labelScanNodes(maxChars) || value.length >= maxChars) {
         cut = true;
         break;
       }
@@ -212,7 +225,12 @@ export function operateOnDocument(operation) {
     return { text: value.trim(), cut };
   }
 
-  function readLabel(el, options = {}) {
+  // Extraction asks for a whole name. 5,000 nodes are enough to name any ordinary control.
+  function labelScanNodes(maxChars) {
+    return maxChars === Infinity ? Infinity : 5_000;
+  }
+
+  function readLabel(el, options) {
     return labelDetails(el, { ...options, read: true }).text;
   }
 
@@ -227,11 +245,27 @@ export function operateOnDocument(operation) {
     return allowHidden || displayAllowed(parent, { transparent: omitAriaHidden });
   }
 
-  // Detect secret-bearing controls so agent reads and actions route them to manual handling.
+  // Detect secret-bearing elements so agent reads and field actions route them to manual handling.
   function sensitive(el, labelsOf = ownLabels) {
-    return basicSensitive(el) || [...labelReferences(el), ...labelsOf(el)]
+    const matched = basicSensitive(el) || [...labelReferences(el), ...labelsOf(el)]
       // Follow the composed label without calling the sensitive-content filter from inside itself.
       .some((reference) => sensitiveName(el, labelDetails(reference, { allowHidden: true, closed: true }).text));
+    return matched && !namedOnly(el);
+  }
+
+  // A button, link or toggle that a secret's name matches stays public, unless it displays a key itself.
+  function namedOnly(el) {
+    if (el.matches('input, textarea, select, [contenteditable]')) return el.matches(namedInputs) && !showsKey(el.value);
+    return el.matches(namedControls) && !showsKey(el.textContent);
+  }
+
+  function showsKey(value) {
+    const text = String(value).trim();
+    return shownKey.test(text) || Boolean(text.match(textPattern));
+  }
+
+  function secretField(el) {
+    return el.matches(valueFields) && sensitive(el);
   }
 
   function ownLabels(el) {
@@ -281,7 +315,7 @@ export function operateOnDocument(operation) {
       || el.getAttribute('aria-label')
       || names(el.labels ?? [], false)
       || fallbackLabel(el)
-      || labelContent(el, read)
+      || labelContent(el, { read, maxChars })
       || el.getAttribute('name');
   }
 
@@ -290,16 +324,16 @@ export function operateOnDocument(operation) {
   }
 
   function syntheticTargetDescription(el) {
-    const submits = el.matches('button, input') && ['submit', 'image'].includes(el.type);
-    const manual = sensitive(el) || (submits && credentialForm(el.form ?? el.closest('form')));
+    const manual = sensitive(el);
     // Keep a bounded, already-masked tool receipt and never copy editable control contents.
     const limit = 80;
     return { tag: el.localName, label: manual ? 'Sensitive field' : clean(labelTextParts(el, { limit, read: true }), limit) };
   }
 
-  function labelContent(el, read) {
-    return (el.isContentEditable || el instanceof HTMLSelectElement ? '' : labelDetails(el, { read }).text)
-      || (el instanceof HTMLInputElement && ['submit', 'button', 'reset'].includes(el.type) ? el.value : '');
+  function labelContent(el, options) {
+    return (el.isContentEditable || el instanceof HTMLSelectElement ? '' : labelDetails(el, options).text)
+      // A same-origin frame has its own element classes, so instanceof would miss the caption of its buttons.
+      || (el.localName === 'input' && ['submit', 'button', 'reset'].includes(el.type) ? el.value : '');
   }
 
   function options(el) {
@@ -325,8 +359,20 @@ export function operateOnDocument(operation) {
     return el.required === true || el.getAttribute('aria-required') === 'true';
   }
 
-  function credentialForm(form) {
-    return Boolean(form?.querySelector('input[type=password], [autocomplete="one-time-code"], [autocomplete^="cc-"]'));
+  function submitControl(el) {
+    return el.matches('button, input') && ['submit', 'image'].includes(el.type);
+  }
+
+  function cardField(el) {
+    if (!el.matches('input:not([type=submit], [type=button], [type=reset]), select, textarea')) return false;
+    const names = ['autocomplete', 'name', 'id', 'aria-label', 'placeholder'].map((name) => el.getAttribute(name));
+    const labels = [...labelReferences(el), ...ownLabels(el)]
+      .map((label) => labelDetails(label, { allowHidden: true, closed: true }).text);
+    return cardPattern.test([...names, ...labels].join(' '));
+  }
+
+  function holdsCard(form) {
+    return [...(form?.elements ?? [])].some(cardField);
   }
 
   function linkHref(el) {
@@ -354,7 +400,6 @@ export function operateOnDocument(operation) {
       label: label(el),
       disabled: disabled(el),
       sensitive: sensitive(el),
-      credentialForm: submits && credentialForm(form),
       destination,
       checked: controlChecked(el),
       expanded: el.getAttribute('aria-expanded'),
@@ -469,19 +514,28 @@ export function operateOnDocument(operation) {
     return needsManualAction(clean(parts.join(' '), 240)) || needsManualAction(clean(parts.join(''), 240));
   }
 
+  // manualAction marks a payment or permission target: the person approves it on a card first. Only a secret field is sensitive here.
   function actionTarget(el, info = description(el)) {
-    return { ...info, manualAction: needsManualAction(info.label) || manualCaption(el) };
+    // Submitting a form that holds a card field pays, whatever the button says.
+    const paysCard = submitControl(el) && holdsCard(el.form ?? el.closest('form'));
+    return {
+      ...info,
+      sensitive: info.sensitive && el.matches(valueFields),
+      manualAction: needsManualAction(info.label) || manualCaption(el) || paysCard,
+    };
   }
 
-  function isWebDestination(value) {
-    return ['http:', 'https:'].includes(new URL(value, location.href).protocol);
+  // The controller asks the person about this target, then repeats the operation with its key in `approved`.
+  function approvalError({ manualAction, label, destination }) {
+    if (!manualAction) return;
+    const key = JSON.stringify([label, destination]);
+    if (!operation.approved?.includes(key)) return approvalMarker + key;
   }
 
-  function actionError(info, allowFileInput = false) {
+  function actionError(info, allowSensitive = false) {
     if (info.disabled) return 'The element is disabled.';
-    if ((info.sensitive && !allowFileInput) || info.credentialForm) return 'Complete this sensitive action manually.';
-    if (info.destination && !isWebDestination(info.destination)) return 'This action needs an HTTP(S) destination.';
-    if (info.manualAction) return 'Complete this action manually.';
+    if (info.sensitive && !allowSensitive) return 'Complete this sensitive action manually.';
+    return approvalError(info);
   }
 
   function insideSensitive(el) {
@@ -504,20 +558,22 @@ export function operateOnDocument(operation) {
     return [...range.getClientRects()].some((rect) => rect.width > 0 && rect.height > 0);
   }
 
-  function excerpt() {
+  // A snapshot asks for more than the default, so the walk and the text of each node grow with it.
+  function excerpt(limit = 2400, nodeChars = 280) {
+    const scale = Math.ceil(limit / 2400);
     let result = '';
     let visited = 0;
     let textNodes = 0;
     for (const node of readableNodes(documentRoot)) {
       // Bound the work on pages with sparse text as well as the bytes returned in a snapshot.
-      if (++visited > 8000 || result.length >= 2400) break;
+      if (++visited > 200_000 * scale || result.length >= limit) break;
       if (node.nodeType !== 3) continue;
-      if (++textNodes > 1000) break;
+      if (++textNodes > 50_000 * scale) break;
       if (!readableText(node)) continue;
-      const value = clean(node.nodeValue, 280);
+      const value = clean(node.nodeValue, nodeChars);
       result = appendExcerpt(result, value);
     }
-    return clean(result, 2400);
+    return clean(result, limit);
   }
 
   function appendExcerpt(result, value) {
@@ -541,7 +597,8 @@ export function operateOnDocument(operation) {
       return true;
     };
 
-    const omitted = scanRefMatches(append, full, root) || scanTextMatches({ append, full, root, queryLength: query.length });
+    const scan = { append, full, root };
+    const omitted = scanRefMatches(append, full, root) || scanTextMatches(scan);
     return { matches, omitted };
   }
 
@@ -594,9 +651,7 @@ export function operateOnDocument(operation) {
     };
   }
 
-  function scanTextMatches({ append, full, root, queryLength }) {
-    // Include enough of each node to search for a long query while keeping wait probes bounded.
-    const scanLength = Math.max(1800, queryLength);
+  function scanTextMatches({ append, full, root }) {
     const lines = textLines(({ parts }) => {
       // Joined numbers, such as a row of page links, can read as one private number, so try each piece first.
       // Join without a space because "#<b>1</b>" reads as "#1".
@@ -608,37 +663,17 @@ export function operateOnDocument(operation) {
       const found = parts.filter((part) => append(treeCompact(part)));
       if (!found.length && parts.length > 1) append(combined);
     });
-    let omitted = false;
-    let visited = 0;
-    let textNodes = 0;
     for (const node of readableNodes(root)) {
-      const text = node.nodeType === 3; // Text nodes have node type 3.
-      // Repeated wait probes must yield quickly even when the requested text is absent.
-      if (++visited > 12_000 || (text && ++textNodes > 1800)) {
-        omitted = true;
-        break;
-      }
-      if (text) omitted = scanTextNode(node, lines, scanLength) || omitted;
+      if (node.nodeType === 3) scanTextNode(node, lines); // Text nodes have node type 3.
       else if (node.nodeType === 1) scanElement(node, lines);
       if (full()) return true;
     }
     lines.finish();
-    return omitted || full();
+    return full();
   }
 
-  function scanTextNode(node, lines, scanLength) {
-    if (!readableText(node)) return false;
-    const raw = node.nodeValue;
-    if (raw.length <= scanLength) {
-      lines.add(node, raw);
-      return false;
-    }
-    // The end of a cut node does not touch the text that follows it, so it cannot join a line.
-    lines.finish();
-    // Read past the cut so a private value that crosses it is masked as a whole.
-    lines.add(node, clean(raw.slice(0, scanLength + 80), scanLength));
-    lines.finish();
-    return true;
+  function scanTextNode(node, lines) {
+    if (readableText(node)) lines.add(node, node.nodeValue);
   }
 
   function scanElement(el, lines) {
@@ -675,8 +710,32 @@ export function operateOnDocument(operation) {
     return hit;
   }
 
+  function rootOf(el) {
+    return el.getRootNode?.() ?? document;
+  }
+
   function hasFocus(el) {
-    return (el.getRootNode?.() ?? document).activeElement === el && !shadowRoot(el)?.activeElement;
+    return rootOf(el).activeElement === el && !shadowRoot(el)?.activeElement;
+  }
+
+  // Chrome ignores focus() in a sandboxed frame that nobody has clicked. No page handler runs then, so the target still holds.
+  function focusField(el, options) {
+    const root = rootOf(el);
+    const before = root.activeElement;
+    let heard = false;
+    const hear = () => { heard = true; };
+    root.addEventListener('focus', hear, true);
+    el.focus(options);
+    root.removeEventListener('focus', hear, true);
+    const refused = !heard && root.activeElement === before;
+    globalThis.__ainsepRefusedFocus = refused ? { el, before } : undefined;
+  }
+
+  // Scripted input reaches its element without focus. It only has to stay where it was when focus was refused.
+  function holdsInput(el) {
+    if (hasFocus(el)) return true;
+    const refused = globalThis.__ainsepRefusedFocus;
+    return refused?.el === el && rootOf(el).activeElement === refused.before;
   }
 
   function deepActiveElement() {
@@ -694,14 +753,23 @@ export function operateOnDocument(operation) {
     return el;
   }
 
+  // Enter or Space presses a focused button or link. Enter in a field submits its form.
+  function keyPressError(el) {
+    if (keyActivates(el, operation.key)) return approvalError(actionTarget(el));
+    if (operation.key === 'Enter') return formSubmitError(el);
+  }
+
   function focusSensitive() {
     const el = deepActiveElement();
     if (!el) return { sensitive: false, editable: false };
-    const error = operation.key === 'Enter' && formSubmitError(el);
+    const error = ['Enter', 'Space'].includes(operation.key) && keyPressError(el);
     if (error) return { error };
     // An opaque frame exposes its host as the active element but cannot expose the focused control.
-    const editable = el.matches(embeddedFrame) ? null : writable(el) && !disabled(el);
-    return { sensitive: sensitive(el) || credentialForm(/** @type {Element & {form?: HTMLFormElement}} */ (el).form ?? closestComposed(el, 'form')), editable };
+    if (el.matches(embeddedFrame)) {
+      const view = /** @type {HTMLIFrameElement} */ (el).contentWindow;
+      return { sensitive: secretField(el), editable: null, frame: { path: framePath(view) } };
+    }
+    return { sensitive: secretField(el), editable: writable(el) && !disabled(el) };
   }
 
   function sameFocusedTarget(info, signature) {
@@ -709,10 +777,11 @@ export function operateOnDocument(operation) {
     return JSON.stringify({ ...info, expanded: JSON.parse(signature).expanded }) === signature;
   }
 
-  function approvedKeyTarget(el, signature) {
-    if (!hasFocus(el) || !el.isConnected) return false;
+  // Native keys go wherever the browser's focus is, so only scripted keys may pass a looser focus check.
+  function approvedKeyTarget(el, signature, focused = hasFocus) {
+    if (!focused(el) || !el.isConnected) return false;
     const info = description(el);
-    return sameFocusedTarget(info, signature) && !actionTarget(el, info).manualAction;
+    return sameFocusedTarget(info, signature) && !approvalError(actionTarget(el, info));
   }
 
   function viewportPart(bounds) {
@@ -743,7 +812,7 @@ export function operateOnDocument(operation) {
 
   function descendantSensitive(hit, el) {
     for (let descendant = hit; descendant && descendant !== el; descendant = composedParent(descendant)) {
-      if (sensitive(descendant)) return true;
+      if (secretField(descendant)) return true;
     }
     return false;
   }
@@ -870,11 +939,11 @@ export function operateOnDocument(operation) {
     ['checkbox', 'check box', 'tick box'],
   ];
   const searchFiller = new Set(['the', 'a', 'an', 'to', 'for', 'in', 'on', 'with', 'of', 'and', 'please', 'click']);
-  // Keep top candidates compact on pages with many repeated controls.
-  const searchResults = 10;
+  // One more than a reply holds, so the caller can tell that another reply follows.
+  const searchResults = 51;
   // Show a little text before the hit so a pattern match reads in context.
   const patternLeadChars = 40;
-  // Keep each pattern excerpt and its context short so ten matches still fit in one reply.
+  // Keep each pattern excerpt and its context short so a reply full of matches stays readable.
   const patternExcerptChars = 240;
   const patternContextChars = 240;
   // Three named ancestors plus a nearby heading identify where a match lives.
@@ -941,17 +1010,24 @@ export function operateOnDocument(operation) {
       if (match) matches.push(match);
     }
     matches.sort((a, b) => b.score - a.score);
-    const id = operation.snapshotId ?? searchReferenceId();
-    const ranked = matches.slice(0, searchResults).map(({ el, ...candidate }, index) => ({
+    const limit = operation.limit ?? searchResults;
+    const refAt = searchRefs();
+    const ranked = matches.slice(0, limit).map(({ el, ...candidate }, index) => ({
       ...candidate,
-      ref: stableRef(el, `${id}:${index + 1}`),
+      ref: stableRef(el, refAt(index)),
       text: candidate.name,
       label: candidate.name,
     }));
-    const literal = textMatches(query.trim(), searchResults, root);
+    const literal = textMatches(query.trim(), Infinity, root);
     const names = new Set(ranked.map(({ text }) => text));
     const text = literal.matches.filter((match) => !names.has(match.text)).map(({ text }) => ({ text, score: 0 }));
-    return { title: clean(document.title), matches: [...ranked, ...text].slice(0, searchResults), omitted: literal.omitted };
+    return { title: clean(document.title), matches: [...ranked, ...text].slice(0, limit), omitted: literal.omitted };
+  }
+
+  // A reference ends in at most three digits, so a long result list takes a new prefix after every 999 matches.
+  function searchRefs() {
+    const ids = [operation.snapshotId ?? searchReferenceId()];
+    return (index) => `${(ids[Math.floor(index / 999)] ??= searchReferenceId())}:${(index % 999) + 1}`;
   }
 
   function patternFind() {
@@ -965,35 +1041,27 @@ export function operateOnDocument(operation) {
       // The protocol validates first, but a direct page call must still fail safely.
       return { error: 'Invalid search pattern.' };
     }
-    const { matches, omitted } = patternMatches(term, root);
-    const id = operation.snapshotId ?? searchReferenceId();
+    const refAt = searchRefs();
     return {
       title: clean(document.title),
-      omitted,
-      matches: matches.map(({ el, ...match }, index) => ({
+      omitted: false,
+      matches: patternMatches(term, root).map(({ el, ...match }, index) => ({
         ...match,
-        ...(el && { ref: stableRef(el, `${id}:${index + 1}`) }),
+        ...(el && { ref: stableRef(el, refAt(index)) }),
       })),
     };
   }
 
   function patternMatches(term, root) {
     const scan = { term, found: [], named: [], lines: textLines((line) => patternLine(line, scan)) };
-    let visited = 0;
-    let textNodes = 0;
-    let omitted = false;
-    // Match literal search's scan budget so a broad pattern stays responsive on a large page.
-    const nodeLimit = 12_000;
-    const textLimit = 1800;
+    const limit = operation.limit ?? searchResults;
     for (const node of readableNodes(root)) {
-      const text = node.nodeType === 3; // Text nodes have node type 3.
-      omitted = ++visited > nodeLimit || (text && ++textNodes > textLimit) || scan.found.length > searchResults;
-      if (omitted) break;
-      if (text) patternText(node, scan);
+      if (scan.found.length >= limit) break;
+      if (node.nodeType === 3) patternText(node, scan); // Text nodes have node type 3.
       else if (node.nodeType === 1) patternElement(node, scan);
     }
     scan.lines.finish();
-    return { matches: scan.found.slice(0, searchResults), omitted: omitted || scan.found.length > searchResults };
+    return scan.found.slice(0, limit);
   }
 
   function patternText(node, scan) {
@@ -1127,7 +1195,7 @@ export function operateOnDocument(operation) {
     if (!target?.isConnected || !pageNode(target) || insideSensitive(target)) return {};
     const element = closestComposed(target, treeActionable) ?? target;
     const info = description(element);
-    if (info.sensitive || info.credentialForm || !visible(element)) return {};
+    if (info.sensitive || !visible(element)) return {};
     const text = clean(labelTextParts(element, { limit: treeStubLimit, read: true }), treeStubLimit);
     const role = treeRole(element);
     return { text: text || role, element: { role, label: text }, refs: currentElementRefs(element, info) };
@@ -1265,10 +1333,10 @@ export function operateOnDocument(operation) {
   function extractFields(root) {
     const lists = operation.fields.filter(({ kind }) => kind === 'records').length;
     const budgets = {
-      // The reply carries a result twice, so keep both copies of the records well inside the message limit.
+      // The reply carries a result twice, so keep both copies of all fields well inside the message limit.
       records: Math.floor(48_000 / lists),
-      // Share the extraction reply budget across all other requested fields.
-      other: Math.floor(3800 / (operation.fields.length - lists)),
+      // Share a second budget across all other requested fields.
+      other: Math.floor(32_000 / (operation.fields.length - lists)),
     };
     const results = [];
     const omitted = [];
@@ -1281,7 +1349,8 @@ export function operateOnDocument(operation) {
       if (read.omissions) omissions[name] = read.omissions;
       results.push([name, read.value]);
     }
-    return { fields: Object.fromEntries(results), omitted, ...(lists && { omissions }) };
+    const reported = lists || Object.keys(omissions).length;
+    return { fields: Object.fromEntries(results), omitted, ...(reported && { omissions }) };
   }
 
   /** @returns {{ value?: any, limited?: boolean, omissions?: object[], error?: string }} */
@@ -1290,11 +1359,18 @@ export function operateOnDocument(operation) {
     // Snapshots cut the title to the same length.
     if (kind === 'title') return { value: clean(document.title, 160) };
     const matches = phraseMatcher(request);
-    const field = extractionField(new TextEncoder(), kind === 'records' ? budgets.records : budgets.other);
-    if (kind === 'records') return extractRecords(root, request, field);
+    const encoder = new TextEncoder();
+    // Records skip to their start position before they are read.
+    if (kind === 'records') return extractRecords(root, request, extractionField(encoder, budgets.records));
+    const field = extractionField(encoder, budgets.other, request.start);
     if (kind === 'text') extractText(root, field, matches);
     else extractElements(root, kind, { field, matches });
-    return { value: kind === 'text' ? field.parts.join(' ') : field.parts, limited: field.limited };
+    const omissions = field.omissions();
+    return {
+      value: kind === 'text' ? field.parts.join(' ') : field.parts,
+      limited: omissions.length > 0,
+      ...(omissions.length && { omissions }),
+    };
   }
 
   function phraseMatcher({ match }) {
@@ -1315,10 +1391,9 @@ export function operateOnDocument(operation) {
     const omissions = [
       ...regionOmissions(scan),
       ...columnOmissions(field.parts),
-      // Step over a record that is too large for a whole reply, so a continued read always advances.
-      ...(left ? [{ reason: 'limit', count: left, next: start + Math.max(field.parts.length, 1) }] : []),
+      ...(left ? [{ reason: 'limit', count: left, next: start + field.parts.length }] : []),
     ];
-    return { value: field.parts.map(({ values }) => values), limited: left > 0 || scan.cut, omissions };
+    return { value: field.parts.map(({ values }) => values), limited: left > 0, omissions };
   }
 
   /** @returns {{ section?: Element, scan?: any, items?: Element[], error?: string }} */
@@ -1466,14 +1541,8 @@ export function operateOnDocument(operation) {
 
   // Walk the composed tree because lists built from web components keep their items in shadow roots.
   function scanRecords(root, selector) {
-    const scan = { shown: [], hidden: 0, frames: 0, cut: false };
-    let visited = 0;
+    const scan = { shown: [], hidden: 0, frames: 0 };
     for (const node of readableNodes(root)) {
-      // A continued read walks the list again, so allow a longer scan than the other fields.
-      if (++visited > 50_000) {
-        scan.cut = true;
-        break;
-      }
       if (node.nodeType === 1) scanRecordElement(node, { item: node.matches(selector), scan });
     }
     return scan;
@@ -1491,13 +1560,10 @@ export function operateOnDocument(operation) {
     return visible(el) || (getComputedStyle(el).display === 'contents' && displayAllowed(el));
   }
 
-  function regionOmissions({ hidden, frames, cut }) {
-    return [
-      ...Object.entries({ hidden, 'embedded-frame': frames })
-        .filter(([, count]) => count)
-        .map(([reason, count]) => ({ reason, count })),
-      ...(cut ? [{ reason: 'scan-limit' }] : []),
-    ];
+  function regionOmissions({ hidden, frames }) {
+    return Object.entries({ hidden, 'embedded-frame': frames })
+      .filter(([, count]) => count)
+      .map(([reason, count]) => ({ reason, count }));
   }
 
   // Group equal problems so one column that fails in every record takes one entry.
@@ -1555,7 +1621,7 @@ export function operateOnDocument(operation) {
 
   // One long value must not use the space for all other records.
   function recordText(text) {
-    return text.slice(0, 2000) || undefined;
+    return text.slice(0, treeTextLimit) || undefined;
   }
 
   const recordTypes = {
@@ -1618,71 +1684,60 @@ export function operateOnDocument(operation) {
     return { text, withheld: text.includes('[masked]') };
   }
 
-  function extractionField(encoder, budget) {
+  function extractionField(encoder, budget, start = 0) {
     let consumed = 0;
-    const field = { parts: [], limited: false, add };
-    function add(part) {
+    let seen = 0;
+    const field = { parts: [], left: 0, cut: 0, add, omissions };
+    function add(part, cut = false) {
+      if (seen++ < start) return true;
       const bytes = encoder.encode(JSON.stringify(part)).length + 1;
-      if (consumed + bytes > budget) {
-        field.limited = true;
+      // The first part is always taken, so a continued read advances. After one part waits, the rest wait in order.
+      if (field.left || (field.parts.length && consumed + bytes > budget)) {
+        field.left += 1;
         return false;
       }
       consumed += bytes;
       field.parts.push(part);
+      field.cut += Number(cut);
       return true;
+    }
+    function omissions() {
+      return [
+        ...(field.cut ? [{ reason: 'truncated', count: field.cut }] : []),
+        ...(field.left ? [{ reason: 'limit', count: field.left, next: start + field.parts.length }] : []),
+      ];
     }
     return field;
   }
 
   function extractText(root, field, matches) {
-    let visited = 0;
-    let stopped = false;
-    const lines = textLines(({ parts }) => { stopped ||= !extractTextParts(parts, field, matches); });
+    const lines = textLines(({ parts }) => extractTextParts(parts, field, matches));
     for (const node of readableNodes(root)) {
-      // A filter with no matches can otherwise walk the entire document once per field.
-      if (++visited > 7200) {
-        field.limited = true;
-        break;
-      }
       if (node.nodeType === 1) scanElement(node, lines);
       else if (node.nodeType === textNode && readableText(node)) lines.add(node, node.nodeValue);
-      if (stopped) break;
     }
     lines.finish();
   }
 
-  // Share a per-fragment budget so a long paragraph leaves room for the rest of an extraction.
-  const extractedTextLimit = 400;
+  // Long text is returned in parts so a later read can continue it. Cut between words where possible,
+  // because the parts are joined with a space.
+  const extractedChunk = /[\s\S]{1,4000}(?!\S)|[\s\S]{1,4000}/g;
   const textNode = 3; // A text node carries rendered text in nodeValue rather than child elements.
 
   function extractTextParts(parts, field, matches) {
     const combined = treeCompact(parts.join(''));
     const eligible = combined.includes('[masked]') ? [combined] : parts;
     for (const part of eligible) {
-      const text = clean(part, extractedTextLimit);
-      if (text && matches(text) && !field.add(text)) return false;
-      if (part.length > extractedTextLimit) field.limited = true;
+      const text = clean(part, Infinity);
+      if (text && matches(text)) {
+        for (const chunk of text.match(extractedChunk)) field.add(chunk.trim());
+      }
     }
-    return true;
   }
 
   function extractElements(root, kind, context) {
-    const { field } = context;
-    let visited = 0;
     for (const node of readableNodes(root)) {
-      // Bound each structured scan even when the page has no matching elements.
-      if (++visited > 7200) {
-        field.limited = true;
-        break;
-      }
-      if (node.nodeType !== 1) continue;
-      const result = extractElement(node, kind, context);
-      if (result === 'skip') continue;
-      if (result === 'stop') break;
-      if (field.parts.length >= 12) {
-        field.limited = true;
-        break;
-      }
+      if (node.nodeType === 1 && extractElement(node, kind, context) === 'stop') break;
     }
   }
 
@@ -1692,11 +1747,25 @@ export function operateOnDocument(operation) {
     if (kind === 'table' && node.localName === 'table') return extractTable(node, context);
   }
 
+  // Extraction reads names and cells in full.
+  const fullLabel = { maxChars: Infinity };
+
+  function fullName(node, fallback) {
+    const named = node.getAttribute('aria-label') || labelReferences(node).map((el) => readLabel(el, fullLabel)).join(' ');
+    return extractedPart(named || (fallback ? readLabel(fallback, fullLabel) : ''));
+  }
+
+  // One string stops at the length where a tree read cuts one node. A scoped text read returns the rest.
+  function extractedPart(raw) {
+    const text = clean(raw, Infinity);
+    return { text: text.slice(0, treeTextLimit), cut: text.length > treeTextLimit };
+  }
+
   function extractHeading(node, { field, matches }) {
-    if (!visible(node) || sensitive(node)) return 'skip';
-    const text = clean(node.getAttribute('aria-label') || labelReferences(node).map((el) => readLabel(el)).join(' ') || readLabel(node), labelPreviewChars);
+    if (!visible(node) || sensitive(node)) return;
+    const { text, cut } = fullName(node, node);
     const level = headingLevel(node);
-    if (text && matches(text) && !field.add({ text, ...(level && { level }) })) return 'stop';
+    if (text && matches(text)) field.add({ text, ...(level && { level }) }, cut);
   }
 
   function headingLevel(node) {
@@ -1706,35 +1775,27 @@ export function operateOnDocument(operation) {
 
   function safeExtractedPath(url) {
     return url.origin === location.origin && !url.username && !url.password && ['http:', 'https:'].includes(url.protocol)
-      && !url.pathname.startsWith('//') && clean(url.pathname, 200) === url.pathname;
+      && !url.pathname.startsWith('//') && clean(url.pathname, Infinity) === url.pathname;
   }
 
   function extractLink(node, { field, matches }) {
-    if (!visible(node) || sensitive(node) || !URL.canParse(linkHref(node), location.href)) return 'skip';
+    if (!visible(node) || sensitive(node) || !URL.canParse(linkHref(node), location.href)) return;
     const url = new URL(linkHref(node), location.href);
-    const text = label(node, labelPreviewChars, true);
-    if (!safeExtractedPath(url) || !matches(text)) return 'skip';
-    if (!field.add({ text, path: url.pathname })) return 'stop';
+    const { text, cut } = extractedPart(label(node, Infinity, true));
+    if (safeExtractedPath(url) && matches(text)) field.add({ text, path: url.pathname }, cut);
   }
 
   function extractTable(node, { field, matches }) {
-    if (!visible(node) || sensitive(node)) return 'skip';
-    const label = clean(node.getAttribute('aria-label') || labelReferences(node).map((el) => readLabel(el)).join(' ')
-      || (node.caption && readLabel(node.caption)), labelPreviewChars);
-    if (!matches(label)) return 'skip';
+    if (!visible(node) || sensitive(node) || !matches(fullName(node, node.caption).text)) return;
     extractRows(node, field);
     return 'stop';
   }
 
   function extractRows(node, field) {
-    const rows = Array.prototype.slice.call(node.rows, 0, 80).filter((row) => visible(row));
-    if (rows.length > 8 || node.rows.length > 80) field.limited = true;
-    const columnLimit = 8; // A compact table preview reserves room for the other extracted fields.
-    const cellPreview = 120; // Keep cell text short so every shown column can fit.
-    for (const row of rows.slice(0, columnLimit)) {
-      const cells = Array.prototype.slice.call(row.cells, 0, 80).filter((cell) => visible(cell));
-      if (cells.length > 8 || row.cells.length > 80) field.limited = true;
-      if (!field.add(cells.slice(0, columnLimit).map((cell) => sensitive(cell) ? '' : clean(readLabel(cell), cellPreview)))) break;
+    for (const row of Array.prototype.slice.call(node.rows).filter((candidate) => visible(candidate))) {
+      const cells = Array.prototype.slice.call(row.cells).filter((cell) => visible(cell))
+        .map((cell) => extractedPart(sensitive(cell) ? '' : readLabel(cell, fullLabel)));
+      field.add(cells.map(({ text }) => text), cells.some(({ cut }) => cut));
     }
   }
 
@@ -1781,7 +1842,7 @@ export function operateOnDocument(operation) {
   }
 
   function verifyValue(el, info) {
-    if (info.sensitive || info.credentialForm || el.matches('input[type=password], input[type=file], input[type=hidden]')) {
+    if (info.sensitive || el.matches('input[type=password], input[type=hidden]')) {
       return { error: 'Sensitive field values require manual verification.' };
     }
     if (el.isContentEditable) return { matched: editorText(el) === solidText(operation.value) };
@@ -1795,8 +1856,7 @@ export function operateOnDocument(operation) {
     const { el } = entry;
     const info = description(el);
     if (!entry.stable && entry.signature !== JSON.stringify(info)) return { error: 'The element changed. Take a fresh snapshot.' };
-    const manual = info.sensitive || info.credentialForm;
-    return { el, info, manual };
+    return { el, info, manual: info.sensitive };
   }
 
   function readRef() {
@@ -2082,36 +2142,96 @@ export function operateOnDocument(operation) {
 
   function pointerError(el, info, { forAct, clickGesture }) {
     if (clickGesture || forAct) {
-      return actionError(actionTarget(el, info), forAct && operation.action === 'upload' && el.type === 'file');
+      return actionError(actionTarget(el, info));
     }
-    if (info.disabled || info.sensitive || info.credentialForm) return 'This pointer target requires manual interaction.';
+    if (info.disabled || actionTarget(el, info).sensitive) return 'This pointer target requires manual interaction.';
   }
 
   function coordinateTargetError(hit) {
+    // Inside another site's frame only a payment stops a click; see core/controller/embedded-frames.js.
+    const check = (el) => actionError(actionTarget(el), operation.framed);
     for (let el = hit; el; el = composedParent(el)) {
       if (el !== hit && !el.matches(pointerControls)) continue;
       const control = el.localName === 'label' && el.control;
-      const error = actionError(actionTarget(el)) || (control && actionError(actionTarget(control)));
+      const error = check(el) || (control && check(control));
       if (error) return error;
     }
   }
 
-  function coordinatePoint() {
-    let { x, y } = operation.point;
+  // The element at a point, inside closed shadow roots too, so its secret and payment checks still apply.
+  function deepHit(doc, x, y) {
+    let hit = doc.elementFromPoint(x, y);
+    while (hit) {
+      const nested = elementShadow(hit)?.elementFromPoint?.(x, y);
+      if (!nested || nested === hit || !containsComposed(hit, nested)) break;
+      hit = nested;
+    }
+    return hit;
+  }
+
+  // The indices that lead from this window down to a frame's window. Windows of other sites still compare.
+  function framePath(target) {
+    const path = [];
+    let child = target;
+    // Chrome reports at most ten frames in a chain.
+    for (; child && child !== window && path.length < 10; child = child.parent) {
+      let index = child.parent.length - 1;
+      while (index >= 0 && child.parent[index] !== child) index--;
+      // A frame inside a shadow root is not listed among its parent's frames.
+      if (index < 0) return null;
+      path.unshift(index);
+    }
+    return child === window ? path : null;
+  }
+
+  // The same point in a frame's own viewport. A CSS scale shows as a box wider than its layout; a move is in the box.
+  function pointInFrame(frame, { x, y }) {
+    const box = frame.getBoundingClientRect();
+    const style = getComputedStyle(frame);
+    const scale = (shown, layout) => shown / layout || 1;
+    return {
+      x: (x - box.left) / scale(box.width, frame.offsetWidth) - frame.clientLeft - (parseFloat(style.paddingLeft) || 0),
+      y: (y - box.top) / scale(box.height, frame.offsetHeight) - frame.clientTop - (parseFloat(style.paddingTop) || 0),
+    };
+  }
+
+  // What a person can read about a frame that may not be checkable: its own label, and the address it loads.
+  function frameTakesPayment(frame) {
+    const label = ['title', 'aria-label', 'name'].map((name) => frame.getAttribute(name) ?? '').join(' ');
+    const source = frame.getAttribute('src') ?? frame.getAttribute('data') ?? '';
+    // A data: address is the frame's content, and a query often only names the page to return to.
+    const address = source.startsWith('data:') ? '' : source.split(/[?#]/)[0];
+    // Letters are refused on both sides, so words such as "display" do not count.
+    const payment = /(?<![a-z])(pay|payments?|paypal|checkout|purchase|buy now|place order|send money)(?![a-z])/i;
+    return payment.test(label) || payment.test(address);
+  }
+
+  // A frame the walk did not enter is checked from inside, at the same point in its own viewport.
+  /** @param {{hit?: any, x?: any, y?: any}} reached */
+  function frameAtPoint({ hit, x, y }) {
+    if (!hit?.matches(embeddedFrame)) return {};
+    const frame = { path: framePath(hit.contentWindow), point: pointInFrame(hit, { x, y }) };
+    return { frame: { ...frame, pays: frameTakesPayment(hit) } };
+  }
+
+  // Follows a viewport point into frames of the same origin and checks what it reaches at each level.
+  /** @returns {{error?: string, hit?: any, x?: any, y?: any}} */
+  function targetAtPoint({ x, y }) {
     let doc = document;
     while (true) {
-      const hit = openHit(doc, x, y);
+      const hit = deepHit(doc, x, y);
       const error = coordinateTargetError(hit);
       if (error) return { error };
       const child = hit?.matches(embeddedFrame) && hit.contentDocument;
-      if (!child || transformedFrame(hit, child.defaultView, true)) return operation.point;
-      const frame = hit.getBoundingClientRect();
-      const style = getComputedStyle(hit);
-      // Translate the point to the child viewport after the frame border and padding.
-      x -= frame.left + hit.clientLeft + (parseFloat(style.paddingLeft) || 0);
-      y -= frame.top + hit.clientTop + (parseFloat(style.paddingTop) || 0);
+      if (!child || transformedFrame(hit, child.defaultView, true)) return { hit, x, y };
+      ({ x, y } = pointInFrame(hit, { x, y }));
       doc = child;
     }
+  }
+
+  function coordinatePoint() {
+    const { error, ...reached } = targetAtPoint(operation.point);
+    return error ? { error } : { ...operation.point, ...frameAtPoint(reached) };
   }
 
   function pointer() {
@@ -2159,7 +2279,7 @@ export function operateOnDocument(operation) {
     const report = (el, action, option) => {
       if (!visible(el) || shadowRoot(el)?.mode === 'closed') return;
       const info = actionTarget(el);
-      if ((info.sensitive && el.type !== 'file') || info.credentialForm || info.manualAction) return;
+      if (info.sensitive) return;
       (globalThis.browser ?? globalThis.chrome).runtime.sendMessage({ type: 'ainsep-recorded-step', id, action, role: info.role, label: info.label, option }).catch(() => {});
     };
     document.addEventListener('click', (event) => {
@@ -2193,10 +2313,7 @@ export function operateOnDocument(operation) {
       root.addEventListener('change', recordChange, events);
     };
     observeChanges(document);
-    let visited = 0;
     for (const { node } of walkTree(documentRoot)) {
-      // Avoid stalling when arming a recording. Focus events also register roots reached later.
-      if (++visited > 20_000) break;
       if (node.shadowRoot) observeChanges(node.shadowRoot);
     }
     document.addEventListener('focusin', (event) => {
@@ -2210,44 +2327,14 @@ export function operateOnDocument(operation) {
   function checkPage() {
     const phrase = operation.phrase.toLocaleLowerCase();
     const title = clean(document.title);
-    // Keep repeated phrase comparisons responsive on very long pages.
-    const body = composedText(documentRoot).slice(0, 80_000).toLocaleLowerCase();
+    const body = composedText(documentRoot).toLocaleLowerCase();
     return { title, matched: title.toLocaleLowerCase().includes(phrase) || body.includes(phrase) || textMatches(phrase, 1).matches.length > 0 };
   }
 
   function pictureChanged(picture, viewport) {
-    return picture?.id !== operation.pictureId || picture.changed || picture.observer.takeRecords().length
+    return picture?.id !== operation.pictureId || picture.changed
       || document.visibilityState !== 'visible' || viewport.scale !== 1 || viewport.offsetLeft || viewport.offsetTop
       || !picture.geometry || picture.geometry.some((value, index) => value !== [viewport.width, viewport.height, viewport.pageLeft, viewport.pageTop][index]);
-  }
-
-  function intersectsMask(picture, viewport, { x, y }) {
-    // An expanded CSS margin also covers the rounded edges of the rendered screenshot masks.
-    const pad = 10 + 5 * Math.max(1, viewport.width / 900, viewport.height / 900);
-    const end = operation.otherPoint ?? operation.point;
-    function intersects([left, top, width, height]) {
-      let enter = 0;
-      let exit = 1;
-      for (const [start, finish, min, max] of [[x, end.x, left - pad, left + width + pad],
-        [y, end.y, top - pad, top + height + pad]]) {
-        const delta = finish - start;
-        if (!delta) {
-          if (start < min || start > max) return false;
-          continue;
-        }
-        const first = (min - start) / delta;
-        const second = (max - start) / delta;
-        enter = Math.max(enter, Math.min(first, second));
-        exit = Math.min(exit, Math.max(first, second));
-      }
-      return enter <= exit;
-    }
-    return picture.rects.some(intersects);
-  }
-
-  function manualPictureTarget(el) {
-    return isPointerBoundary(el, false) || el.matches('canvas, video, input, textarea, select, [contenteditable], [role=textbox]')
-      || (el instanceof HTMLLabelElement && el.control) || sensitive(el);
   }
 
   /**
@@ -2259,9 +2346,6 @@ export function operateOnDocument(operation) {
   function pictureTarget(hit) {
     let target;
     for (let el = hit; el; el = composedParent(el)) {
-      if (manualPictureTarget(el)) {
-        return { error: 'The screenshot point requires manual interaction.' };
-      }
       if (el.matches('a, area, button, summary, [role], [draggable=true]')) {
         const info = actionTarget(el);
         const error = actionError(info);
@@ -2269,41 +2353,28 @@ export function operateOnDocument(operation) {
         target ??= info;
       }
     }
-    const info = target ?? actionTarget(hit);
-    const error = actionError(info);
-    if (error) return { error };
-    return info;
+    // targetAtPoint already checked the hit element, and the loop checked any control around it.
+    return target ?? actionTarget(hit);
   }
 
   function picturePoint() {
     const picture = globalThis.__ainsepPicture;
     const viewport = visualViewport;
     const { x, y } = operation.point;
-    if (pictureChanged(picture, viewport)) {
-      if (picture?.id === operation.pictureId) picture.invalidate();
-      return { error: 'The screenshot or viewport changed. Take a new screenshot.' };
-    }
+    if (pictureChanged(picture, viewport)) return { error: 'The screenshot or viewport changed. Take a new screenshot.' };
     if (outsidePictureViewport(x, y, viewport)) return { error: 'The point is outside the viewport.' };
-    if (intersectsMask(picture, viewport, { x, y })) return { error: 'The pointer would enter a masked part of the screenshot.' };
-    const hit = openHit(document, x, y);
+    const reached = targetAtPoint(operation.point);
+    const { hit, error } = reached;
+    if (error) return { error };
     if (!hit || !visible(hit)) return { error: 'The screenshot point has no visible target.' };
     const info = pictureTarget(hit);
-    if (info.error) return info;
-    return savePicturePoint(picture, hit, { x, y, info });
+    if (info.error !== undefined) return info;
+    const { label, role } = /** @type {ReturnType<typeof actionTarget>} */ (info);
+    return { x, y, label, role, ...frameAtPoint(reached) };
   }
 
   function outsidePictureViewport(x, y, viewport) {
     return x < 0 || y < 0 || x >= viewport.width || y >= viewport.height;
-  }
-
-  function savePicturePoint(picture, hit, { x, y, info }) {
-    const signature = JSON.stringify(info);
-    const existing = picture.points.get(operation.slot);
-    if (existing && (existing.hit !== hit || existing.signature !== signature)) {
-      return { error: 'The visible target changed. Take a new screenshot.' };
-    }
-    if (!existing) picture.points.set(operation.slot, { hit, signature });
-    return { x, y, label: info.label, role: info.role };
   }
 
   function mask() {
@@ -2326,13 +2397,14 @@ export function operateOnDocument(operation) {
    *
    * @typedef {object} MaskMeasurement
    * @property {number[][]} rects
-   * @property {number[][][]} geometry
    * @property {ShadowRoot[]} roots
-   * @property {{read: () => DOMRectList, coordinates: string}[]} watchedMasks
+   * @property {{read: () => DOMRectList, floats?: boolean, coordinates: string}[]} watchedMasks
+   * @property {string} [warning]
    * @property {ReturnType<typeof preparePicture>} [picture]
    * @property {CaptureSelection} [selection]
+   * @property {{index: number, whole: number[][], origin: number[] | null}[]} frames
    *
-   * @typedef {MaskMeasurement & {documentSize?: {width: number, height: number}, x: number, y: number}} CaptureMeasurement
+   * @typedef {MaskMeasurement & {documentSize?: {width: number, height: number}, restores: (() => void)[], x: number, y: number}} CaptureMeasurement
    */
 
   function captureMasks(viewport, fullPage, previous) {
@@ -2344,10 +2416,7 @@ export function operateOnDocument(operation) {
     if (measured.error) return measured;
     const capture = /** @type {CaptureMeasurement} */ (measured);
     if (starting) watchFullPage(fullPage.id, viewport, capture);
-    if (finishing) {
-      previous.close();
-      if (previous.geometry !== JSON.stringify(capture.geometry)) return { error: changed };
-    }
+    if (finishing) previous.close();
     return maskResult(capture, viewport);
   }
 
@@ -2360,37 +2429,30 @@ export function operateOnDocument(operation) {
 
   /** @returns {PageResult<CaptureMeasurement>} */
   function measureCapture(viewport, fullPage, starting) {
+    // Deferred content changes the layout when it renders, so it renders before anything is measured.
+    const restores = fullPage && starting ? renderDeferredContent() : [];
     const scroller = fullPage && document.scrollingElement;
     const documentSize = scroller && { width: scroller.scrollWidth, height: scroller.scrollHeight };
-    const x = viewport.pageLeft;
-    const y = viewport.pageTop;
+    // Pinch zoom moves only the visual viewport, and a full page is measured from the document's own scroll.
+    const x = fullPage ? scrollX : viewport.pageLeft;
+    const y = fullPage ? scrollY : viewport.pageTop;
     if (fullPage) {
-      const error = fullPageError(viewport, documentSize, { x, y });
-      if (error) return { error };
+      const error = fullPageError(documentSize);
+      if (error) return restoreDeferred(restores, { error });
     }
     const measured = measureMasks(viewport, fullPage, { starting, documentSize });
-    if (measured.error) return /** @type {{error: string}} */ (measured);
-    return { .../** @type {MaskMeasurement} */ (measured), documentSize, x, y };
+    if (measured.error) return restoreDeferred(restores, /** @type {{error: string}} */ (measured));
+    return { .../** @type {MaskMeasurement} */ (measured), documentSize, restores, x, y };
   }
 
   function captureChanged(previous, fullPage) {
-    return previous?.id !== fullPage.id || previous.changed || previous.observer.takeRecords().length;
+    if (previous?.id !== fullPage.id) return true;
+    previous.verify();
+    return previous.changed;
   }
 
-  function fullPageError(viewport, documentSize, { x, y }) {
-    if (!documentSize || unsupportedFullPageViewport(viewport, x, y)) {
-      return 'Full-page capture requires a visible document without pinch zoom or layout-affecting scrollbars.';
-    }
-    if (document.fonts.status !== 'loaded' || document.getAnimations().some((animation) => animation.pending || animation.playState === 'running')) {
-      return 'Full-page capture requires a stable document without running animations or loading fonts.';
-    }
-  }
-
-  function unsupportedFullPageViewport(viewport, x, y) {
-    // At a browser zoom, innerWidth and innerHeight are rounded and the visual viewport reports fractions.
-    const differs = (first, second) => Math.abs(first - second) >= 1;
-    return document.visibilityState !== 'visible' || viewport.scale !== 1 || viewport.offsetLeft || viewport.offsetTop
-      || differs(innerWidth, viewport.width) || differs(innerHeight, viewport.height) || x !== scrollX || y !== scrollY;
+  function fullPageError(documentSize) {
+    if (!documentSize || document.visibilityState !== 'visible') return 'Full-page capture requires a visible document.';
   }
 
   function maskBounds(viewport, fullPage, documentSize) {
@@ -2401,31 +2463,31 @@ export function operateOnDocument(operation) {
     return { width, height, shiftX, shiftY };
   }
 
-  const maskSelector = 'input, textarea, select, [contenteditable], iframe, frame, fencedframe, object, embed, portal, canvas, video';
-  // Each node costs a few microseconds to check, so this many keeps the scan within about a second.
-  const maskNodeBudget = 200_000;
-  // More separate boxes than this cannot be painted and checked reliably.
-  const maskRectBudget = 128;
-  // A full-page capture keeps and compares every box, so this bounds what it holds between its two scans.
-  const maskLayoutBoxBudget = 50_000;
+  // Only secrets are covered. The caller runs this probe inside each frame that holds a document.
+  const nestedSelector = 'iframe, frame, object';
+  // What these show cannot be read from here, so without a document to probe they are covered whole.
+  const sealedSelector = 'iframe, frame, fencedframe, object, embed, portal';
+  const imagePattern = /\.(?:png|jpe?g|gif|webp|avif|svg)(?:[?#]|$)/i; // Images are shown wherever they come from.
+  // Each node costs a few microseconds to check, so this many keeps the scan within about half a minute.
+  const maskNodeBudget = 5_000_000;
+  // Each new box is compared with the others, so this many keeps painting within seconds.
+  const maskRectBudget = 10_000;
   const maskTooLarge = 'This page is too large to prepare a masked preview.';
   const maskTooMany = 'Too many visible regions to mask reliably.';
+  const floatingWarning = 'Fixed or sticky content can sit elsewhere in a full page, so masks over it cover their whole column.';
 
   /** @returns {PageResult<MaskMeasurement>} */
   function measureMasks(viewport, fullPage, { starting, documentSize }) {
     const bounds = maskBounds(viewport, fullPage, documentSize);
-    const selection = operation.elementRef ? captureSelection(viewport, maskSelector) : undefined;
+    const selection = operation.elementRef ? captureSelection(viewport) : undefined;
     if (selection?.error) return /** @type {{error: string}} */ (selection);
     const rects = [];
     const picture = operation.pictureId ? preparePicture() : undefined;
     const emptyRun = () => ({ run: { line: null, parts: [], length: 0, spaced: false } });
-    const state = { picture, geometry: [], watchedMasks: [], roots: [], layoutBoxes: 0, shown: emptyRun(), hidden: emptyRun() };
-    const addRect = maskRectCollector(rects, bounds);
-    const collectMasks = (read, boxes = read()) => {
-      if (starting) state.watchedMasks.push({ read, coordinates: JSON.stringify(boxCoordinates(boxes)) });
-      for (const rect of boxes) addRect(rect);
-    };
-    const error = scanMasks(state, { collectMasks, maskSelector, starting, fullPage, rects });
+    const state = { picture, watchedMasks: [], roots: [], frames: [], floating: new WeakSet(), shown: emptyRun(),
+      hidden: emptyRun() };
+    const collectMasks = maskCollector(state, maskRectCollector(rects, bounds), starting);
+    const error = scanMasks(state, { collectMasks, bounds, starting, fullPage, rects });
     if (error) return { error };
     return { ...state, rects, selection: /** @type {CaptureSelection | undefined} */ (selection) };
   }
@@ -2435,18 +2497,16 @@ export function operateOnDocument(operation) {
     if (viewport.scale !== 1 || viewport.offsetLeft || viewport.offsetTop) {
       return { error: 'Capture the embedded element in an unzoomed viewport.' };
     }
-    return captureSelection(viewport, maskSelector);
+    return captureSelection(viewport);
   }
 
   /** @returns {PageResult<CaptureSelection>} */
-  function captureSelection(viewport, maskSelector) {
+  function captureSelection(viewport) {
     const entry = globalThis.__ainsepDocumentNodes?.get(operation.elementRef);
     if (!entry?.el || !visible(entry.el)) return { error: 'The screenshot element is no longer visible. Take a fresh snapshot.' };
     const info = description(entry.el);
     if (entry.signature !== JSON.stringify(info)) return { error: 'The screenshot element changed. Take a fresh snapshot.' };
-    if (info.sensitive || info.credentialForm || closestComposed(entry.el, maskSelector)) {
-      return { error: 'Choose a visible element outside a masked region.' };
-    }
+    if (info.sensitive) return { error: 'Choose a visible element outside a masked region.' };
     const { left, top, right, bottom } = entry.el.getBoundingClientRect();
     const x = Math.max(0, Math.floor(left - viewport.offsetLeft));
     const y = Math.max(0, Math.floor(top - viewport.offsetTop));
@@ -2461,25 +2521,34 @@ export function operateOnDocument(operation) {
     const picture = globalThis.__ainsepPicture;
     if (picture?.id === operation.pictureId) return picture;
     picture?.invalidate();
-    const state = { id: operation.pictureId, points: new Map(), roots: new WeakSet(), changed: false };
+    // Animated pages change all the time, so only a scroll or a new viewport makes a screenshot stale.
+    const state = { id: operation.pictureId, changed: false };
     state.invalidate = () => {
       state.changed = true;
-      state.observer.disconnect();
-      state.points.clear();
       window.removeEventListener('scroll', state.invalidate, true);
-      clearTimeout(state.timer);
     };
-    state.observer = new MutationObserver(state.invalidate);
-    state.timer = setTimeout(state.invalidate, 125_000);
     globalThis.__ainsepPicture = state;
-    state.observer.observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
-    // Scrolling any visible container can move the pixels without a DOM mutation.
+    // Scrolling any visible container can move the pixels under the point.
     window.addEventListener('scroll', state.invalidate, { capture: true, passive: true });
     return state;
   }
 
-  function boxCoordinates(boxes) {
-    return Array.from(boxes, ({ left, top, right, bottom }) => [left, top, right, bottom]);
+  function boxCoordinates(boxes, floats) {
+    return Array.from(boxes, ({ left, top, right, bottom }) => floats ? [left, right] : [left, top, right, bottom]);
+  }
+
+  // A fixed or sticky box can move up, down or back over the scroll in a page-sized render, so cover that whole column.
+  function column({ left, right }) {
+    return { left: left - scrollX, right, top: -Infinity, bottom: Infinity };
+  }
+
+  function maskCollector(state, addRect, starting) {
+    return (read, floats) => {
+      const boxes = read();
+      if (starting) state.watchedMasks.push({ read, floats, coordinates: JSON.stringify(boxCoordinates(boxes, floats)) });
+      for (const rect of boxes) addRect(floats ? column(rect) : rect);
+      if (floats && boxes.length) state.warning = floatingWarning;
+    };
   }
 
   function containsRect(outer, inner) {
@@ -2505,13 +2574,13 @@ export function operateOnDocument(operation) {
 
   function scanMasks(state, context) {
     const { fullPage, rects } = context;
-    const maskContext = { ...context, textRange: document.createRange(), lines: new Map(), unrendered: new WeakSet(), labelsOf: labelIndex() };
+    const maskContext = { ...context, textRange: document.createRange(), lines: new Map(), unrendered: new WeakSet(),
+      floating: state.floating, labelsOf: labelIndex() };
     let visited = 0;
     for (const item of walkTree(fullPage ? document.documentElement : documentRoot, true)) {
       // Fail closed if a large document cannot be masked without stalling the page.
       if (++visited > maskNodeBudget) return maskTooLarge;
-      const error = scanMaskNode(item, state, maskContext);
-      if (error) return error;
+      scanMaskNode(item, state, maskContext);
       // Stop here: a later, larger box can swallow earlier ones and hide that the rest was never scanned.
       if (rects.length > maskRectBudget) return maskTooMany;
     }
@@ -2523,8 +2592,7 @@ export function operateOnDocument(operation) {
   function scanMaskNode(item, state, context) {
     const { node } = item;
     if (node.nodeType === 1) {
-      const error = scanMaskElement(item, state, context);
-      if (error) return error;
+      scanMaskElement(item, state, context);
       skipUnrendered(item, context);
     }
     if (node.nodeType === 3) scanMaskText(item, state, context); // Text node.
@@ -2539,59 +2607,126 @@ export function operateOnDocument(operation) {
     else item.skipChildren = true;
   }
 
-  function scanMaskElement(item, state, { collectMasks, maskSelector, labelsOf, starting, fullPage }) {
+  function scanMaskElement(item, state, context) {
     const { node } = item;
-    observeMaskShadow(node, state, starting);
-    let boxes;
-    if (fullPage) {
-      if (unstableLayout(node)) return 'Full-page capture requires a stable document without fixed, sticky or deferred content.';
-      boxes = node.getClientRects();
-      state.layoutBoxes += boxes.length;
-      if (state.layoutBoxes > maskLayoutBoxBudget) return maskTooLarge;
-      state.geometry.push(boxCoordinates(boxes));
-    }
-    if (shouldMaskElement(item, maskSelector, labelsOf)) {
-      collectMasks(() => node.getClientRects(), boxes);
+    observeMaskShadow(node, state, context.starting);
+    if (context.fullPage) markFloating(node, state);
+    if (node.matches(nestedSelector) && node.contentWindow) return noteFrame(node, state, context);
+    if (shouldMaskElement(node, context.labelsOf)) {
+      context.collectMasks(() => node.getClientRects(), state.floating.has(node));
     }
   }
 
-  function shouldMaskElement({ node, closed, privateScope }, maskSelector, labelsOf) {
+  // The caller looks inside each frame. These boxes cover the frame if it cannot.
+  function noteFrame(node, state, { bounds, starting }) {
+    const whole = [];
+    const floats = state.floating.has(node);
+    maskCollector(state, maskRectCollector(whole, bounds), starting)(() => node.getClientRects(), floats);
+    if (!whole.length) return; // A frame without a box shows nothing.
+    const origin = !floats && movedOnly(node) ? contentOrigin(node, bounds) : null;
+    state.frames.push({ index: frameIndex(node), whole, origin });
+  }
+
+  // A scaled or turned frame, or one that stays put in a full page, has no simple place for its fields.
+  function movedOnly(el) {
+    for (let node = el; node; node = composedParent(node)) {
+      const { transform, rotate, scale, zoom } = getComputedStyle(node);
+      if (!/^(?:none|matrix\(1, 0, 0, 1,.*)$/.test(transform || 'none')) return false; // Only a shift keeps sizes.
+      if ([rotate, scale].some((value) => value && value !== 'none') || Number(zoom || 1) !== 1) return false;
+    }
+    return true;
+  }
+
+  function contentOrigin(el, { shiftX, shiftY }) {
+    const { left, top } = el.getBoundingClientRect();
+    const { paddingLeft, paddingTop } = getComputedStyle(el);
+    return [left + el.clientLeft + (parseFloat(paddingLeft) || 0) + shiftX,
+      top + el.clientTop + (parseFloat(paddingTop) || 0) + shiftY];
+  }
+
+  // A frame in a shadow tree is not among the window's frames, so which document it holds stays unknown.
+  function frameIndex(el) {
+    for (let index = 0; index < window.length; index++) {
+      if (window.frames[index] === el.contentWindow) return index;
+    }
+    return -1;
+  }
+
+  // Which of its parent's frames this document is, so that the caller can place its masks.
+  function indexInParentWindow() {
+    for (let index = 0; index < window.parent.length; index++) {
+      if (window.parent.frames[index] === window) return index;
+    }
+    return -1;
+  }
+
+  function markFloating(node, { floating }) {
+    if (['fixed', 'sticky'].includes(getComputedStyle(node).position) || floating.has(composedParent(node))) floating.add(node);
+  }
+
+  // Deferred content is laid out only near the viewport, so a full page renders it all before measuring it.
+  function renderDeferredContent() {
+    const restores = [];
+    for (const { node } of walkTree(document.documentElement, true)) {
+      if (node.nodeType === 1 && getComputedStyle(node).contentVisibility === 'auto') restores.push(renderDeferred(node));
+    }
+    return restores;
+  }
+
+  function renderDeferred(node) {
+    const value = node.style.getPropertyValue('content-visibility');
+    const priority = node.style.getPropertyPriority('content-visibility');
+    node.style.setProperty('content-visibility', 'visible', 'important');
+    return () => node.style.setProperty('content-visibility', value, priority);
+  }
+
+  function restoreDeferred(restores, result) {
+    for (const restore of restores) restore();
+    return result;
+  }
+
+  // Content that cannot be read at all, so no secret in it can be picked out.
+  function unreadable(node) {
     const opaque = !('openOrClosedShadowRoot' in node) && !globalThis.chrome?.dom?.openOrClosedShadowRoot && node.localName?.includes('-') && !node.shadowRoot;
-    return closed || privateScope || opaque || node.matches(maskSelector) || sensitive(node, labelsOf);
+    return opaque || (node.matches(sealedSelector) && !shownImage(node));
   }
 
-  function observeMaskShadow(node, { picture, roots }, starting) {
-    const shadow = (picture || starting) && shadowRoot(node);
-    if (shadow && starting) roots.push(shadow);
-    if (shadow && picture && !picture.changed && !picture.roots.has(shadow)) {
-      picture.roots.add(shadow);
-      picture.observer.observe(shadow, { subtree: true, childList: true, attributes: true, characterData: true });
-    }
+  function shouldMaskElement(node, labelsOf) {
+    if (unreadable(node)) return true;
+    // A form named for its password also holds ordinary fields, so each field is judged on its own.
+    return holdsSecretValue(node) || (!node.matches('form, fieldset') && sensitive(node, labelsOf));
   }
 
-  function unstableLayout(node) {
-    const style = getComputedStyle(node);
-    if (['fixed', 'sticky'].includes(style.position) || style.contentVisibility === 'auto') return true;
-    for (const pseudo of ['::before', '::after']) {
-      const generated = getComputedStyle(node, pseudo);
-      if (generated.content !== 'none' && generated.content !== 'normal' && ['fixed', 'sticky'].includes(generated.position)) return true;
-    }
-    return false;
+  function shownImage(node) {
+    return node.matches('object, embed') && (String(node.getAttribute('type')).startsWith('image/')
+      || imagePattern.test(node.getAttribute('data') ?? node.getAttribute('src')));
   }
 
-  function scanMaskText({ node, privateScope }, state, context) {
+  // A field with an ordinary name can still hold a card number or a key. Its value is not a text node.
+  function holdsSecretValue(node) {
+    if (!node.matches('input, textarea, select')) return false;
+    const shown = node.selectedOptions ? Array.from(node.selectedOptions, (option) => option.label) : [node.value];
+    return shown.some((value) => String(value).search(textPattern) >= 0);
+  }
+
+  function observeMaskShadow(node, { roots }, starting) {
+    const shadow = starting && shadowRoot(node);
+    if (shadow) roots.push(shadow);
+  }
+
+  function scanMaskText({ node }, state, context) {
     // Pages render a run of white space, including a line break in the source, as one space.
     const text = node.nodeValue.replace(/\s+/g, ' ');
-    if (privateScope || text.search(textPattern) >= 0) maskText(node, context);
+    if (text.search(textPattern) >= 0) maskText(node, context);
     // Hidden text is joined on its own, so that it cannot break up a visible value around it.
     joinMaskText({ node, text }, context.unrendered.has(composedParent(node)) ? state.hidden : state.shown, context);
   }
 
-  function maskText(node, { textRange, collectMasks }) {
+  function maskText(node, { textRange, collectMasks, floating }) {
     collectMasks(() => {
       textRange.selectNodeContents(node);
       return textRange.getClientRects();
-    });
+    }, floating.has(composedParent(node)));
   }
 
   // Inline-level boxes and the items of a flex row sit side by side, so one value can be split across them.
@@ -2681,52 +2816,53 @@ export function operateOnDocument(operation) {
   }
 
 
-  function watchFullPage(id, viewport, { geometry, roots, watchedMasks, x, y }) {
+  function watchFullPage(id, viewport, { roots, watchedMasks, restores, x, y }) {
     const listeners = new AbortController();
-    const state = { id, geometry: JSON.stringify(geometry), changed: false };
-    const invalidate = () => { state.changed = true; };
-    state.observer = new MutationObserver(invalidate);
+    const state = { id, changed: false };
+    // A page may animate, load or scroll inside itself. Only a moved mask or document scroll spoils the picture.
+    state.verify = () => {
+      if (state.changed) return;
+      state.changed = scrollX !== x || scrollY !== y || watchedMasks.some(({ read, floats, coordinates }) => (
+        JSON.stringify(boxCoordinates(read(), floats)) !== coordinates));
+    };
+    state.observer = new MutationObserver(state.verify);
     const options = { subtree: true, childList: true, attributes: true, characterData: true };
     state.observer.observe(document, options);
     for (const root of roots) state.observer.observe(root, options);
     const events = { signal: listeners.signal, capture: true, passive: true };
-    for (const name of ['scroll', 'load', 'error', 'animationstart', 'transitionrun', 'visibilitychange']) {
-      window.addEventListener(name, invalidate, events);
-    }
-    document.fonts.addEventListener('loading', invalidate, events);
     // Chromium briefly resizes the layout viewport during a beyond-viewport capture.
-    const verifyMasks = () => {
-      if (state.changed) return;
-      if (scrollX !== x || scrollY !== y || watchedMasks.some(({ read, coordinates }) => JSON.stringify(boxCoordinates(read())) !== coordinates)) {
-        invalidate();
-      }
-    };
-    window.addEventListener('resize', verifyMasks, events);
-    viewport.addEventListener('resize', verifyMasks, events);
-    const timer = setTimeout(() => state.close(), 25_000);
+    for (const name of ['scroll', 'load', 'error', 'animationstart', 'transitionrun', 'visibilitychange', 'resize']) {
+      window.addEventListener(name, state.verify, events);
+    }
+    viewport.addEventListener('resize', state.verify, events);
+    document.fonts.addEventListener('loading', state.verify, events);
+    // Only a controller that died leaves this behind, so five minutes outlasts the largest capture.
+    const timer = setTimeout(() => state.close(), 300_000);
     state.close = () => {
       clearTimeout(timer);
       state.observer.disconnect();
       listeners.abort();
+      restoreDeferred(restores);
       delete globalThis.__ainsepFullPageCapture;
     };
     globalThis.__ainsepFullPageCapture = state;
   }
 
-  function pictureReadiness(picture, viewport, rects) {
-    if (picture.observer.takeRecords().length) picture.invalidate();
+  function pictureReadiness(picture, viewport) {
     picture.geometry = [viewport.width, viewport.height, viewport.pageLeft, viewport.pageTop];
-    picture.rects = rects;
     return { ready: !picture.changed && document.visibilityState === 'visible'
       && viewport.scale === 1 && !viewport.offsetLeft && !viewport.offsetTop };
   }
 
   /** @param {CaptureMeasurement} capture */
-  function maskResult({ rects, picture, selection, documentSize, x, y }, viewport) {
-    const pointer = picture ? pictureReadiness(picture, viewport, rects) : undefined;
+  function maskResult({ rects, frames, picture, selection, documentSize, warning, x, y }, viewport) {
+    const pointer = picture ? pictureReadiness(picture, viewport) : undefined;
     return { rects, width: viewport.width, height: viewport.height, x, y,
       pixelRatio: globalThis.devicePixelRatio,
+      ...(frames.length && { frames }),
+      ...(operation.inFrame && { index: indexInParentWindow() }),
       ...(documentSize && { documentSize }),
+      ...(warning && { warning }),
       ...(pointer && { picture: pointer }),
       ...selection };
   }
@@ -2736,12 +2872,12 @@ export function operateOnDocument(operation) {
   function snapshot() {
     const nodes = new Map();
     const elements = [];
-    let visited = 0;
+    let found = 0;
     let omitted = false;
     for (const el of readableNodes(documentRoot)) {
-      // A sparse page may never reach the element budget, so bound the traversal itself.
-      if (++visited > 20_000) { omitted = true; break; }
       if (!matchesControl(el, controlSelector) || !visible(el)) continue;
+      // The elements before the offset were in the earlier replies.
+      if (++found <= (operation.offset ?? 0)) continue;
       if (elements.length >= operation.maxElements) { omitted = true; break; }
       const info = description(el);
       const ref = `${operation.snapshotId}:${elements.length + 1}`;
@@ -2754,13 +2890,15 @@ export function operateOnDocument(operation) {
     return {
       title: clean(document.title), elements,
       omitted,
-      ...(operation.includeText ? { text: excerpt() } : {}),
+      ...(operation.includeText ? { text: excerpt(operation.textChars, operation.textChars) } : {}),
     };
   }
 
   function keepStableNodes(nodes) {
+    // A continued snapshot keeps the references that its earlier replies named.
+    const continued = operation.offset !== undefined;
     for (const [ref, entry] of globalThis.__ainsepDocumentNodes ?? []) {
-      if (entry.stable && entry.el.isConnected) nodes.set(ref, entry);
+      if ((continued || entry.stable) && entry.el.isConnected) nodes.set(ref, entry);
     }
     globalThis.__ainsepDocumentNodes = nodes;
   }
@@ -2768,18 +2906,18 @@ export function operateOnDocument(operation) {
   // A page can start to require a field after another answer. Keep that out of the description, which identifies a reference.
   function snapshotElement(el, ref, info) {
     return {
-      ref, role: info.role, label: info.sensitive && el.type !== 'file' ? 'Sensitive field' : label(el, labelPreviewChars, true),
-      disabled: info.disabled, manual: info.sensitive && el.type !== 'file',
+      ref, role: info.role, label: info.sensitive ? 'Sensitive field' : label(el, labelPreviewChars, true),
+      disabled: info.disabled, manual: info.sensitive,
       ...(requiredField(el) && { required: true }),
-      ...(!info.sensitive && info.choices ? { options: info.choices.slice(0, 12).map(([label]) => label) } : {}),
+      ...(!info.sensitive && info.choices ? { options: info.choices.map(([label]) => label) } : {}),
       ...(!info.sensitive && info.checked !== undefined ? { checked: info.checked } : {}),
     };
   }
 
   // A whole new view can hold hundreds of lines, so a report keeps the first few of each kind and says that it left some out.
-  const changeLimits = { controls: 12, shown: 12, gone: 8 };
+  const changeLimits = { controls: 100, shown: 100, gone: 100 };
   // Long enough to read a message or a table row without repeating a paragraph.
-  const changeTextLimit = 200;
+  const changeTextLimit = 1000;
   const changeAttributes = { expanded: 'aria-expanded', selected: 'aria-selected', pressed: 'aria-pressed', invalid: 'aria-invalid' };
 
   function changeStart() {
@@ -2832,7 +2970,7 @@ export function operateOnDocument(operation) {
     let visited = 0;
     for (const node of readableNodes(documentRoot)) {
       // Menus are often added at the end of the body, so read further than the searches that repeat while waiting.
-      if (++visited > 50_000) {
+      if (++visited > 200_000) {
         state.cut = true;
         break;
       }
@@ -2892,7 +3030,7 @@ export function operateOnDocument(operation) {
   function controlState(el) {
     const info = description(el);
     const value = clean(treeValue(el));
-    if (info.sensitive && el.type !== 'file') return { role: info.role, label: 'Sensitive field', manual: true };
+    if (info.sensitive) return { role: info.role, label: 'Sensitive field', manual: true };
     return {
       role: info.role,
       label: info.label,
@@ -2983,7 +3121,7 @@ export function operateOnDocument(operation) {
     }
     const label = entry ? `near “${description(entry.el).label}”` : 'the page';
     if (operation.kind === 'scroll-inspect') return { label };
-    if (label !== operation.label) return { error: 'The scroll target changed while approval was pending.' };
+    if (label !== operation.label) return { error: 'The scroll target changed. Take a fresh snapshot.' };
     return operation.direction ? scrollArea(entry) : scrollIntoSight(entry.el);
   }
 
@@ -3034,7 +3172,10 @@ export function operateOnDocument(operation) {
     const el = entry?.el;
     if (!el || !visible(el)) return { error: 'The element is no longer visible. Take a fresh snapshot.' };
     const current = description(el);
-    const error = actionError(actionTarget(el, current), operation.action === 'upload' && el.type === 'file');
+    // Only typing into a password or code field is the person's step. Space types there; no other key press does.
+    const allowSensitive = operation.action === 'upload'
+      ? el.type === 'file' : operation.action === 'press' && operation.key !== 'Space';
+    const error = actionError(actionTarget(el, current), allowSensitive);
     if (error) return { error };
     return validateAction(el, current, entry);
   }
@@ -3089,16 +3230,6 @@ export function operateOnDocument(operation) {
       || !operation.files?.length || (operation.files.length > 1 && !el.multiple)) {
       return 'Choose a file input that accepts this number of files.';
     }
-    if (el.accept.trim() && rejectsUploadType(el)) return 'The form does not accept one of the selected file types.';
-  }
-
-  function rejectsUploadType(el) {
-    const rules = el.accept.toLowerCase().split(',').map((value) => value.trim()).filter(Boolean);
-    return rules.length && operation.files.some(({ name, mimeType }) => !rules.some((rule) => {
-      if (rule.startsWith('.')) return name.toLowerCase().endsWith(rule);
-      const type = mimeType.toLowerCase();
-      return rule.endsWith('/*') ? type.startsWith(rule.slice(0, -1)) : type === rule;
-    }));
   }
 
   function prepareNativeKeys(el, current, editable) {
@@ -3108,10 +3239,11 @@ export function operateOnDocument(operation) {
   }
 
   function nativeKeyError(el, editable) {
-    if (window !== window.top || document.visibilityState !== 'visible') return 'Native keys need a visible, main-page control.';
+    if (document.visibilityState !== 'visible') return 'Native keys need a visible control.';
     const key = operation.key;
     const textInput = editable || el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement;
-    if (['Backspace', 'Delete'].includes(key) && !editable) return 'Choose a writable text field for text deletion.';
+    const deletable = editable || el.matches('input[type=password]:not([readonly])');
+    if (['Backspace', 'Delete'].includes(key) && !deletable) return 'Choose a writable text field for text deletion.';
     if (key === 'Enter' && textInput) return formSubmitError(el);
   }
 
@@ -3141,7 +3273,7 @@ export function operateOnDocument(operation) {
 
   function typedEnterGuard(el) {
     if (!el || !visible(el)) return 'The typed field was replaced or is no longer visible. Take a fresh snapshot.';
-    if (!writable(el) || !hasFocus(el)) return 'The original field changed or lost focus after typing.';
+    if (!writable(el) || !holdsInput(el)) return 'The original field changed or lost focus after typing.';
     if (!typedValueMatches(el)) return 'The typed value changed before Enter. Inspect the field before continuing.';
   }
 
@@ -3153,7 +3285,7 @@ export function operateOnDocument(operation) {
     const error = actionError(info) || formSubmitError(el);
     if (error) return { error };
     if (operation.kind === 'typed-enter-page') return pressTypedEnter(el);
-    const native = window === window.top && document.visibilityState === 'visible';
+    const native = hasFocus(el) && window === window.top && document.visibilityState === 'visible';
     return { native, role: info.role, destination: info.destination };
   }
 
@@ -3170,23 +3302,19 @@ export function operateOnDocument(operation) {
       key: 'Enter', code: 'Enter', bubbles: true, cancelable: true, composed: true,
     });
     const down = el.dispatchEvent(key('keydown'));
-    const allowed = down && el.isConnected && hasFocus(el) && el.dispatchEvent(key('keypress'));
-    if (allowed && el.isConnected && hasFocus(el) && typedValueMatches(el) && !formSubmitError(el)) typedEnterDefault(el);
-    if (el.isConnected && hasFocus(el)) el.dispatchEvent(key('keyup'));
+    const allowed = down && el.isConnected && holdsInput(el) && el.dispatchEvent(key('keypress'));
+    if (allowed && el.isConnected && holdsInput(el) && typedValueMatches(el) && !formSubmitError(el)) typedEnterDefault(el);
+    if (el.isConnected && holdsInput(el)) el.dispatchEvent(key('keyup'));
     return { dispatched: true, trusted: false, canceled: !allowed };
   }
 
   function formSubmitError(el) {
     const form = el.form ?? closestComposed(el, 'form');
     if (!form) return;
-    const fields = [...form.elements];
-    // Fall back to manual submission when the existing form safety scan would be too large.
-    if (fields.length > 160 || fields.some((field) => field.matches('input, textarea') && sensitive(field))) {
-      return 'Submit this form manually.';
-    }
-    const submit = fields.find((field) => ['submit', 'image'].includes(field.type));
+    const submit = [...form.elements].find((field) => ['submit', 'image'].includes(field.type));
     if (submit) return actionError(actionTarget(submit));
-    if (form.action && !isWebDestination(form.action)) return 'Submit this form manually.';
+    // A form without a button still submits on Enter.
+    if (holdsCard(form)) return approvalError({ manualAction: true, label: '', destination: form.getAttribute('action') ?? '' });
   }
 
   function verifyNativeKeys(el, current) {
@@ -3207,7 +3335,7 @@ export function operateOnDocument(operation) {
       if (!entry.stable && signature !== entry.signature) return { error: 'The target changed after the snapshot. Take a fresh snapshot.' };
       return { label: current.label, role: current.role, destination: current.destination || undefined, signature };
     }
-    if (operation.signature !== JSON.stringify(current)) return { error: 'The target changed while approval was pending. Take a fresh snapshot.' };
+    if (operation.signature !== JSON.stringify(current)) return { error: 'The target changed. Take a fresh snapshot.' };
     const { error, point } = verifyActionPoint(el);
     if (error) return { error };
     return performAction(el, { chosen, point });
@@ -3275,16 +3403,17 @@ export function operateOnDocument(operation) {
   function pressKey(el, before) {
     const keyName = operation.key;
     const key = keyName === 'Space' ? ' ' : keyName;
-    el.focus({ preventScroll: true });
-    if (!approvedKeyTarget(el, operation.signature)) {
+    focusField(el, { preventScroll: true });
+    if (!approvedKeyTarget(el, operation.signature, holdsInput)) {
       return { error: 'Focus moved or the element changed before keyboard input.' };
     }
     const keyboard = (type) => new KeyboardEvent(type, { key, code: keyName, bubbles: true, cancelable: true, composed: true });
     const href = location.href;
     const down = el.dispatchEvent(keyboard('keydown'));
-    const up = el.isConnected && hasFocus(el) && el.dispatchEvent(keyboard('keyup'));
+    const up = el.isConnected && holdsInput(el) && el.dispatchEvent(keyboard('keyup'));
     const activate = keyActivates(el, keyName);
-    if (down && up && activate && location.href === href && approvedKeyTarget(el, operation.signature)) activateElement(el);
+    const approved = () => approvedKeyTarget(el, operation.signature, holdsInput);
+    if (down && up && activate && location.href === href && approved()) activateElement(el);
     return {
       dispatched: true,
       observed: unchangedAfterAction(el, before)
@@ -3293,8 +3422,8 @@ export function operateOnDocument(operation) {
   }
 
   function typeText(el) {
-    el.focus();
-    const ready = () => hasFocus(el) && el.isConnected && sameFocusedTarget(description(el), operation.signature);
+    focusField(el);
+    const ready = () => holdsInput(el) && el.isConnected && sameFocusedTarget(description(el), operation.signature);
     if (!ready()) return { error: 'Focus moved or the field changed before input.' };
     if (el.isContentEditable) return typeInEditor(el, ready);
     const text = operation.append ? el.value + operation.text : operation.text;
@@ -3577,8 +3706,8 @@ export function operateOnDocument(operation) {
   }
 
   async function fillEditor(el) {
-    el.focus();
-    const ready = () => hasFocus(el) && el.isConnected && !actionError(actionTarget(el));
+    focusField(el);
+    const ready = () => holdsInput(el) && el.isConnected && !actionError(actionTarget(el));
     const { dispatched, verified } = await writeEditor(el, { content: { text: String(operation.value) }, append: false }, ready);
     return dispatched ? { dispatched, verified } : { error: 'Focus moved or the field changed before input.' };
   }
@@ -3783,7 +3912,7 @@ export function operateOnDocument(operation) {
     let visited = 0;
     for (const { node } of walkTree(area)) {
       // Calendars are small. A larger element is a part of the page around an inline one.
-      if (++visited > 2000) break;
+      if (++visited > 20_000) break;
       if (node.nodeType === 3) {
         if (!days.includes(composedParent(node)) && readableText(node)) level.text += ` ${node.nodeValue}`;
       } else if (node instanceof HTMLElement && visible(node)) {
@@ -3986,10 +4115,14 @@ export function operateOnDocument(operation) {
 
   function fileTransfer(Transfer = DataTransfer) {
     const data = new Transfer();
-    for (const file of operation.files) {
-      const bytes = Uint8Array.from(atob(file.data), (character) => character.charCodeAt(0));
-      data.items.add(new File([bytes], file.name, { type: file.mimeType }));
+    const staged = globalThis[Symbol.for('ainsep-file-pieces')];
+    for (const [index, file] of operation.files.entries()) {
+      // A large file was staged on this document beforehand, in pieces that are each valid base64.
+      const pieces = file.data === undefined ? staged[index] : [file.data];
+      const parts = pieces.map((piece) => Uint8Array.from(atob(piece), (character) => character.charCodeAt(0)));
+      data.items.add(new File(parts, file.name, { type: file.mimeType }));
     }
+    delete globalThis[Symbol.for('ainsep-file-pieces')];
     return data;
   }
 
@@ -4209,13 +4342,19 @@ export function operateOnDocument(operation) {
       filter: operation.filter, maxDepth: operation.depth ?? Infinity };
     for (const [ref, entry] of read.nodes) if (entry.stable && !entry.el.isConnected) read.nodes.delete(ref);
     treeVisit(root, { depth: 0, named: false, flow: {}, text: false }, read);
-    globalThis.__ainsepTreeRead = read;
+    keepTreeRead(read);
     return read;
   }
 
+  function keepTreeRead(read) {
+    const reads = (globalThis.__ainsepTreeReads ??= new Map());
+    reads.set(read.id, read);
+    if (reads.size > maxTreeReads) reads.delete(reads.keys().next().value);
+  }
+
   function treeResume({ id, offset }) {
-    const read = globalThis.__ainsepTreeRead;
-    if (read?.id !== id || read.nodes !== globalThis.__ainsepDocumentNodes || offset >= read.entries.length) {
+    const read = globalThis.__ainsepTreeReads?.get(id);
+    if (!read || read.nodes !== globalThis.__ainsepDocumentNodes || offset >= read.entries.length) {
       return { error: 'This page read expired. Read the page again without a cursor.' };
     }
     return read;
@@ -4252,9 +4391,8 @@ export function operateOnDocument(operation) {
     }
   }
 
-    function treeOutput(entry, ref, /** @type {{short?: boolean}} */ { short }) {
+    function treeOutput(entry, ref, limit) {
     const node = ref ? { ref, ...entry.node } : { ...entry.node };
-    const limit = short ? treeStubLimit : treeTextLimit;
     let cut = entry.cut;
     for (const key of ['role', 'name', 'value', 'href']) {
       if (node[key]?.length > limit) {
@@ -4276,6 +4414,16 @@ export function operateOnDocument(operation) {
     return { x: round(rect.left), y: round(rect.top), width: round(rect.width), height: round(rect.height) };
   }
 
+  // A node waits for the next page. The first node of a page is cut until it fits, so every page advances.
+  function treeFit(page, entry, ref) {
+    for (let limit = treeTextLimit; ; limit = Math.floor(limit / 2)) {
+      const output = treeOutput(entry, ref, Math.max(limit, treeStubLimit));
+      const bytes = treeBytes(output.node);
+      if (bytes <= page.bytes || limit <= treeStubLimit) return { ...output, bytes };
+      if (page.added) return undefined;
+    }
+  }
+
   function treeRegister(page, { el, ref }) {
     page.refs.push(ref);
     stableRef(el, ref);
@@ -4285,14 +4433,9 @@ export function operateOnDocument(operation) {
     const usable = Boolean(entry.actionable) && visible(entry.el);
     if (usable && page.refs.length >= treeMaxRefs) return false;
     const ref = usable && (existingRef(entry.el) ?? `${operation.snapshotId}:${page.refs.length + 1}`);
-    let output = treeOutput(entry, ref, {});
-    let bytes = treeBytes(output.node);
-    if (bytes > page.bytes) {
-      if (page.added) return false;
-      output = treeOutput(entry, ref, { short: true });
-      bytes = treeBytes(output.node);
-    }
-    const { node, cut } = output;
+    const fitted = treeFit(page, entry, ref);
+    if (!fitted) return false;
+    const { node, cut, bytes } = fitted;
     page.bytes -= bytes;
     page.added++;
     page.truncated ||= cut;
@@ -4462,8 +4605,8 @@ export function operateOnDocument(operation) {
   }
 
   function pageTextTitle() {
-    // Long titles are rare. Keep the existing limit so the receipt leaves room for content.
-    return document.title.slice(0, 300).toWellFormed();
+    // Long titles are rare, and this leaves the rest of the reply for content.
+    return document.title.slice(0, treeTitleLimit).toWellFormed();
   }
 
   function contentNode(node, { style, tokens }) {

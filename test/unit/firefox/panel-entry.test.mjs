@@ -67,9 +67,7 @@ function sharedView(origin) {
     companionProfile: 'fixture',
     hasSiteAccess: false,
     requests: [{ id: 'client', label: 'MCP' }],
-    approvals: [
-      { id: 'review', label: 'MCP', origin, description: 'Review action', preview: 'data:image/jpeg;base64,dGVzdA==' },
-    ],
+    approvals: [{ id: 'review', label: 'MCP', origin, description: 'Review action' }],
     handoffs: [{ id: 'handoff', label: 'MCP', origin, tabId: 7, instructions: 'Continue manually' }],
     activity: [{ at: 0, message: 'Tab shared' }],
     workflows: { items: [], running: [] },
@@ -86,8 +84,7 @@ async function exerciseControls(control, requests, origin) {
   assert.equal(control('page-outline').hidden, false);
 
   await click(control('requests').children[0]);
-  const [reviewTitle, , layer, reviewActions] = control('reviews').children[0].children;
-  assert.equal(layer.children[0].src, 'data:image/jpeg;base64,dGVzdA==');
+  const [reviewTitle, , reviewActions] = control('reviews').children[0].children;
   assert.equal(reviewTitle.textContent, 'Review action');
   await click(reviewActions.children[0]);
   const [, , instructions, handoffActions] = control('handoffs').children[0].children;

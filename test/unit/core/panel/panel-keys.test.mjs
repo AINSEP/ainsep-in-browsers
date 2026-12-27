@@ -143,6 +143,28 @@ test('cards describe each key without showing its value', async (t) => {
   assert.equal(card(ui, 'work'), first, 'an unchanged poll keeps the buttons in place');
 });
 
+test('the effort list offers the levels of the chosen provider', async (t) => {
+  const ui = await open(t, noKeys());
+  const offered = () => [...ui.node('effort').options].filter(({ disabled }) => !disabled).map(({ value }) => value);
+  const pick = (provider) => {
+    ui.node('provider').value = provider;
+    ui.event('provider', 'change');
+  };
+  pick('openai');
+  assert.deepEqual(offered(), ['', 'none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']);
+  ui.node('effort').value = 'none';
+  pick('anthropic');
+  assert.deepEqual(offered(), ['', 'low', 'medium', 'high', 'xhigh', 'max']);
+  assert.equal(ui.node('effort').value, '');
+  ui.node('effort').value = 'max';
+  pick('gemini');
+  assert.deepEqual(offered(), ['', 'minimal', 'low', 'medium', 'high', 'xhigh']);
+  assert.equal(ui.node('effort').value, '');
+  ui.node('effort').value = 'high';
+  pick('openai');
+  assert.equal(ui.node('effort').value, 'high');
+});
+
 test('editing keeps the saved key unless a new one is typed', async (t) => {
   const keys = savedKeys([claude, local], { persistent: true });
   const ui = await open(t, keys, { 'key-save': () => ({ result: { keyId: 'claude' } }) });

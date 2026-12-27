@@ -1,10 +1,8 @@
-import { createGifEncoder } from '../visual/gif.js';
+import { createGifEncoder, gifEdge } from '../visual/gif.js';
 import { clipCaption, drawVisualOverlays } from '../visual/visual-overlays.js';
 
-// Match the sidebar's clip resolution, bitrate and storage budget.
-const gifEdge = 260;
+// Match the sidebar's clip bitrate.
 const webmBitrate = 640_000;
-const maxClipBytes = 12 * 1024 * 1024;
 // GIF delays are measured in centiseconds, so 100 matches the one-second sampling interval.
 const gifDelay = 100;
 
@@ -38,19 +36,16 @@ function webmEncoder(canvas, MediaRecorder) {
   const chunks = [];
   const done = Promise.withResolvers();
   const recorder = new MediaRecorder(stream, { mimeType: 'video/webm', videoBitsPerSecond: webmBitrate });
-  let bytes = 0;
   recorder.ondataavailable = ({ data }) => {
     chunks.push(data);
-    bytes += data.size;
   };
   recorder.onstop = () => done.resolve(new Blob(chunks, { type: 'video/webm' }));
   recorder.onerror = () => done.reject(new Error('The WebM encoder stopped.'));
   done.promise.catch(() => {});
-  // Request chunks every second so the existing clip budget can be checked as it grows.
+  // Request chunks every second so a long clip leaves the encoder's buffer as it records.
   recorder.start(1000);
   return {
     sample() {
-      if (bytes >= maxClipBytes) throw new Error('Clip reached its size limit.');
       track.requestFrame();
     },
     async finish() {

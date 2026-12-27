@@ -90,8 +90,7 @@ export const keys = [
   'PageUp',
   'PageDown',
 ];
-// Make each text page useful because every read gathers and normalizes the full visible text again.
-export const pageTextChars = { type: 'integer', minimum: 1000 };
+export const pageTextChars = { type: 'integer', minimum: 1 };
 export const pageTextOffset = { type: 'integer', minimum: 0 };
 export const screenshotRegion = body({ x: regionOrigin, y: regionOrigin, width: regionSize, height: regionSize }, [
   'x',
@@ -102,9 +101,11 @@ export const screenshotRegion = body({ x: regionOrigin, y: regionOrigin, width: 
 export const script = { type: 'string', minLength: 1 };
 export const logFilter = { type: 'string', minLength: 1 };
 export const logLimit = { type: 'integer', minimum: 1 };
+// How many of the newest matching log entries a read skips, to continue a truncated one.
+export const logOffset = { type: 'integer', minimum: 0 };
 // A regular expression for page observation text. The page applies it case-insensitively.
-// Bound the length so one expression cannot crowd the tool schema or a page scan.
-export const searchPattern = { type: 'string', minLength: 1, maxLength: 500 };
+// The length allows a long list of alternatives. It only stops an argument from filling a whole message.
+export const searchPattern = { type: 'string', minLength: 1, maxLength: 20_000 };
 // A page read cursor joins the read id and the position of the next node.
 export const treeCursor = { type: 'string', pattern: '^[a-f0-9-]{36}:[1-9][0-9]{0,8}$', maxLength: 46 };
 const recipeStep = body(
@@ -117,36 +118,64 @@ const recipeStep = body(
   },
   ['action', 'path'],
 );
-// The shared scheduler supports unscheduled, hourly, daily and weekly checks.
-export const workflowPeriods = [0, 60, 1440, 10080];
 export const shortcutRecipe = body({ url, steps: { type: 'array', minItems: 1, items: recipeStep } }, ['url', 'steps']);
+// Every tool the browser runs. Browser selection belongs to the MCP process, and a batch inside a batch adds nothing.
 export const batchNames = [
+  'browser_request_tab',
+  'browser_open',
   'browser_list_tabs',
+  'browser_chat_inbox',
+  'browser_chat_reply',
   'browser_snapshot',
+  'browser_extract',
+  'browser_click',
+  'browser_dismiss',
+  'browser_type',
+  'browser_press',
+  'browser_scroll',
+  'browser_history',
+  'browser_select',
+  'browser_fill_form',
+  'browser_form_fill',
+  'browser_list_attachments',
+  'browser_upload',
+  'browser_artifact',
+  'browser_screenshot',
+  'browser_pointer',
+  'browser_record',
+  'browser_shortcuts',
+  'browser_settings',
+  'browser_handoff',
+  'browser_navigate',
+  'browser_hover',
+  'browser_drag',
+  'browser_check',
   'browser_find',
   'browser_element',
   'browser_wait',
-  'browser_click',
-  'browser_press',
-  'browser_type',
-  'browser_select',
-  'browser_check',
-  'browser_scroll',
-  'browser_hover',
-  'browser_drag',
-  'browser_navigate',
-  'browser_history',
   'browser_verify',
   'browser_page_metrics',
-  'browser_extract',
-  'browser_fill_form',
-  'browser_form_fill',
+  'browser_tab',
+  'browser_dialog',
+  'browser_diagnostics',
+  'browser_pdf',
+  'browser_download',
+  'browser_fetch',
+  'browser_release_tab',
+  'browser_evaluate',
+  'browser_webmcp',
+  'browser_console',
+  'browser_network',
+  'browser_page_text',
+  'browser_resize',
   'browser_keyboard',
   'browser_mouse',
-  'browser_page_text',
   'browser_read_page',
-  'browser_screenshot',
+  'browser_clipboard',
+  'browser_emulate',
+  'browser_storage',
+  'browser_webauthn',
 ];
 
 // Leave room for screenshot metadata and the MCP envelope in the shared message budget.
-export const maxImageBytes = 128_000;
+export const maxImageBytes = 720_000;

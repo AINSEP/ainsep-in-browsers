@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { controllerFixture, origin, owner, tabId } from './fixture.mjs';
+import { approvals, controllerFixture, origin, owner, tabId } from './fixture.mjs';
 
 function readFile(controller, fileId) {
   return controller.call(owner, 'browser_artifact', { args: { action: 'read', fileId } });
@@ -34,7 +34,7 @@ test('fetch resolves against the shared document and paginates a complete redact
   assert.equal(decoded.message.length, 2000);
   assert.equal(decoded.accessToken, '[redacted]');
   assert.equal(decoded.display, '[masked]');
-  await assert.rejects(call('browser_fetch', { url: 'about:blank' }), /HTTP\(S\)/u);
+  await assert.rejects(call('browser_fetch', { url: 'chrome://settings' }), /URL the browser allows/u);
   assert.equal(pageOperation.mock.callCount(), 1);
 });
 
@@ -285,4 +285,29 @@ test('a long string of escaped quotes is masked in linear time', async (t) => {
   // Linear reading takes milliseconds. Rescanning the string from each quote takes far longer than this.
   assert.ok(performance.now() - started < 5000);
   assert.equal(reply.totalChars, input.length);
+});
+
+test('a fetch sends its method, headers and body, and a payment request waits for approval', async (t) => {
+  const answer = { format: 'text', text: 'done', contentType: 'text/plain', status: 200, ok: true };
+  const pageOperation = t.mock.fn(async () => answer);
+  const { call, controller, panel } = await controllerFixture(t, { browser: { pageOperation } });
+  const headers = [{ name: 'content-type', value: 'application/json' }];
+  await call('browser_fetch', { url: '/notes', method: 'patch', headers, body: '{}' });
+  const sent = pageOperation.mock.calls[0].arguments[1];
+  assert.deepEqual([sent.method, sent.headers, sent.body], ['PATCH', headers, '{}']);
+  await call('browser_fetch', { url: '/checkout' });
+  const read = pageOperation.mock.calls[1].arguments[1];
+  assert.deepEqual([read.method, read.headers, 'body' in read], ['GET', [], false]);
+
+  const paying = call('browser_fetch', { url: '/v1/payments', method: 'POST', body: 'amount=1' });
+  const [card] = await approvals(panel);
+  assert.equal(card.description, `POST ${origin}/v1/payments`);
+  assert.equal(pageOperation.mock.callCount(), 2, 'send nothing before the answer');
+  controller.finishApproval(card.id, true);
+  assert.equal((await paying).text, 'done');
+
+  const declined = call('browser_fetch', { url: '/buy?action=pay', method: 'POST' });
+  controller.finishApproval((await approvals(panel))[0].id, false);
+  await assert.rejects(declined, /declined this action/u);
+  assert.equal(pageOperation.mock.callCount(), 3);
 });

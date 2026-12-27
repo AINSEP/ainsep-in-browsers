@@ -23,10 +23,11 @@ async function waitFor(read) {
   throw new Error('Timed out waiting for test event.');
 }
 
-test('tab ownership, approval, stale references and Stop in one shared controller', async () => {
+test('tab ownership, stale references and Stop in one shared controller', async () => {
   const origin = 'https://fixture.test';
   let navigated = false;
   let acted = 0;
+  let duringInspect = () => {};
   const active = { id: 7, url: origin + '/', title: 'Fixture' };
   const controller = createController({
     browser: {
@@ -34,12 +35,15 @@ test('tab ownership, approval, stale references and Stop in one shared controlle
       hasAccess: async () => true,
       frames: async () => [{ frameId: 0, documentId: navigated ? 'new' : 'first', documentLifecycle: 'active', url: active.url }],
       runInPage: async (_tabId, _documentId, operation) => {
-        if (operation.kind === 'inspect') return { label: 'Add note', role: 'button', signature: 'same' };
+        if (operation.kind === 'inspect') {
+          duringInspect();
+          return { label: 'Add note', role: 'button', signature: 'same' };
+        }
         if (operation.kind === 'act') { acted++; return { dispatched: true, observed: 'Added' }; }
         return { title: 'Fixture', elements: [{ ref: operation.snapshotId + ':1', role: 'button', label: 'Add note' }], omitted: false };
       },
     },
-  }, { reviewActions: true });
+  });
   controller.connect('panel', 'Sidebar');
   controller.connect('agent', 'Agent');
   await controller.share({ owner: 'panel', panel: 'panel', tabId: 7, origin });
@@ -51,11 +55,7 @@ test('tab ownership, approval, stale references and Stop in one shared controlle
   const snapshot = await controller.call('agent', 'browser_snapshot', { args: { tabId: 7 } });
   const { ref } = snapshot.frames[0].elements[0];
 
-  const click = controller.call('agent', 'browser_click', { args: { tabId: 7, ref } });
-  const pending = await waitFor(() => controller.stateFor('panel', active).approvals[0]);
-  assert.equal(acted, 0);
-  controller.finishApproval(pending.id, true);
-  assert.equal((await click).dispatched, true);
+  assert.equal((await controller.call('agent', 'browser_click', { args: { tabId: 7, ref } })).dispatched, true);
   assert.equal(acted, 1);
 
   navigated = true;
@@ -63,11 +63,9 @@ test('tab ownership, approval, stale references and Stop in one shared controlle
   const recent = await controller.call('agent', 'browser_snapshot', { args: { tabId: 7 } });
   await assert.rejects(controller.call('agent', 'browser_click', { args: { tabId: 7, ref } }), /Stale/);
 
+  duringInspect = () => controller.stop();
   const next = controller.call('agent', 'browser_click', { args: { tabId: 7, ref: recent.frames[0].elements[0].ref } });
-  const rejected = assert.rejects(next, /cancelled/);
-  await waitFor(() => controller.stateFor('panel', active).approvals[0]);
-  controller.stop();
-  await rejected;
+  await assert.rejects(next, /not shared/);
   assert.equal(acted, 1);
   assert.deepEqual(await controller.call('agent', 'browser_list_tabs'), { tabs: [], paused: true });
 });

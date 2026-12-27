@@ -46,15 +46,11 @@ async function typing(t, options = {}) {
     assert.equal(target.ref, ref);
     return options.enterResult ?? { dispatched: 'unknown', trusted: false };
   });
-  const fixture = await controllerFixture(
-    t,
-    {
-      browser: { runInPage },
-      dialogs: options.dialogs,
-      nativeInput: { keyboard, ...(options.synthetic && { enterTarget }) },
-    },
-    { reviewActions: false },
-  );
+  const fixture = await controllerFixture(t, {
+    browser: { runInPage },
+    dialogs: options.dialogs,
+    nativeInput: { keyboard, ...(options.synthetic && { enterTarget }) },
+  });
   await fixture.call('browser_snapshot');
   return { ...fixture, keyboard, enterTarget, probes };
 }

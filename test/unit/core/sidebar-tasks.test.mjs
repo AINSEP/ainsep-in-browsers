@@ -444,7 +444,7 @@ test('a live model sees its screenshots and the next run sees the trimmed histor
   const { open, storage, controller } = fixture(t);
   controller.call.mock.mockImplementation(async () => ({
     // Three images exceed one window's model history budget, while two fit.
-    image: { mimeType: 'image/png', data: 'fixture'.repeat(50_000) },
+    image: { mimeType: 'image/png', data: 'fixture'.repeat(200_000) },
   }));
   const bodies = [];
   const responses = [
@@ -479,7 +479,7 @@ test('live and saved transcripts drop old turns without shifting the current run
   const { tasks, history } = open(() => modelReply.promise);
   const old = { role: 'user', text: 'Older turn' };
   // Non-ASCII text reaches the serialized byte budget sooner than its character count suggests.
-  const large = '界'.repeat(70_000);
+  const large = '界'.repeat(280_000);
   await tasks.append(7, old);
   await tasks.append(7, { role: 'assistant', text: large });
   await tasks.start(input);
@@ -500,7 +500,7 @@ test('a compacted transcript still delivers every waiting user prompt and accept
   let id = 0;
   const chat = createAgentChat({ browser }, { tasks, newId: () => String(++id) });
   const native = { status: 'Connected' };
-  const prompts = ['a', 'b', 'c'].map((letter) => letter.repeat(110_000));
+  const prompts = ['a', 'b', 'c'].map((letter) => letter.repeat(360_000));
   for (const prompt of prompts) await chat.send({ windowId: 7, prompt }, native);
   assert.equal(tasks.state(7).messages.length, 2, 'the oldest transcript entry is outside the display budget');
   const call = (name, input) =>
@@ -527,7 +527,7 @@ test('a compacted transcript still delivers every waiting user prompt and accept
 });
 
 test('restoring an oversized transcript persists the compacted copy immediately', async (t) => {
-  const old = { role: 'assistant', text: '界'.repeat(90_000) };
+  const old = { role: 'assistant', text: '界'.repeat(340_000) };
   const newest = { role: 'assistant', text: 'Kept' };
   const { open, storage } = fixture(t, { [key]: { 7: { messages: [old, newest], history: [] } } });
   const { tasks } = open();
@@ -589,4 +589,23 @@ test('Stop prevents a follow-up waiting for a terminal write from reaching the m
   await assert.rejects(follow, { name: 'AbortError' });
   assert.equal(fetch.mock.callCount(), 1);
   assert.equal((await history.list())[0].result, 'Finished once');
+});
+
+test('a run that changes its own model finishes on the one it started with, even after a suspension', async (t) => {
+  const { open, saved } = fixture(t);
+  const original = open(pendingModel);
+  t.after(() => original.tasks.stop());
+  await original.tasks.restore();
+  assert.equal(original.tasks.keyId(input.owner), undefined);
+  await original.tasks.start(input);
+  assert.equal(original.tasks.keyId(input.owner), 'key-1');
+  saved.config = { ...saved.config, model: 'changed', effort: 'max' };
+  const fetch = t.mock.fn(async () => reply('Done'));
+  const resumed = open(fetch);
+  await resumed.tasks.restore();
+  await setImmediate();
+  const request = JSON.parse(fetch.mock.calls[0].arguments[1].body);
+  assert.equal(request.model, model.model);
+  assert.equal(request.reasoning_effort, undefined);
+  assert.equal((await resumed.history.list())[0].result, 'Done');
 });

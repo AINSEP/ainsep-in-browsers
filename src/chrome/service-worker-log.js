@@ -1,3 +1,4 @@
+import { maxEntries } from '../core/activity-log.js';
 import { activeFrame } from '../core/scoped-document.js';
 import { webUrl } from '../core/urls.js';
 
@@ -60,9 +61,6 @@ function controlledDocument(scope, active) {
   };
 }
 
-// A burst gets one document association check per batch. Bound the queued debugger events during a slow check.
-const maxWorkerBatch = 100;
-
 function deliverBatch(report, batch, { origin, child, workerId }) {
   for (const { method, event } of batch) report({ method, event, origin, child, workerId });
 }
@@ -91,7 +89,8 @@ function workerQueue({ active, document, report }, { child, workerId, skip }) {
   }
   return (method, event) => {
     if (!active() || (method !== 'Runtime.consoleAPICalled' && method !== 'Runtime.exceptionThrown')) return;
-    if (queued.length < maxWorkerBatch) queued.push({ method, event });
+    // A burst waits for one document check. Queue as many events as the log itself can keep.
+    if (queued.length < maxEntries) queued.push({ method, event });
     else dropped++;
     if (!running) void flush().catch(() => {});
   };

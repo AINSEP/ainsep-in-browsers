@@ -82,7 +82,8 @@ async function execute(context, chat, signal) {
   const { modelKeys, capabilities, controller, fetcher, request } = context;
   const { run } = chat;
   try {
-    const config = await modelKeys.resolve(run.keyId);
+    // A run keeps the model and effort it started with, so changing them applies from the next message.
+    const config = { ...(await modelKeys.resolve(run.keyId)), ...run.tuning };
     if (modelIdentity(config) !== run.model) throw new Error('The model settings changed. Start a new task.');
     chat.history = await runAssistant(
       { capabilities },
@@ -243,7 +244,8 @@ async function startTask({ windows, history, modelKeys, alarms, persist, launch 
   const chat = windows.get(windowId) ?? blankChat();
   const original = { ...chat, messages: [...chat.messages] };
   const firstReply = chat.messages.length + 1;
-  const run = { owner, prompt, firstReply, keyId: config.id, model: adoptModel(chat, config), steps: [] };
+  const tuning = { model: config.model, effort: config.effort };
+  const run = { owner, prompt, firstReply, keyId: config.id, model: adoptModel(chat, config), tuning, steps: [] };
   chat.run = run;
   windows.set(windowId, chat);
   try {
@@ -333,6 +335,10 @@ function hydration(load, services) {
   return { ready, hydrated: () => hydrated };
 }
 
+function resumeRuns({ windows, starting }, launch) {
+  for (const [windowId, chat] of windows) if (!starting.has(windowId) && chat.run) launch(chat);
+}
+
 export function createSidebarTasks({ storage: { session }, alarms, capabilities }, options) {
   const { controller, history, notify, onIdle, fetcher, modelKeys, request } = options;
   const { windows, persist, load, append, finish, remove } = makeStore(session, controller, notify);
@@ -345,9 +351,7 @@ export function createSidebarTasks({ storage: { session }, alarms, capabilities 
   const services = { history, controller };
   const context = { modelKeys, capabilities, controller, persist, fetcher, request, history, finish, notify };
   const launch = (chat, abort) => runInBackground({ context, active, history, onIdle: idle }, chat, abort);
-  const resume = () => {
-    for (const [windowId, chat] of windows) if (!starting.has(windowId) && chat.run) launch(chat);
-  };
+  const resume = () => resumeRuns(state, launch);
   const { ready, hydrated } = hydration(load, services);
   return {
     get ready() {
@@ -355,6 +359,7 @@ export function createSidebarTasks({ storage: { session }, alarms, capabilities 
     },
     hasOwner: (owner) => taskOwners(state, owner),
     owner: (windowId) => windows.get(windowId)?.run?.owner ?? starting.get(windowId)?.owner,
+    keyId: (owner) => [...windows.values()].find(({ run }) => run?.owner === owner)?.run.keyId,
     state: (windowId) => currentChat(windows, windowId),
     runningCount: () => countRunning(state),
     async append(windowId, entry) {

@@ -109,7 +109,6 @@ function createBackgroundController(ports, options, services) {
         services.pageSharing.disconnect(owner);
       },
       onOperation: recordWorkflowStep,
-      onUnsupportedWorkflowStep: recordWorkflowStep,
       onInvalidated: (tabId, reason) => {
         if (reason === 'released') services.workflows.tabReleased(tabId);
         else void settleAndReport(() => services.visual?.navigation(tabId));

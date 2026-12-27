@@ -4,6 +4,7 @@ import { JSDOM } from 'jsdom';
 import { dismissPhrases } from '../../../../src/core/dismiss-phrases.js';
 import { pageEntry } from '../../../../src/core/page/operations.js';
 import { globals } from '../../../fixtures/panel-dom.mjs';
+import { approvalMarker } from '../../../../src/core/controller/approvals.js';
 
 const origin = 'https://fixture.test';
 
@@ -116,12 +117,10 @@ test('the focused keyboard probe finds a sensitive field inside shadow roots and
   const username = child.getElementById('username');
   username.focus();
   assert.equal(document.activeElement, frame);
-  assert.deepEqual(
-    run('focus-sensitive'),
-    { sensitive: true, editable: true },
-    'the username belongs to a credential form',
-  );
-  assert.deepEqual(run('focus-sensitive', { key: 'Enter' }), { error: 'Submit this form manually.' });
+  assert.deepEqual(run('focus-sensitive'), { sensitive: false, editable: true }, 'a username is not a secret');
+  assert.deepEqual(run('focus-sensitive', { key: 'Enter' }), { sensitive: false, editable: true }, 'Enter signs in');
+  child.querySelector('input[type="password"]').focus();
+  assert.deepEqual(run('focus-sensitive'), { sensitive: true, editable: false }, 'the agent may not type a password');
 
   const host = child.getElementById('host');
   const shadow = host.attachShadow({ mode: 'open' });
@@ -152,7 +151,7 @@ test('the keyboard probe reports writable focus and leaves opaque frames to the 
   const opaque = get('opaque');
   Object.defineProperty(opaque, 'contentDocument', { value: null });
   opaque.focus();
-  assert.deepEqual(inspect(), { sensitive: false, editable: null });
+  assert.deepEqual(inspect(), { sensitive: false, editable: null, frame: { path: [0] } });
   Object.defineProperty(document, 'activeElement', { value: null });
   assert.deepEqual(inspect(), { sensitive: false, editable: false });
 });
@@ -169,7 +168,62 @@ test('focused Enter reuses the default submit action guard in a same-origin fram
   const enter = () => run('focus-sensitive', { key: 'Enter' });
   assert.deepEqual(enter(), { sensitive: false, editable: true });
   submit.value = 'Pay now';
-  assert.deepEqual(enter(), { error: 'Complete this action manually.' });
+  const pay = JSON.stringify(['Pay now', `${origin}/save`]);
+  assert.deepEqual(enter(), { error: approvalMarker + pay });
+  assert.deepEqual(run('focus-sensitive', { key: 'Enter', approved: [pay] }), { sensitive: false, editable: true });
+});
+
+test('Enter in a form with a card field and no button asks before it submits', (t) => {
+  const { get, run } = domPage(t, '<form action="/pay"><input id="card" autocomplete="cc-number"></form>');
+  get('card').focus();
+  const pay = JSON.stringify(['', '/pay']);
+  assert.deepEqual(run('focus-sensitive', { key: 'Enter' }), { error: approvalMarker + pay });
+  assert.deepEqual(run('focus-sensitive', { key: 'Enter', approved: [pay] }), { sensitive: true, editable: true });
+});
+
+test('Enter in a card form without an action asks with an empty destination', (t) => {
+  const { get, run } = domPage(t, '<form><input id="card" autocomplete="cc-number"></form>');
+  get('card').focus();
+  const pay = JSON.stringify(['', '']);
+  assert.deepEqual(run('focus-sensitive', { key: 'Enter' }), { error: approvalMarker + pay });
+});
+
+test('an email form with copy recipients is not a card form, and every card name still is', (t) => {
+  const { get, run } = domPage(t, '<form action="/send"><input id="field" name="cc-recipients"></form>');
+  get('field').focus();
+  assert.deepEqual(run('focus-sensitive', { key: 'Enter' }), { sensitive: false, editable: true });
+  for (const name of ['cc-name', 'cc-family-name', 'cc-num', 'cc-exp-month', 'cc_cc-csc', 'cc-type', 'cc-cvv']) {
+    get('field').name = name;
+    assert.match(run('focus-sensitive', { key: 'Enter' }).error, /^approval-needed:/, name);
+  }
+});
+
+test('a sign-in button that names its password is pressed without asking', (t) => {
+  const { get, run, snapshot } = domPage(
+    t,
+    `
+    <form><input type="password"><button id="login" aria-label="Sign in with password">Go</button></form>
+    <button aria-label="Reset password">Reset</button>
+  `,
+  );
+  const [password, login, reset] = snapshot().elements;
+  assert.equal(run('inspect', { ref: login.ref, action: 'click' }).error, undefined);
+  assert.equal(run('inspect', { ref: reset.ref, action: 'click' }).error, undefined);
+  assert.equal(
+    run('inspect', { ref: password.ref, action: 'click' }).error,
+    'Complete this sensitive action manually.',
+  );
+  get('login').focus();
+  assert.deepEqual(run('focus-sensitive', { key: 'Enter' }), { sensitive: false, editable: false });
+});
+
+test('Space asks before it presses a payment button and types freely in a field', (t) => {
+  const { get, run } = domPage(t, '<button id="pay">Pay now</button><input id="note">');
+  get('pay').focus();
+  const pay = JSON.stringify(['Pay now', '']);
+  assert.deepEqual(run('focus-sensitive', { key: 'Space' }), { error: approvalMarker + pay });
+  get('note').focus();
+  assert.deepEqual(run('focus-sensitive', { key: 'Space' }), { sensitive: false, editable: true });
 });
 
 test('coordinate input checks sensitive hits, actionable ancestors and forwarded labels', (t) => {
@@ -191,7 +245,7 @@ test('coordinate input checks sensitive hits, actionable ancestors and forwarded
   const sensitive = { error: 'Complete this sensitive action manually.' };
   assert.deepEqual(probe(get('password')), sensitive);
   assert.deepEqual(probe(get('secret-label')), sensitive);
-  assert.deepEqual(probe(get('caption')), { error: 'Complete this action manually.' });
+  assert.deepEqual(probe(get('caption')), { error: approvalMarker + JSON.stringify(['Pay now', '']) });
   for (const id of ['ordinary', 'note-label', 'orphan']) assert.deepEqual(probe(get(id)), point);
   assert.deepEqual(probe(null), point);
 
@@ -220,11 +274,91 @@ test('coordinate input checks the hit in a same-origin frame without refusing fr
   frame.style.padding = '2px 3px';
   assert.deepEqual(probe(), sensitive);
   assert.deepEqual(hit.mock.calls.at(-1).arguments, [7, 13]);
+  // A frame the walk does not enter is named, so that the controller can check the same point inside it.
+  const inside = { ...point, frame: { path: [0], point: { x: 7, y: 13 }, pays: false } };
   frame.style.transform = 'rotate(15deg)';
-  assert.deepEqual(probe(), point);
+  assert.deepEqual(probe(), inside);
   Object.defineProperty(frame, 'contentDocument', { value: null });
-  assert.deepEqual(probe(), point);
+  assert.deepEqual(probe(), inside);
   assert.equal(hit.mock.callCount(), 2);
+});
+
+test('a frame says that it takes a payment by its label or its address', (t) => {
+  const { document, get, run } = domPage(t, '<iframe id="frame"></iframe>');
+  const frame = get('frame');
+  Object.defineProperty(frame, 'contentDocument', { value: null });
+  document.elementFromPoint = () => frame;
+  const pays = (attributes) => {
+    for (const name of ['title', 'aria-label', 'name', 'src']) frame.removeAttribute(name);
+    for (const [name, value] of Object.entries(attributes)) frame.setAttribute(name, value);
+    const reach = (extra) => run('coordinate-point', { point: { x: 1, y: 1 }, ...extra });
+    let reached = reach();
+    // A payment label on the frame itself asks first; the frame is looked into once the person approves.
+    if (reached.error) reached = reach({ approved: [reached.error.slice(reached.error.indexOf('['))] });
+    return reached.frame.pays;
+  };
+  const payments = [
+    { title: 'Secure payment input frame' },
+    { 'aria-label': 'Pay now' },
+    { name: 'paypal-buttons' },
+    { src: 'https://checkout.example/session' },
+    { src: 'https://shop.example/pay/42' },
+  ];
+  for (const attributes of payments) assert.equal(pays(attributes), true, JSON.stringify(attributes));
+  const others = [
+    {},
+    { title: 'Display advert' },
+    { src: 'https://player.example/embed?back=/checkout' },
+    { src: 'data:text/html,<p>Checkout</p>' },
+  ];
+  for (const attributes of others) assert.equal(pays(attributes), false, JSON.stringify(attributes));
+});
+
+test('inside the frame of another site a secret field takes a click', (t) => {
+  const { document, get, run } = domPage(t, '<input id="secret" type="password"><button id="pay">Pay now</button>');
+  const point = { x: 1, y: 1 };
+  document.elementFromPoint = () => get('secret');
+  assert.deepEqual(run('coordinate-point', { point }), { error: 'Complete this sensitive action manually.' });
+  assert.deepEqual(run('coordinate-point', { point, framed: true }), point);
+  document.elementFromPoint = () => get('pay');
+  assert.match(run('coordinate-point', { point, framed: true }).error, /^approval-needed:/);
+});
+
+test('a point in a frame of another site is mapped through nested, scaled and unlisted frames', (t) => {
+  const { document, get, run } = domPage(t, '<iframe id="outer"></iframe><div id="host"></div>');
+  const outer = get('outer');
+  const child = outer.contentDocument;
+  child.body.innerHTML = '<iframe></iframe><iframe></iframe>';
+  const inner = child.querySelectorAll('iframe')[1];
+  Object.defineProperty(inner, 'contentDocument', { value: null });
+  document.elementFromPoint = () => outer;
+  child.elementFromPoint = () => inner;
+  for (const el of [outer, document.body, document.documentElement]) el.style.transform = 'none';
+  const point = { x: 41, y: 61 };
+  const probe = () => run('coordinate-point', { point });
+  assert.deepEqual(probe().frame.path, [0, 1]);
+
+  // A frame shown at twice its layout size maps back to its own viewport.
+  inner.getBoundingClientRect = () => ({ left: 1, top: 1, width: 200, height: 100 });
+  Object.defineProperty(inner, 'offsetWidth', { value: 100 });
+  Object.defineProperty(inner, 'offsetHeight', { value: 50 });
+  outer.getBoundingClientRect = () => ({ left: 0, top: 0 });
+  assert.deepEqual(probe().frame.point, { x: 20, y: 30 });
+
+  const root = get('host').attachShadow({ mode: 'open' });
+  root.innerHTML = '<iframe></iframe>';
+  const shadowed = root.querySelector('iframe');
+  Object.defineProperty(shadowed, 'contentDocument', { value: null });
+  Object.defineProperty(shadowed, 'contentWindow', { value: { parent: document.defaultView } });
+  document.elementFromPoint = () => shadowed;
+  assert.equal(probe().frame.path, null, 'a frame its parent does not list has no path');
+
+  root.innerHTML = '<iframe></iframe>';
+  const detached = root.querySelector('iframe');
+  Object.defineProperty(detached, 'contentDocument', { value: null });
+  Object.defineProperty(detached, 'contentWindow', { value: null });
+  document.elementFromPoint = () => detached;
+  assert.equal(probe().frame.path, null, 'a frame without a window has no path');
 });
 
 test('page probes skip the indicator host and everything below it', (t) => {
@@ -306,9 +440,9 @@ test('accessible labels stop at the node and character budgets', (t) => {
     '<button id="nodes" name="Fallback"></button><span id="text"></span><button aria-labelledby="text"></button>',
   );
   const many = get('nodes');
-  many.append(...Array.from({ length: 500 }, () => many.ownerDocument.createComment('')), 'Past the node budget');
+  many.append(...Array.from({ length: 5_000 }, () => many.ownerDocument.createComment('')), 'Past the node budget');
   const long = get('text');
-  long.append('a'.repeat(240), ' API key');
+  long.append('a'.repeat(2_000), ' API key');
   assert.deepEqual(
     snapshot().elements.map(({ label, manual }) => [label, manual]),
     [
@@ -428,56 +562,91 @@ test('ref reads suppress unsupported link destinations and submit controls honor
   }
   assert.equal(run('inspect', { ref: external.ref, action: 'click' }).label, 'External');
   assert.equal(run('inspect', { ref: save.ref, action: 'click' }).label, 'Save');
-  assert.equal(run('inspect', { ref: blob.ref, action: 'click' }).error, 'This action needs an HTTP(S) destination.');
-  assert.deepEqual(
-    run('inspect', { ref: login.ref, action: 'click' }),
-    { error: 'Complete this sensitive action manually.' },
-    'submitting a credential form requires manual action',
+  assert.equal(run('inspect', { ref: blob.ref, action: 'click' }).label, 'Local blob', 'allow a non-web link');
+  assert.equal(
+    run('inspect', { ref: login.ref, action: 'click' }).error,
+    undefined,
+    'a sign-in button stays clickable',
   );
 });
 
-test('structured extraction uses referenced headings, table captions, and per-field byte budgets', (t) => {
-  const long = 'a'.repeat(160);
+test('structured extraction uses referenced headings and table captions and pages rows by part', (t) => {
+  const long = 'a'.repeat(500);
+  const cell = 'x'.repeat(500);
   const { run } = domPage(
     t,
     `
     <span id="heading-label">Referenced heading</span><h2 aria-labelledby="heading-label">Fallback heading</h2>
-    ${Array.from({ length: 5 }, (_, index) => `<h2>${index}${long}</h2>`).join('')}
-    <a href="/${'a'.repeat(190)}">${long}</a><a href="/${'b'.repeat(190)}">${long}</a>
+    <h2>${long}</h2><a href="/${long}">${long}</a>
     <table hidden><caption>Inventory</caption></table>
     <table></table>
     <span id="table-label">Different table</span><table aria-labelledby="table-label"></table>
-    <table><caption>Inventory</caption><tbody><tr>
-      ${`<td>${'x'.repeat(120)}</td>`.repeat(81)}
-    </tr></tbody></table>
+    <table><caption>Inventory</caption><tbody>${`<tr>${`<td>${cell}</td>`.repeat(9)}</tr>`.repeat(12)}</tbody></table>
   `,
   );
   const rows = { name: 'rows', kind: 'table', match: 'inventory' };
+  const row = Array(9).fill(cell);
   assert.deepEqual(
     run('extract', { fields: [rows] }),
-    { fields: { rows: [Array(8).fill('x'.repeat(120))] }, omitted: ['rows'] },
-    'skips hidden and nonmatching tables and keeps at most eight visible cells per row',
+    {
+      fields: { rows: Array(7).fill(row) },
+      omitted: ['rows'],
+      omissions: { rows: [{ reason: 'limit', count: 5, next: 7 }] },
+    },
+    'skips hidden and nonmatching tables and returns whole rows until the reply is full',
+  );
+  assert.deepEqual(run('extract', { fields: [{ ...rows, start: 7 }] }), {
+    fields: { rows: Array(5).fill(row) },
+    omitted: [],
+  });
+  const fields = [
+    { name: 'sections', kind: 'headings' },
+    { name: 'links', kind: 'links' },
+  ];
+  assert.deepEqual(run('extract', { fields }), {
+    fields: {
+      sections: [
+        { text: 'Referenced heading', level: 2 },
+        { text: long, level: 2 },
+      ],
+      links: [{ text: long, path: `/${long}` }],
+    },
+    omitted: [],
+  });
+  const matched = { name: 'matched', kind: 'headings', match: 'referenced' };
+  assert.deepEqual(run('extract', { fields: [matched] }), {
+    fields: { matched: [{ text: 'Referenced heading', level: 2 }] },
+    omitted: [],
+  });
+});
+
+test('extraction cuts one very long name or cell and reports it', (t) => {
+  const huge = 'y'.repeat(100_001);
+  const shown = 'y'.repeat(100_000);
+  const { run } = domPage(
+    t,
+    `<h2>${huge}</h2><a href="/a">${huge}</a><table><tbody><tr><td>${huge}</td></tr></tbody></table>`,
   );
   const fields = [
     { name: 'sections', kind: 'headings' },
     { name: 'links', kind: 'links' },
-    rows,
-    ...['one', 'two', 'three'].map((name) => ({ name, kind: 'title' })),
+    { name: 'rows', kind: 'table' },
   ];
-  const result = run('extract', { fields });
-  assert.deepEqual(
-    result.fields.sections[0],
-    { text: 'Referenced heading', level: 2 },
-    'reads the referenced heading label',
-  );
-  assert.equal(result.fields.sections.length, 4, 'stops when another whole heading would exceed the byte budget');
-  assert.deepEqual(
-    result.fields.links,
-    [{ text: long, path: `/${'a'.repeat(190)}` }],
-    'retains only links that fit in the allotted bytes',
-  );
-  assert.deepEqual(result.fields.rows, [], 'omits an entire over-budget table row');
-  assert.deepEqual(result.omitted, ['sections', 'links', 'rows'], 'reports all fields cut short during extraction');
+  const cut = [{ reason: 'truncated', count: 1 }];
+  assert.deepEqual(run('extract', { fields }), {
+    fields: { sections: [{ text: shown, level: 2 }], links: [{ text: shown, path: '/a' }], rows: [[shown]] },
+    omitted: ['sections', 'links', 'rows'],
+    omissions: { sections: cut, links: cut, rows: cut },
+  });
+});
+
+test('a long paragraph is returned in parts that join back to the same text', (t) => {
+  const words = 'word '.repeat(2000).trim();
+  const { run } = domPage(t, `<p>${words}</p><p>${'x'.repeat(9000)}</p>`);
+  const { fields, omitted } = run('extract', { fields: [{ name: 'report', kind: 'text' }] });
+  const unbroken = [4000, 4000, 1000].map((length) => 'x'.repeat(length)).join(' ');
+  assert.equal(fields.report, `${words} ${unbroken}`);
+  assert.deepEqual(omitted, []);
 });
 
 const orders = `
@@ -680,37 +849,28 @@ test('record text splits where the page shows a new line, whatever the element i
 test('a long record list continues from the reported position and always advances', (t) => {
   const total = 30;
   const long = 'x'.repeat(2100);
-  const page = domPage(t, `<ol>${`<li>${long}</li>`.repeat(total)}</ol><p>${long}</p><div id="many"></div>`);
+  const page = domPage(t, `<ol>${`<li>${long}</li>`.repeat(total)}</ol><p>${long}</p><b>${'z'.repeat(100_001)}</b>`);
   const request = { item: 'li', columns: [{ name: 'text' }] };
   const first = readRecords(page, request);
   const count = first.rows.length;
   assert.ok(count > 1 && count < total);
-  assert.equal(first.rows[0].text.length, 2000);
+  assert.equal(first.rows[0].text.length, 2100);
   assert.deepEqual(first.omitted, ['rows']);
-  assert.deepEqual(first.omissions, [
-    { column: 'text', reason: 'truncated', records: Array.from({ length: count }, (_, index) => index) },
-    { reason: 'limit', count: total - count, next: count },
-  ]);
+  assert.deepEqual(first.omissions, [{ reason: 'limit', count: total - count, next: count }]);
   const rest = readRecords(page, { ...request, start: count });
   assert.equal(rest.rows.length, total - count);
   assert.deepEqual(rest.omitted, []);
   assert.deepEqual(readRecords(page, { ...request, start: total + 1 }).rows, []);
   const wide = Array.from({ length: 25 }, (_, index) => ({ name: `text${index}` }));
+  const whole = readRecords(page, { item: 'p', columns: wide });
   assert.deepEqual(
-    readRecords(page, { item: 'p', columns: wide }),
-    { rows: [], omitted: ['rows'], omissions: [{ reason: 'limit', count: 1, next: 1 }] },
-    'a record that is larger than a whole reply is stepped over',
+    [whole.rows.length, whole.omitted, whole.omissions],
+    [1, [], []],
+    'a record that is larger than a whole reply still comes back',
   );
-  const item = page.document.createElement('p');
-  item.textContent = 'Found';
-  const nodes = [item, ...Array(50_000).fill(page.document.createComment(''))];
-  Object.defineProperty(page.get('many'), 'childNodes', { value: nodes });
-  page.get('many').append(item);
-  assert.deepEqual(readRecords(page, { within: '#many', item: 'p', columns: [{ name: 'text' }] }), {
-    rows: [{ text: 'Found' }],
-    omitted: ['rows'],
-    omissions: [{ reason: 'scan-limit' }],
-  });
+  const cut = readRecords(page, { item: 'b', columns: [{ name: 'text' }] });
+  assert.equal(cut.rows[0].text.length, 100_000);
+  assert.deepEqual(cut.omissions, [{ column: 'text', reason: 'truncated', records: [0] }]);
 });
 
 test('records do not take space from other fields', (t) => {
@@ -773,7 +933,7 @@ test('local pointer hit testing descends open roots and stops on missing, repeat
   assert.match(
     hover({ signature: 'stale' }).error,
     /target changed/,
-    'rejects a point whose approval signature is stale',
+    'rejects a point whose inspected signature is stale',
   );
   assert.match(hover({ ref: 'missing' }).error, /no longer available/, 'rejects a point with an unavailable reference');
   // jsdom does no layout, so place the host beyond the fixture viewport to exercise offscreen rejection.
@@ -807,7 +967,8 @@ test('pointer inspection refuses closed roots, private controls, and labels that
     { error: 'Select a specific control instead of its frame or container.' },
     'requires a more specific target than a closed shadow host',
   );
-  for (const { ref, label } of [disabled, firstPassword, submit]) {
+  assert.equal(run('pointer-inspect', { ref: submit.ref, action: 'hover' }).error, undefined, 'signs in');
+  for (const { ref, label } of [disabled, firstPassword]) {
     assert.deepEqual(
       run('pointer-inspect', { ref, action: 'hover' }),
       { error: 'This pointer target requires manual interaction.' },
@@ -825,7 +986,7 @@ test('pointer inspection refuses closed roots, private controls, and labels that
   );
 });
 
-test('native key verification checks the approved signature and viewport before focusing', (t) => {
+test('native key verification checks the inspected signature and viewport before focusing', (t) => {
   const { document, get, run, snapshot } = domPage(
     t,
     '<input id="outside" aria-label="Outside"><form><button type="reset">Reset</button><input id="inside"></form>',
@@ -847,7 +1008,7 @@ test('native key verification checks the approved signature and viewport before 
   assert.deepEqual(
     run('key-focus', { ...request, signature: 'stale' }),
     { error: 'The key target changed. Take a fresh snapshot.' },
-    'a stale approval cannot focus the target',
+    'a stale inspection cannot focus the target',
   );
   // jsdom lacks elementFromPoint, so report a hit on the wrong input to exercise the focus guard.
   document.elementFromPoint = () => get('inside');
@@ -859,7 +1020,7 @@ test('native key verification checks the approved signature and viewport before 
   assert.notEqual(document.activeElement, get('outside'), 'failed key verification leaves focus untouched');
 });
 
-test('approved click actions check live signatures and report observed page changes', (t) => {
+test('click actions check live signatures and report observed page changes', (t) => {
   const { document, get, run, snapshot } = domPage(t, '<button id="details">Details</button><div id="cover"></div>');
   const button = get('details');
   const [{ ref }] = snapshot().elements;
@@ -872,8 +1033,8 @@ test('approved click actions check live signatures and report observed page chan
   });
   assert.deepEqual(
     run('act', { ...request, signature: 'stale' }),
-    { error: 'The target changed while approval was pending. Take a fresh snapshot.' },
-    'rejects an action that no longer matches its approval',
+    { error: 'The target changed. Take a fresh snapshot.' },
+    'rejects an action that no longer matches its inspection',
   );
   // jsdom lacks elementFromPoint, so supply hits for both the covered and exposed button.
   document.elementFromPoint = () => get('cover');
@@ -975,9 +1136,9 @@ test('typing uses native input and textarea setters and reports page changes aft
   // jsdom lacks elementFromPoint, so report the current field as the hit before typing.
   document.elementFromPoint = () => field;
   const typeInput = { ref: input.ref, action: 'type', text: 'After' };
-  const inputApproval = run('inspect', typeInput);
+  const inputInspection = run('inspect', typeInput);
   assert.deepEqual(
-    run('act', { ...typeInput, signature: inputApproval.signature }),
+    run('act', { ...typeInput, signature: inputInspection.signature }),
     { dispatched: true, verified: false, observed: 'No matching field value was observed.' },
     'detects an input listener replacing the requested value',
   );
@@ -985,9 +1146,9 @@ test('typing uses native input and textarea setters and reports page changes aft
 
   document.elementFromPoint = () => area;
   const typeArea = { ref: textarea.ref, action: 'type', text: 'Textarea update' };
-  const areaApproval = run('inspect', typeArea);
+  const areaInspection = run('inspect', typeArea);
   assert.deepEqual(
-    run('act', { ...typeArea, signature: areaApproval.signature }),
+    run('act', { ...typeArea, signature: areaInspection.signature }),
     { dispatched: true, verified: true, observed: 'The field reflects the requested value.' },
     'writes a textarea through its native value setter',
   );
@@ -995,7 +1156,7 @@ test('typing uses native input and textarea setters and reports page changes aft
   field.addEventListener('focus', () => field.setAttribute('aria-label', 'Changed field'));
   document.elementFromPoint = () => field;
   assert.deepEqual(
-    run('act', { ...typeInput, signature: inputApproval.signature }),
+    run('act', { ...typeInput, signature: inputInspection.signature }),
     { error: 'Focus moved or the field changed before input.' },
     'refuses to type if a focus handler changes the field identity',
   );
@@ -1015,7 +1176,7 @@ test('checkbox and select actions report if the requested state did not persist'
   // jsdom lacks elementFromPoint, so report the control being checked or selected as the hit.
   document.elementFromPoint = () => control;
   const check = { ref: checkbox.ref, action: 'check', checked: true };
-  const approved = run('inspect', check);
+  const inspected = run('inspect', check);
   control.addEventListener(
     'click',
     (event) => {
@@ -1025,7 +1186,7 @@ test('checkbox and select actions report if the requested state did not persist'
     { once: true },
   );
   assert.deepEqual(
-    run('act', { ...check, signature: approved.signature }),
+    run('act', { ...check, signature: inspected.signature }),
     { dispatched: true, checked: null, observed: 'The click ran. Check the page before trying another change.' },
     'cannot verify the checked state of a control removed during the click',
   );
@@ -1223,7 +1384,114 @@ test('privileged element shadow access distinguishes closed and light DOM hosts'
   get('light').openOrClosedShadowRoot = null;
   assert.equal(run('mask').rects.length, 0);
   get('closed').openOrClosedShadowRoot = get('closed').attachShadow({ mode: 'closed' });
+  assert.equal(run('mask').rects.length, 0, 'a closed root is read, not covered');
+  get('closed').openOrClosedShadowRoot.innerHTML = '<input type="password">';
   assert.equal(run('mask').rects.length, 1);
+});
+
+test('a mask covers secret fields and values, and leaves other fields and images visible', (t) => {
+  const { document, get, run } = domPage(
+    t,
+    `
+    <form name="password-form" id="form"><input id="email" value="person@example.test">
+      <input id="password" type="password" value="hunter2"></form>
+    <input id="card" value="4111 1111 1111 1111"><textarea id="note">Hello</textarea><textarea id="key"></textarea>
+    <select id="team"><option>Design</option></select>
+    <select id="tokens"><option label="sk-abcdefghijklmnop">key</option></select>
+    <object id="chart" data="/chart.png"></object><object id="report" type="application/pdf" data="/report.pdf"></object>
+    <embed id="logo" type="image/svg+xml" src="/logo"><embed id="movie" src="/movie.swf">
+    <fencedframe id="ad"></fencedframe><iframe id="detached"></iframe>
+  `,
+  );
+  get('key').value = 'sk-abcdefghijklmnop';
+  // Removed again before the page closes, which closes every frame's window.
+  Object.defineProperty(get('detached'), 'contentWindow', { value: null, configurable: true });
+  const ids = [
+    'form',
+    'email',
+    'password',
+    'card',
+    'note',
+    'key',
+    'team',
+    'tokens',
+    'chart',
+    'report',
+    'logo',
+    'movie',
+    'ad',
+    'detached',
+  ];
+  layout(
+    document,
+    ids.map((id, at) => [get(id), rect([at * 5, 20, at * 5 + 4, 24])]),
+  );
+  assert.deepEqual(
+    run('mask').rects.map(([x]) => ids[x / 5]),
+    ['password', 'card', 'key', 'tokens', 'report', 'movie', 'ad', 'detached'],
+  );
+  delete get('detached').contentWindow;
+});
+
+function framePage(t, styles = {}) {
+  const page = domPage(
+    t,
+    '<iframe id="plain"></iframe><iframe id="moved"></iframe><iframe id="scaled"></iframe><iframe id="shadowed"></iframe><iframe id="gone"></iframe>',
+  );
+  const { document, get } = page;
+  const ids = ['plain', 'moved', 'scaled', 'shadowed'];
+  const windows = ids.map((id) => {
+    const content = { id };
+    Object.defineProperty(get(id), 'contentWindow', { value: content });
+    return content;
+  });
+  layout(
+    document,
+    ids.map((id, at) => [get(id), rect([at * 20, 10, at * 20 + 10, 40])]),
+  );
+  get('gone').getClientRects = () => [];
+  const computed = globalThis.getComputedStyle;
+  globalThis.getComputedStyle = (element) => ({ ...computed(element), ...styles[element.id] });
+  // The last frame stands for one in a shadow tree, which the window does not list.
+  const frames = windows.slice(0, 3);
+  const own = { length: frames.length, frames, addEventListener() {} };
+  own.parent = { length: 2, frames: [{}, own] };
+  globalThis.window = own;
+  return { ...page, own };
+}
+
+test('a mask hands each frame with a document to the caller instead of covering it', (t) => {
+  const { run } = framePage(t, {
+    moved: { transform: 'matrix(1, 0, 0, 1, -5, 0)', paddingLeft: '2px', paddingTop: '3px' },
+    scaled: { transform: 'matrix(2, 0, 0, 2, 0, 0)' },
+  });
+  const mask = run('mask');
+  assert.deepEqual(mask.rects, []);
+  assert.deepEqual(
+    mask.frames.map(({ index, origin: at, whole }) => [index, at, whole]),
+    [
+      [0, [0, 10], [[0, 10, 10, 30]]],
+      [1, [22, 13], [[20, 10, 10, 30]]],
+      [2, null, [[40, 10, 10, 30]]],
+      [-1, [60, 10], [[60, 10, 10, 30]]],
+    ],
+  );
+  assert.equal(mask.index, undefined);
+});
+
+test('a frame that is turned, resized or zoomed has no place for its fields', (t) => {
+  const { run } = framePage(t, { plain: { rotate: '5deg' }, moved: { scale: '2' }, scaled: { zoom: '2' } });
+  assert.deepEqual(
+    run('mask').frames.map(({ origin: at }) => at),
+    [null, null, null, [60, 10]],
+  );
+});
+
+test('a probe inside a frame says which of its parent frames it is', (t) => {
+  const { run, own } = framePage(t);
+  assert.equal(run('mask', { inFrame: true }).index, 1);
+  own.parent.frames = [{}, {}];
+  assert.equal(run('mask', { inFrame: true }).index, -1);
 });
 
 test('SVG activation can remove a labelled target and resolves animated link destinations', (t) => {
@@ -1243,7 +1511,7 @@ test('SVG activation can remove a labelled target and resolves animated link des
   assert.equal(link.isConnected, false);
 });
 
-test('opening a combobox during focus preserves typing approval', (t) => {
+test('opening a combobox during focus preserves the typing signature', (t) => {
   const { get, document, run, snapshot } = domPage(t, '<input id="search" aria-expanded="false">');
   const input = get('search');
   input.onfocus = () => input.setAttribute('aria-expanded', 'true');
@@ -1262,6 +1530,18 @@ test('a selector result detached during enumeration is excluded from the compose
   const find = document.querySelectorAll.bind(document);
   t.mock.method(document, 'querySelectorAll', (selector) => (selector === '#go' ? [detached] : find(selector)));
   assert.deepEqual(run('select-elements', { selector: '#go', matchRef: 'detached:1' }).matches, []);
+});
+
+test('keys that type nothing work on a password field, and Space stays with the person', (t) => {
+  const { run, snapshot } = domPage(t, '<input type="password">');
+  const [{ ref }] = snapshot().elements;
+  for (const key of ['Enter', 'Tab', 'Escape', 'ArrowLeft', 'Home', 'Backspace', 'Delete']) {
+    const inspected = run('inspect', { ref, action: 'press', key, native: true });
+    assert.equal(typeof inspected.signature, 'string', key);
+  }
+  assert.deepEqual(run('inspect', { ref, action: 'press', key: 'Space' }), {
+    error: 'Complete this sensitive action manually.',
+  });
 });
 
 test('account and pin controls remain visible while credential fields stay manual', (t) => {
@@ -1293,6 +1573,27 @@ test('account and pin controls remain visible while credential fields stay manua
     assert.equal(label, 'Sensitive field');
     assert.deepEqual(run('inspect', { ref, action: 'click' }), { error: 'Complete this sensitive action manually.' });
   }
+});
+
+test('a control named after a secret stays usable, and one displaying a key stays masked', (t) => {
+  const { run, snapshot } = domPage(
+    t,
+    `
+    <button id="reset-password">Reset password</button><a href="/keys">API keys</a>
+    <input type="file" aria-label="API key file"><button aria-label="API key">sk1234abcd</button>
+  `,
+  );
+  const { elements } = snapshot();
+  assert.deepEqual(
+    elements.map(({ label, manual }) => [label, manual]),
+    [
+      ['Reset password', false],
+      ['API keys', false],
+      ['API key file', false],
+      ['Sensitive field', true],
+    ],
+  );
+  for (const { ref } of elements) assert.equal(run('inspect', { ref, action: 'click' }).error, undefined);
 });
 
 function rect([left, top, right, bottom]) {
@@ -1465,6 +1766,49 @@ test('checked Enter refuses a replacement, preserves focus and honors canceled k
   query.replaceWith(query.cloneNode());
   get('query').focus();
   assert.match(run('typed-enter-check', { ref }).error, /replaced/);
+});
+
+// Chrome ignores focus() in a sandboxed frame that nobody has clicked, so these fields refuse it.
+function refusingPage(t) {
+  const page = domPage(
+    t,
+    '<form id="form"><label>Name<input id="name"></label><button id="submit">Save</button></form><input id="other">',
+  );
+  const field = page.get('name');
+  page.document.elementFromPoint = () => field;
+  const { ref } = page.snapshot().elements.find(({ label }) => label === 'Name');
+  field.focus = () => {};
+  const act = (request) =>
+    page.run('act', { ref, ...request, signature: page.run('inspect', { ref, ...request }).signature });
+  return { ...page, field, ref, act };
+}
+
+test('typing, keys and checked Enter reach a field in a frame that refuses focus', (t) => {
+  const { document, field, get, run, ref, act } = refusingPage(t);
+  const submitted = [];
+  const keys = [];
+  get('form').requestSubmit = (button) => submitted.push(button);
+  field.addEventListener('keydown', ({ key }) => keys.push(key));
+  const enterToken = 'refused';
+  assert.equal(act({ action: 'type', text: 'Ada', enterToken }).verified, true);
+  assert.equal(document.activeElement, document.body);
+  assert.equal(run('typed-enter-check', { ref, enterToken }).native, false, 'native keys would miss the field');
+  assert.equal(run('typed-enter-page', { ref, enterToken }).dispatched, true);
+  assert.deepEqual(submitted, [get('submit')]);
+  assert.equal(act({ action: 'press', key: 'ArrowDown' }).dispatched, true);
+  assert.deepEqual(keys, ['Enter', 'ArrowDown']);
+  get('other').focus();
+  assert.match(run('typed-enter-check', { ref, enterToken }).error, /lost focus/);
+});
+
+test('a focus handler that moves focus away is not mistaken for a refusal', (t) => {
+  const { field, get, act } = refusingPage(t);
+  const other = get('other');
+  // The handler gives focus straight back, which leaves the same element focused as before the call.
+  field.focus = () => field.dispatchEvent(new field.ownerDocument.defaultView.FocusEvent('focus'));
+  other.focus();
+  assert.deepEqual(act({ action: 'type', text: 'Ada' }), { error: 'Focus moved or the field changed before input.' });
+  assert.equal(field.value, '');
 });
 
 test('closed-root CSS and text reads follow slots, deduplicate matches and withhold sensitive values', (t) => {
@@ -1853,10 +2197,10 @@ test('dismissal can use its checked action path inside an accessible closed root
   assert.equal(root.querySelector('button'), null);
 });
 
-test('checked Enter uses edit actions for textareas and rich text and stops on focus loss or a sensitive form', (t) => {
+test('checked Enter edits textareas and rich text, submits a sign-in form and asks before a card form', (t) => {
   const { run, get, document, snapshot } = domPage(
     t,
-    '<textarea aria-label="Notes" id="notes"></textarea><div contenteditable="true" tabindex="0" role="textbox" aria-label="Editor" id="editor"></div><input id="standalone" aria-label="Standalone"><form><input aria-label="Account" id="ordinary"><input type="password"></form>',
+    '<textarea aria-label="Notes" id="notes"></textarea><div contenteditable="true" tabindex="0" role="textbox" aria-label="Editor" id="editor"></div><input id="standalone" aria-label="Standalone"><form><input aria-label="Account" id="ordinary"><input type="password"></form><form action="/pay"><input aria-label="Amount" id="amount"><input autocomplete="cc-number" aria-label="Card"></form>',
   );
   const editor = get('editor');
   Object.defineProperty(editor, 'isContentEditable', { value: true });
@@ -1873,7 +2217,10 @@ test('checked Enter uses edit actions for textareas and rich text and stops on f
   get('standalone').addEventListener('keypress', () => editor.focus(), { once: true });
   assert.equal(run('typed-enter-page', { ref: refs.Standalone }).dispatched, true);
   get('ordinary').focus();
-  assert.match(run('typed-enter-check', { ref: refs.Account }).error, /manually/u);
+  assert.equal(run('typed-enter-check', { ref: refs.Account }).error, undefined);
+  get('amount').focus();
+  const pay = JSON.stringify(['', '/pay']);
+  assert.equal(run('typed-enter-check', { ref: refs.Amount }).error, approvalMarker + pay);
 });
 
 test('page reads omit sensitive descendants from control labels and keep eligible rich text', (t) => {
@@ -1891,12 +2238,18 @@ test('page reads omit sensitive descendants from control labels and keep eligibl
   assert.doesNotMatch(run('read-text').text, /private label|Omit textarea body/u);
 });
 
-test('text extraction stops scanning when its field has filled', (t) => {
-  const paragraphs = Array.from({ length: 16 }, (_, number) => `<p>Report ${number} ${'words '.repeat(50)}</p>`);
+test('a long text field continues from the reported part until it has every part', (t) => {
+  const paragraphs = Array.from({ length: 150 }, (_, number) => `<p>Report ${number} ${'words '.repeat(50)}</p>`);
   const { run } = domPage(t, `<article>${paragraphs.join('')}</article>`);
-  const result = run('extract', { fields: [{ name: 'report', kind: 'text' }] });
-  assert.ok(result.omitted.includes('report'), JSON.stringify(result));
-  assert.doesNotMatch(result.fields.report, /Report 15/u);
+  const read = (start) => run('extract', { fields: [{ name: 'report', kind: 'text', start }] });
+  const first = read();
+  assert.deepEqual(first.omitted, ['report']);
+  const [{ next, count }] = first.omissions.report;
+  assert.equal(next + count, paragraphs.length);
+  assert.doesNotMatch(first.fields.report, /Report 149 /u);
+  const rest = read(next);
+  assert.deepEqual(rest.omitted, []);
+  assert.match(rest.fields.report, /Report 149 words/u);
 });
 
 test('closed labels classify sensitive fields for refs, style reads and typed actions', (t) => {
@@ -2219,4 +2572,19 @@ test('page messages handle absent selections, unnamed elements and invisible tar
   });
   globalThis.__ainsepContextElement = new WeakRef(get('invisible'));
   assert.deepEqual(run('share-context-element'), {});
+});
+
+test('a sign-in submit is a plain button and a card submit asks first', (t) => {
+  const { document, run, snapshot } = domPage(
+    t,
+    `
+    <form action="/login"><input autocomplete="one-time-code"><button>Verify</button></form>
+    <form action="/order"><label>Card number <input></label><button>Continue</button></form>
+  `,
+  );
+  const buttons = snapshot().elements.filter(({ role }) => role === 'button');
+  for (const button of document.querySelectorAll('button')) button.getClientRects = () => [{ width: 10, height: 10 }];
+  const [verify, order] = buttons.map(({ ref }) => run('inspect', { ref, action: 'click' }));
+  assert.equal(verify.error, undefined);
+  assert.ok(order.error.startsWith(approvalMarker), order.error);
 });

@@ -1,4 +1,5 @@
 import { createDownloadPort } from '../webext/downloads.js';
+import { createPrivateTabs } from '../webext/private-tabs.js';
 import { withDebugger } from './debugger-lease.js';
 import { appendFileBytes, createFileExports } from '../core/file-export.js';
 import { verifyDocument } from '../core/scoped-document.js';
@@ -57,9 +58,11 @@ async function prepareOffscreenFile(runtime, id, { chunks, bytes, mimeType }) {
 export function createChromeExports(api, options = {}) {
   const { getFrames = (tabId) => api.webNavigation.getAllFrames({ tabId }), newId = () => crypto.randomUUID() } =
     options;
+  const downloads = createDownloadPort(api.downloads);
   const { save, ...files } = createFileExports(
     {
-      downloads: createDownloadPort(api.downloads),
+      downloads,
+      findPrivateTab: createPrivateTabs(api, downloads, options),
       verify: (scope) => verifyDocument(getFrames, scope),
       prepareUrl: offscreenUrl(api, newId, options.ensureOffscreen ?? createOffscreenDocument(api)),
     },

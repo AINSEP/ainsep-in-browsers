@@ -35,7 +35,7 @@ test('model transport bounds silence before headers, distinguishes Stop, and cle
   const fetcher = (_url, { signal }) => new Promise((_, reject) => waitForAbort(signal, reject));
   const request = () => requestModel(url, { signal: controller.signal }, { ...timers, fetcher });
   const silent = request();
-  assert.equal(timers.duration(), 300_000);
+  assert.equal(timers.duration(), 3_600_000);
   timers.expire();
   await assert.rejects(silent, deadline);
   assert.equal(timers.tasks.size, 0);
@@ -64,7 +64,7 @@ test('model transport resets the idle deadline after headers and each chunk, inc
     await setImmediate();
     assert.equal(timers.tasks.size, 1);
     assert.notEqual(timers.tasks.keys().next().value, previous);
-    assert.equal(timers.duration(), 120_000);
+    assert.equal(timers.duration(), 900_000);
     return timers.tasks.keys().next().value;
   };
   const complete = run();
@@ -119,4 +119,19 @@ test('model transport uses browser fetch and timers when no options are supplied
   const data = await requestModel(url, { signal: abort().signal });
   assert.deepEqual(data, { answer: 'fixture default' });
   assert.equal(fetcher.mock.callCount(), 1);
+});
+
+test('model transport joins an event stream into one reply', async () => {
+  const body = 'data: {"choices":[{"delta":{"content":"Done."},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n';
+  const reply = await requestModel(url, { signal: abort().signal }, { fetcher: async () => new Response(body) });
+  assert.deepEqual(reply, { choices: [{ message: { role: 'assistant', content: 'Done.' } }] });
+});
+
+test('a refusal whose reason cannot be read is not taken for too long a request', async () => {
+  const broken = new ReadableStream({ pull: (stream) => stream.error(new Error('reset')) });
+  const fetcher = async () => new Response(broken, { status: 400 });
+  await assert.rejects(requestModel(url, { signal: abort().signal }, { fetcher }), {
+    message: /HTTP 400/,
+    tooLarge: false,
+  });
 });

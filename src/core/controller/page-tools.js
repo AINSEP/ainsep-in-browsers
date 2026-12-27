@@ -1,10 +1,8 @@
-import { ask } from './approvals.js';
 import { pageMarkdown } from './page-markdown.js';
 import { pdfPage } from './page-pdf.js';
 import { documentScope } from './scopes.js';
 import { record } from './sessions.js';
 
-// A pure read of the shared document, like extraction, so it needs no approval.
 export async function pageText(context, owner, { input: { tabId, format, ...range }, signal }) {
   const scope = await documentScope(context, owner, tabId);
   signal?.throwIfAborted();
@@ -39,9 +37,6 @@ async function readOrPdf(context, scope, { read, range }) {
 
 export async function resize(context, owner, { input: { tabId, width, height }, signal }) {
   const { origin, check } = await documentScope(context, owner, tabId);
-  const description = `Resize the browser window to ${width}×${height}`;
-  if (!(await ask(context, { owner, tabId, origin, description, signal })))
-    throw new Error('Window resize declined or cancelled.');
   await check();
   signal?.throwIfAborted();
   const size = await context.browser.resizeWindow(tabId, { width, height });

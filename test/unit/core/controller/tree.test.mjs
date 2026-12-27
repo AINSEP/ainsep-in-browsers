@@ -72,11 +72,7 @@ test('a page tree read registers references and continues with a cursor in the s
   assert.deepEqual(subtreeReads[0].ref, `${firstId}:2`, 'start from a reference registered by the first page');
   assert.equal(subtree.url, root.url);
   assert.equal(subtree.frames, undefined);
-  await assert.rejects(
-    call('browser_read_page', { cursor: first.nextCursor }),
-    /read expired/,
-    'a newer read replaced it',
-  );
+  assert.equal((await call('browser_read_page', { cursor: first.nextCursor })).url, root.url, 'a newer read keeps it');
   assert.equal((await call('browser_read_page', { ref: `${firstId}:2` })).url, root.url);
 });
 
@@ -130,8 +126,8 @@ test('tree boxes are translated from nested frames into the shared viewport and 
   const unplaced = await call('browser_read_page', { frameId: grand.frameId, includeBoxes: true });
   assert.equal(unplaced.coordinateSpace, 'frame-css', 'a frame that cannot be placed keeps its own coordinates');
   assert.deepEqual(unplaced.tree[0].children[0].box, box);
-  const staleCursor = call('browser_read_page', { cursor: first.nextCursor });
-  await assert.rejects(staleCursor, /read expired/, 'a newer observation invalidates the old cursor');
+  const again = await call('browser_read_page', { cursor: first.nextCursor });
+  assert.equal(again.coordinateSpace, 'frame-css', 'an earlier cursor still works after newer reads');
 });
 
 test('page tree reads pass filters, depth and element starts, and expire after a snapshot', async (t) => {
@@ -199,11 +195,11 @@ test('a page tree read rejects a same-origin frame detached during the read', as
 
 test('a tree reply fits in an MCP message with long document and frame URLs', async (t) => {
   const { browser, state, root, child, call, tab } = await controllerFixture(t);
-  tab.url = root.url = origin + '/' + 'a'.repeat(140_000);
+  tab.url = root.url = origin + '/' + 'a'.repeat(500_000);
   state.frames = [
     root,
     { ...child, frameId: 4, documentId: 'local', url: origin + '/frame' },
-    { ...child, frameId: 5, documentId: 'long', url: origin + '/' + 'b'.repeat(140_000) },
+    { ...child, frameId: 5, documentId: 'long', url: origin + '/' + 'b'.repeat(500_000) },
   ];
   treeReads(browser, [{ tree: [{ role: 'text', name: '"'.repeat(30_000) }] }]);
   const result = await call('browser_read_page');
@@ -217,7 +213,7 @@ test('a tree reply fits in an MCP message with long document and frame URLs', as
     id: 'tree',
     result: { content: [{ type: 'text', text: JSON.stringify(result) }], structuredContent: result },
   };
-  assert.ok(Buffer.byteLength(JSON.stringify(envelope)) < 256 * 1024);
+  assert.ok(Buffer.byteLength(JSON.stringify(envelope)) < 1024 * 1024);
 });
 
 test('a fresh tree read preserves snapshot refs and tree refs from other documents', async (t) => {
@@ -232,9 +228,10 @@ test('a fresh tree read preserves snapshot refs and tree refs from other documen
   const firstRootRead = await call('browser_read_page', { ref: snapshotRef });
   assert.equal(firstRootRead.url, root.url);
   assert.equal(firstRootRead.nextCursor, `${operations[1].snapshotId}:1`);
-  // A new root read replaces the cursor without revoking previously issued element refs.
+  // A new root read revokes neither the earlier cursor nor previously issued element refs.
   await call('browser_read_page', { frameId: 0 });
-  await assert.rejects(call('browser_read_page', { cursor: firstRootRead.nextCursor }), /read expired/);
+  assert.equal((await call('browser_read_page', { cursor: firstRootRead.nextCursor })).url, root.url);
+  await assert.rejects(call('browser_read_page', { cursor: `${id(99)}:1` }), /read expired/);
   assert.equal((await call('browser_read_page', { ref: snapshotRef })).url, root.url);
   assert.equal((await call('browser_read_page', { ref: frameRef })).url, local.url);
 });

@@ -9,26 +9,20 @@ function assertFailure(result, message, { code, retryable = false }) {
   assert.deepEqual(result.structuredContent, { code, retryable });
 }
 
-async function waitForActiveCall({ mcp, waitFor }, tabId) {
-  await waitFor(async () => {
-    const result = await mcp.callRaw('browser_snapshot', { tabId });
-    return result.isError === true && result.content[0].text === 'This tab already has a tool call in progress.';
-  }, 'the page wait to own the tab claim');
-  // The claim precedes the first probe. Give the wait a poll interval to bind to the original document.
-  await delay(150);
-}
+// Another call would queue behind the wait, so give the wait time to claim the tab and bind to the document.
+const waitForActiveCall = () => delay(1_000);
 
 async function interruptWait(session, { tabId, page }) {
   const { mcp, fixture, waitFor, panel } = session;
   const args = { tabId, query, timeoutMs: 12_000 };
   const navigating = mcp.callRaw('browser_wait', args);
-  await waitForActiveCall(session, tabId);
+  await waitForActiveCall();
   await page.click('a[href="/next"]');
   assertFailure(await navigating, 'The page or session changed.', { code: 'NAVIGATION_CHANGED' });
   await waitForPage({ page, waitFor }, fixture.url('/next'));
 
   const closing = mcp.callRaw('browser_wait', args);
-  await waitForActiveCall(session, tabId);
+  await waitForActiveCall();
   await panel.evaluate(`(globalThis.browser ?? globalThis.chrome).tabs.remove(${tabId})`);
   assertFailure(await closing, notSharedMessage, { code: 'TAB_CLOSED' });
 }

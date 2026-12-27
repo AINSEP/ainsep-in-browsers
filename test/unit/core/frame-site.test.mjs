@@ -13,9 +13,19 @@ test('a blank frame belongs to the nearest page around it', () => {
   assert.equal(frameSite([{ url: 'about:srcdoc' }, page, { url: 'https://host.test/' }]).site, site);
 });
 
-test('a frame without a web page behind it has no site', () => {
+test('a frame written by a data or file page belongs to that scheme', () => {
+  const data = { url: 'data:text/plain,fixture' };
+  assert.equal(frameSite([{ url: 'about:blank' }, data, page]).site, 'data://');
+  assert.deepEqual(frameSite([{ url: 'file:///fixture' }]), {
+    site: 'file://',
+    origin: 'null',
+    url: 'file:///fixture',
+    blank: false,
+  });
+});
+
+test('a frame behind a browser page has no site', () => {
   assert.equal(frameSite([]), undefined);
   assert.equal(frameSite([{ url: 'about:blank' }]), undefined);
   assert.equal(frameSite([{ url: 'about:config' }, page]), undefined);
-  assert.equal(frameSite([{ url: 'about:blank' }, { url: 'data:text/plain,fixture' }, page]), undefined);
 });

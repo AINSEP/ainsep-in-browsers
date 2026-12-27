@@ -1,11 +1,10 @@
-import { fitEncoded } from '../core/bounded-text.js';
+import { fitEncoded, maxInlineBytes } from '../core/bounded-text.js';
 import { withDebugger } from './debugger-lease.js';
 import { verifyDocument } from '../core/scoped-document.js';
 
-// The companion repeats each result as text and as structured content in one 256 KiB MCP message.
-const maxValueBytes = 64 * 1024;
 // Stop runaway synchronous work, such as an endless loop, so the tab and its debugger lease are released.
-const evaluationTimeoutMs = 30_000;
+// A caller with longer work passes its own timeoutMs.
+const defaultEvaluationTimeoutMs = 30_000;
 const objectGroup = 'ainsep-evaluate';
 // Plain objects and arrays are copied as JSON. Nodes, errors and other objects keep Chrome's description.
 const copiedSubtypes = new Set([undefined, 'array']);
@@ -26,7 +25,8 @@ async function verifiedContext(lease, verify) {
 
 // The only adapter function that may send requested page JavaScript to Chrome's debugger.
 // The Semgrep rule ainsep-cdp-requested-script-scope keeps its definition in this file.
-async function evaluateRequestedScript(send, { expression, uniqueContextId }, state) {
+async function evaluateRequestedScript(send, request, state) {
+  const { expression, uniqueContextId, timeoutMs = defaultEvaluationTimeoutMs } = request;
   let outcome;
   state.running = true;
   try {
@@ -42,7 +42,7 @@ async function evaluateRequestedScript(send, { expression, uniqueContextId }, st
       userGesture: true,
       // The DevTools console still works on pages whose content security policy blocks eval.
       allowUnsafeEvalBlockedByCSP: true,
-      timeout: evaluationTimeoutMs,
+      timeout: timeoutMs,
     });
   } finally {
     state.running = false;
@@ -78,7 +78,7 @@ async function releaseObjects(send) {
 
 function bounded(key, text, complete) {
   if (complete) return { [key]: text };
-  const fitted = fitEncoded(text, maxValueBytes);
+  const fitted = fitEncoded(text, maxInlineBytes);
   return { [key]: fitted.text, ...(fitted.truncated && { truncated: true }) };
 }
 
@@ -114,7 +114,7 @@ async function pageChanged(verify) {
 }
 
 export async function evaluateInPage(api, target) {
-  const { tabId, signal, expression, getFrames } = target;
+  const { tabId, signal, expression, timeoutMs, getFrames } = target;
   const verify = () => verifyDocument(getFrames, target);
   await verify();
   const state = { running: false, evaluating: false };
@@ -133,7 +133,7 @@ export async function evaluateInPage(api, target) {
       state.evaluating = true;
       try {
         const outcome = describeOutcome(
-          await evaluateRequestedScript(send, { expression, uniqueContextId }, state),
+          await evaluateRequestedScript(send, { expression, uniqueContextId, timeoutMs }, state),
           target.complete,
         );
         return { ...outcome, ...(await pageChanged(verify)) };

@@ -59,9 +59,13 @@ async function injectFrame(api, { target, operation }) {
 async function runSynthetic(
   api,
   tabId,
-  /** @type {{beforeFrame?: Function, kind: string, [key: string]: unknown}} */ { beforeFrame, ...operation },
+  /** @type {{beforeFrame?: Function, startFrame?: number, kind: string, [key: string]: unknown}} */ {
+    beforeFrame,
+    startFrame = 0,
+    ...operation
+  },
 ) {
-  let frameId = 0;
+  let frameId = startFrame;
   const visited = new Set();
   while (!visited.has(frameId)) {
     visited.add(frameId);
@@ -120,15 +124,10 @@ async function dispatch(opening, run) {
   return Promise.race([run(), dialog]);
 }
 
-// Scrolls both targets into view, lets the controller review them, then reads where they finally are.
-async function resolveTargets(resolvePoint, { start, end, approve }) {
+// Scrolls both targets into view, then reads where they finally are.
+async function resolveTargets(resolvePoint, { start, end }) {
   if (end) await resolvePoint(end, true);
   await resolvePoint(start, true);
-  if (approve) {
-    const first = await resolvePoint(start);
-    const second = end && (await resolvePoint(end));
-    await approve({ start: first, end: second, captureImage: (capture) => capture() });
-  }
   return { point: await resolvePoint(start), destination: end && (await resolvePoint(end)) };
 }
 
@@ -168,7 +167,6 @@ async function pointer(
     end,
     gesture,
     holdMs,
-    approve,
     checkMotion,
     dialogOpening,
     modifiers,
@@ -179,7 +177,7 @@ async function pointer(
     throw new Error('Choose a supported click gesture without a drag destination.');
   }
   const guard = guardWith(signal, check);
-  const { point, destination } = await resolveTargets(pointResolver(guard), { start, end, approve });
+  const { point, destination } = await resolveTargets(pointResolver(guard), { start, end });
   await checkMotion?.();
   await guard();
   const action = destination ? 'drag' : (gesture ?? 'hover');
@@ -300,8 +298,8 @@ function syntheticPress(press) {
   };
 }
 
-async function sendKeys(api, { tabId, presses, opening, beforeFrame }) {
-  const operation = { kind: 'keys', presses, beforeFrame };
+async function sendKeys(api, { tabId, presses, opening, beforeFrame, startFrame }) {
+  const operation = { kind: 'keys', presses, beforeFrame, startFrame };
   return dispatch(opening, async () => receipt(await runSynthetic(api, tabId, operation), 'keyboard'));
 }
 
@@ -321,7 +319,7 @@ async function enterTarget(api, { tabId, documentId, ref, enterToken, signal, ve
   }
 }
 
-async function keyboard(api, { tabId, signal, check, prepare, verify, key, shift, opening }) {
+async function keyboard(api, { tabId, frameId, signal, check, prepare, verify, key, shift, opening }) {
   const presses = parseKeys(`${shift ? 'shift+' : ''}${key}`).map(syntheticPress);
   const guard = guardWith(signal, check);
   await guard();
@@ -329,7 +327,9 @@ async function keyboard(api, { tabId, signal, check, prepare, verify, key, shift
   await guard();
   await verify();
   await guard();
-  return sendKeys(api, { tabId, presses, opening, beforeFrame: await pinFrames(api, tabId, guard) });
+  const beforeFrame = await pinFrames(api, tabId, guard);
+  // Keys start in the control's own frame, which may not be the one the top page reports as focused.
+  return sendKeys(api, { tabId, presses, opening, beforeFrame, startFrame: frameId });
 }
 
 function checkFocus({ signal, check, verify }, press) {
@@ -352,6 +352,7 @@ async function keySequence(api, presses, options) {
         presses: [syntheticPress(press)],
         beforeFrame: checkFocus(options, press),
       });
+      options.pressed?.();
       result.target ??= step.target;
       result.presses++;
       result.canceled += step.canceled;

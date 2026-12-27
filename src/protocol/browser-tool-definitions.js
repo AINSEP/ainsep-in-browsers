@@ -13,6 +13,7 @@ import {
   pageTextOffset,
   pageTextChars,
   maxImageBytes,
+  query,
 } from './tool-schemas.js';
 
 const positiveNumber = { type: 'number', exclusiveMinimum: 0 };
@@ -96,7 +97,7 @@ export const browserTools = {
   browser_storage: {
     name: 'browser_storage',
     description:
-      'List, read, set, delete or clear application cookies, local or session storage, and IndexedDB records in the selected document. Sensitive values are marked hidden.',
+      'List, read, set, delete or clear application cookies, local or session storage, and IndexedDB records in the selected document. Sensitive values are marked hidden. A long value from get arrives in pages: continue with offset set to nextOffset.',
     inputSchema: body(
       {
         tabId,
@@ -114,6 +115,8 @@ export const browserTools = {
         json: { type: 'string' },
         cursor: url,
         limit: positiveInteger,
+        offset: pageTextOffset,
+        maxChars: pageTextChars,
       },
       ['tabId', 'area', 'action'],
     ),
@@ -153,7 +156,7 @@ export const browserTools = {
   browser_screenshot: {
     name: 'browser_screenshot',
     description:
-      'Capture a masked image of the viewport, a viewport CSS region, the visible part of an element by main-page ref or CSS selector in the page or permitted frames, or a stable full page in Chrome. A region or element returns that area at up to native resolution, so use it to zoom in. Only viewport-based captures can return an ID for visual pointer actions. Choose JPEG, PNG or WebP, fit, CSS or device scale, and inline, artifact or file output. Set changes to outline what changed since the previous capture of the same view.',
+      'Capture a masked image of the viewport, a viewport CSS region, the visible part of an element by main-page ref or CSS selector in the page or permitted frames, or a full page in Chrome. A region or element returns that area at up to native resolution, so use it to zoom in. Only viewport-based captures can return an ID for visual pointer actions. Choose JPEG, PNG or WebP, fit, CSS or device scale, and inline, artifact or file output. Set changes to outline what changed since the previous capture of the same view.',
     inputSchema: body(
       {
         tabId,
@@ -206,14 +209,14 @@ export const browserTools = {
   browser_navigate: {
     name: 'browser_navigate',
     description:
-      'Navigate a shared tab to an HTTP(S) URL. The tab stays shared across sites. Take a fresh snapshot after the page loads.',
+      'Navigate a shared tab to a URL. The tab stays shared across sites. Take a fresh snapshot after the page loads.',
     inputSchema: body({ tabId, url }, ['tabId', 'url']),
     annotations: annotations(false),
   },
   browser_tab: {
     name: 'browser_tab',
     description:
-      'Open an HTTP(S) page in a shared tab, focus or close a shared tab, or discover tabs and popup windows opened by a shared page. Use list_popups with the opener tabId. Use adopt_popup with that opener tabId and a listed popupTabId, then use the returned tabId for page actions or close. When opening, tabId identifies the parent.',
+      'Open a page in a shared tab, focus or close a shared tab, or discover tabs and popup windows opened by a shared page. Use list_popups with the opener tabId. Use adopt_popup with that opener tabId and a listed popupTabId, then use the returned tabId for page actions or close. When opening, tabId identifies the parent.',
     inputSchema: body(
       { tabId, action: choice('open', 'focus', 'close', 'list_popups', 'adopt_popup'), url, popupTabId: tabId },
       ['tabId', 'action'],
@@ -223,7 +226,7 @@ export const browserTools = {
   browser_dialog: {
     name: 'browser_dialog',
     description:
-      'Watch a shared tab for JavaScript alerts, confirms and prompts before triggering them. Check status, accept or dismiss the observed dialog.',
+      'Watch a shared tab for JavaScript alerts, confirms and prompts from any frame before triggering them. The watch lasts until stop or the tab is released. Check status, accept or dismiss the observed dialog. Prompts that ask for a secret stay with the user.',
     inputSchema: body(
       { tabId, action: choice('watch', 'status', 'accept', 'dismiss', 'stop'), text: { type: 'string' } },
       ['tabId', 'action'],
@@ -233,7 +236,7 @@ export const browserTools = {
   browser_diagnostics: {
     name: 'browser_diagnostics',
     description:
-      'Observe console and network event counts on the shared tab. Enable detail to include bounded individual timing and status events. Start, stop or discard a Chrome engine trace for the tab share.',
+      'Observe console and network event counts on the shared tab. Enable detail to include individual timing and status events, up to 1,000 of each. Start, stop or discard a Chrome engine trace for the tab share.',
     // A minimum sample gives event listeners time to observe delayed page activity.
     inputSchema: body(
       {
@@ -260,25 +263,28 @@ export const browserTools = {
   browser_download: {
     name: 'browser_download',
     description:
-      'Save a file from an exact HTTP(S) URL using browser downloads. Use the final URL for a redirect. Returns the completed file’s absolute local path and byte count. Set startOnly to receive the downloadId after the browser starts saving, then use browser_wait download_complete.',
+      'Save a file from an exact URL using browser downloads. A #fragment is ignored and redirects are followed. Returns the completed file’s absolute local path and byte count, or pending with a downloadId while a slow download continues. Set startOnly to receive the downloadId after the browser starts saving, then use browser_wait download_complete.',
     inputSchema: body({ tabId, url, startOnly: { type: 'boolean' } }, ['tabId', 'url']),
     annotations: annotations(false),
   },
   browser_fetch: {
     name: 'browser_fetch',
     description:
-      'Fetch a URL by GET from the shared page with its browser-managed sign-in. Relative URLs resolve in the page. Returns masked text, JSON or Markdown with HTTP status, or an artifact for binary responses.',
+      'Send an HTTP request from the shared page with its browser-managed sign-in. The method defaults to GET; set headers and a text body as needed. Relative URLs resolve in the page. A request that changes something at a payment address waits for the user’s approval. Returns masked text, JSON or Markdown with HTTP status, or an artifact for binary responses.',
     inputSchema: body(
       {
         tabId,
         url: { type: 'string', minLength: 1 },
+        method: { type: 'string', minLength: 1 },
+        headers: { type: 'array', items: body({ name: query, value: { type: 'string' } }, ['name', 'value']) },
+        body: { type: 'string' },
         format: choice('auto', 'text', 'json', 'markdown'),
         offset: pageTextOffset,
         maxChars: pageTextChars,
       },
       ['tabId', 'url'],
     ),
-    annotations: annotations(true),
+    annotations: annotations(false),
   },
 
   browser_resize: {

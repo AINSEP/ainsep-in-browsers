@@ -85,7 +85,7 @@ test('sidebar reads the focused selection, and the menu identifies its exact fra
   assert.equal(service.takeNotice(2), undefined);
 });
 
-test('an accessible blank frame keeps its ID and text without reporting a web URL', async (t) => {
+test('an accessible blank frame keeps its ID and text and reports its blank address', async (t) => {
   const { state, service, sendPage } = fixture(t);
   const blank = { ...child, frameId: 2, documentId: 'blank', url: 'about:blank' };
   const inaccessible = { ...child, frameId: 3, documentId: 'opaque', url: 'data:text/html,private' };
@@ -98,11 +98,23 @@ test('an accessible blank frame keeps its ID and text without reporting a web UR
   assert.deepEqual(sendPage.mock.calls[0].arguments[1], {
     kind: 'selection',
     frameId: 2,
-    url: null,
+    url: 'about:blank',
     text: 'User selection',
     tabId: 7,
     windowId: 2,
   });
+});
+
+test('a frame with no web page behind it is left out of the send', async (t) => {
+  const { state, service, runInFrames } = fixture(t);
+  const other = { ...child, frameId: 2, documentId: 'other', url: 'chrome-extension://fixture/frame.html' };
+  state.frames = [main, other];
+  state.results = [{ documentId: 'main', result: { text: 'Selected text' } }];
+  await service.send({ owner, mode: 'selection', windowId: 2 });
+  assert.deepEqual(
+    runInFrames.mock.calls[0].arguments[1].map(({ documentId }) => documentId),
+    ['main'],
+  );
 });
 
 test('pick stops other documents, sends current refs, and discards changes and cancellation', async (t) => {

@@ -129,8 +129,8 @@ test('panel state includes the active tab and recovers independently from read f
     },
     'fall back only for unavailable services',
   );
-  browser.activeTab.mock.mockImplementation(async () => ({ ...tab, url: 'about:blank' }));
-  assert.equal((await port.request('state')).result.hasSiteAccess, false, 'skip site permission on non-web tabs');
+  browser.activeTab.mock.mockImplementation(async () => ({ ...tab, url: 'chrome://newtab/' }));
+  assert.equal((await port.request('state')).result.hasSiteAccess, false, 'skip site permission on browser pages');
   browser.activeTab.mock.mockImplementation(async () => undefined);
   assert.equal(
     (await port.request('state')).result.hasSiteAccess,
@@ -176,6 +176,9 @@ test('panel commands forward ownership, active tab, and boolean choices', async 
       [expected],
     );
   }
+  const behind = await port.request('resume-handoff', { tabId: tab.id + 1, handoffId: 'behind' });
+  assert.equal(behind.error, undefined, 'resume a tab that is not in front');
+  assert.deepEqual(controller.resumeHandoff.mock.calls.at(-1).arguments, ['behind', tab.id + 1]);
   controller.resumeHandoff = undefined;
   assert.equal(
     (await port.request('resume-handoff', { tabId: tab.id })).error,
@@ -185,6 +188,22 @@ test('panel commands forward ownership, active tab, and boolean choices', async 
   for (const type of [null, 'toString']) {
     assert.equal((await port.request(type)).error, 'unknownPanelRequest', 'reject invalid commands');
   }
+});
+
+test('a large sidebar selection arrives in parts and is attached once', async (t) => {
+  const { port, controller } = fixture(t);
+  const file = { id: '1', index: 0 };
+  await port.request('attachment-part', {
+    part: { ...file, type: 'upload-file', name: 'large.txt', mimeType: 'text/plain' },
+  });
+  for (const data of ['Zml4', 'dHVyZQ=='])
+    await port.request('attachment-part', { part: { ...file, type: 'upload-chunk', data } });
+  await port.request('attachments', { tabId: tab.id, origin: 'https://fixture.test', upload: '1' });
+  assert.deepEqual(controller.attachFiles.mock.calls[0].arguments, [
+    tab.id,
+    'https://fixture.test',
+    [{ name: 'large.txt', mimeType: 'text/plain', data: 'Zml4dHVyZQ==' }],
+  ]);
 });
 
 test('workflow and recording commands pass only the requested settings to their ports', async (t) => {

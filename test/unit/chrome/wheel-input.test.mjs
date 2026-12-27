@@ -33,7 +33,7 @@ for (const [direction, deltaX, deltaY] of [
     const { events, scroll } = fixture();
     assert.deepEqual(await scroll({ direction }), {
       dispatched: true,
-      observed: 'Chrome received the approved wheel scroll. Check the page for its new position.',
+      observed: 'Chrome received the wheel scroll. Check the page for its new position.',
     });
     assert.deepEqual(events, [
       { attach: 7 },

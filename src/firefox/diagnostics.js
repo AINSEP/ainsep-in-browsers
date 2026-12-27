@@ -2,8 +2,8 @@ import { verifyDocument } from '../core/scoped-document.js';
 import { createPageActivity } from './page-activity.js';
 import { maxTimerDelayMs } from '../protocol/limits.js';
 
-// Match the compact diagnostic receipt used by the other browser.
-const detailEntries = 24;
+// Match the other browser. Details of this many console and network events each still fit one reply.
+const detailEntries = 1000;
 // A short default window captures activity from delayed handlers in the current page.
 const defaultDurationMs = 1500;
 

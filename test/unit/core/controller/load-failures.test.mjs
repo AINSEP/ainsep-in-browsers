@@ -11,20 +11,16 @@ const failure = {
 };
 
 async function failedPage(t, ports = {}) {
-  const env = await controllerFixture(
-    t,
-    {
-      ...ports,
-      browser: {
-        runInPage: async () => {
-          throw new Error(refused);
-        },
-        navigate: t.mock.fn(async () => {}),
-        reload: t.mock.fn(async () => {}),
+  const env = await controllerFixture(t, {
+    ...ports,
+    browser: {
+      runInPage: async () => {
+        throw new Error(refused);
       },
+      navigate: t.mock.fn(async () => {}),
+      reload: t.mock.fn(async () => {}),
     },
-    { reviewActions: false },
-  );
+  });
   const documentId = env.root.documentId;
   env.controller.pageLoadFailed({ tabId, documentId, reason: 'net::ERR_NAME_NOT_RESOLVED' });
   return env;
@@ -52,8 +48,8 @@ test('document waits report a failed load instead of a match or a timeout', asyn
 
 test('a new navigation or reload from a failed page starts afresh', async (t) => {
   const { browser, call, controller, root } = await failedPage(t);
-  await assert.rejects(call('browser_navigate', { url: 'file:///fixture' }), {
-    message: 'Navigation needs an HTTP(S) web page.',
+  await assert.rejects(call('browser_navigate', { url: 'chrome://settings' }), {
+    message: 'Navigation needs a page the browser allows.',
   });
   assert.equal((await call('browser_navigate', { url: `${origin}/next` })).dispatched, true);
   await assert.rejects(call('browser_snapshot'), { message: refused }, 'the earlier failure is stale');

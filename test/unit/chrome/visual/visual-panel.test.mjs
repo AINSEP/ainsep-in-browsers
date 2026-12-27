@@ -14,7 +14,7 @@ const pointer = {
   click: { x: 0.75, y: 0.5, ageMs: 100 },
 };
 const captureInterval = 500;
-const maxClipBytes = 12 * 1024 * 1024;
+const largeChunkBytes = 13 * 1024 * 1024;
 
 function setGlobal(t, name, value) {
   const descriptor = Object.getOwnPropertyDescriptor(globalThis, name);
@@ -215,7 +215,7 @@ test('recording uses the shared tab, samples the returned frames, and exports th
   assert.equal(nodes.options.hidden, true);
   await nodes.start.onclick();
   await setImmediate();
-  assert.equal(nodes.status.textContent, 'Recording https://fixture.test locally · up to 2 minutes');
+  assert.equal(nodes.status.textContent, 'Recording https://fixture.test locally · up to 1,440 minutes');
   assert.deepEqual(requests[0].args, { tabId: tab.id, followNavigation: true, pointerOverlay: true });
   assert.equal(state.images.length, 0);
 
@@ -228,7 +228,7 @@ test('recording uses the shared tab, samples the returned frames, and exports th
   await tick();
   await tick();
   assert.deepEqual(state.frames, [500, 1000, 1500]);
-  assert.deepEqual(state.samples, [[500, 0, 0, 260, 130], [1500, 0, 0, 260, 130]]);
+  assert.deepEqual(state.samples, [[500, 0, 0, 400, 200], [1500, 0, 0, 400, 200]]);
   assert.deepEqual(context.drawImage.mock.calls[1].arguments.slice(1), [150, 0, 100, 200]);
   assert.deepEqual(context.fillText.mock.calls.map(({ arguments: [value] }) => value),
     ['00:00.4', 'Fixture caption', 'Fixture', 'caption', 'Fixture caption']);
@@ -379,7 +379,7 @@ test('encoder failure stops the stream and preserves the previous successful cli
   assert.deepEqual(state.revoked, []);
 });
 
-test('a chunk over the size limit stops capture and retries cleanup after a stop error', async (t) => {
+test('stopping retries cleanup after a stop error', async (t) => {
   let stopAttempts = 0;
   const record = normalReply(() => imageFrame);
   const { nodes, state, tick } = fixture(t, (operation, ...args) => {
@@ -388,26 +388,27 @@ test('a chunk over the size limit stops capture and retries cleanup after a stop
   });
   const recording = nodes.start.onclick();
   await setImmediate();
-  const recorder = state.recorders[0];
-  recorder.emit(new Blob(['within-budget']));
-  recorder.emit({ size: maxClipBytes });
-  await tick();
-  await recording;
-  assert.equal(nodes.status.textContent, 'Clip reached its size limit.');
-  assert.equal(stopAttempts, 2);
-  assert.equal(await state.urls.get(nodes.download.href).text(), 'within-budget');
-});
-
-test('reaching the exact size limit finalizes without requesting another frame', async (t) => {
-  const { nodes, state, tick, requestOperations } = fixture(t, normalReply(() => imageFrame));
-  const recording = nodes.start.onclick();
-  await setImmediate();
-  state.recorders[0].emit(new Blob([new Uint8Array(maxClipBytes)]));
+  state.recorders[0].emit(new Blob(['recorded']));
+  nodes.stop.onclick();
   await tick();
   await recording;
   assert.equal(nodes.status.textContent, 'Clip ready to download.');
-  assert.equal(state.urls.get(nodes.download.href).size, maxClipBytes);
-  assert.deepEqual(requestOperations(), ['visual-start', 'visual-frame', 'visual-stop']);
+  assert.equal(stopAttempts, 2);
+  assert.equal(await state.urls.get(nodes.download.href).text(), 'recorded');
+});
+
+test('a large clip keeps every chunk', async (t) => {
+  const { nodes, state, tick } = fixture(t, normalReply(() => imageFrame));
+  const recording = nodes.start.onclick();
+  await setImmediate();
+  state.recorders[0].emit(new Blob([new Uint8Array(largeChunkBytes)]));
+  state.recorders[0].emit(new Blob([]));
+  state.recorders[0].emit(new Blob(['more']));
+  nodes.stop.onclick();
+  await tick();
+  await recording;
+  assert.equal(nodes.status.textContent, 'Clip ready to download.');
+  assert.equal(state.urls.get(nodes.download.href).size, largeChunkBytes + 4);
 });
 
 test('a displayed recording error updates with the sidebar language', async (t) => {

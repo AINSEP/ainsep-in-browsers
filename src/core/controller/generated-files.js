@@ -1,4 +1,5 @@
 import { toolFailures } from '../../protocol/errors.js';
+import { maxLogReplyBytes } from '../activity-log.js';
 import { encodedSize, fitEncoded } from '../bounded-text.js';
 import { artifactBytes, DownloadInterruptedError, generatedFileReceipt } from '../file-export.js';
 
@@ -79,6 +80,16 @@ export function presentGenerated(context, owner, { result, filename, maxBytes, s
     content: content ?? generatedContent(result, image),
     image,
   });
+}
+
+// Room beside a full page of log entries for the reply's counts and cursor.
+const logSummaryBytes = 16 * 1024;
+
+// A single entry longer than a log page is stored whole, to be read in pages with browser_artifact.
+export function presentLog(context, owner, { result, filename }) {
+  const summary = { ...result };
+  delete summary.entries;
+  return presentGenerated(context, owner, { result, filename, maxBytes: maxLogReplyBytes + logSummaryBytes, summary });
 }
 
 function generatedContent(result, image) {

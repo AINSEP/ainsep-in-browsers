@@ -15,7 +15,7 @@ async function nextTimer(timers, pending) {
   return [...timers][0];
 }
 
-test('snapshot skips revoked and detached frames and enforces the serialized observation budget', async (t) => {
+test('snapshot skips revoked and detached frames', async (t) => {
   const { browser, state, root, child, call } = await controllerFixture(t);
   const local = { ...child, frameId: 4, documentId: 'local', url: origin + '/iframe' };
   state.frames = [
@@ -33,39 +33,102 @@ test('snapshot skips revoked and detached frames and enforces the serialized obs
     'omit revoked and detached frames but retain the same-origin frame',
   );
   assert.equal(revoked.skippedFrames, 3, 'count ineligible and permission-denied frames');
+  assert.equal(revoked.nextCursor, undefined, 'a whole outline needs no cursor');
+});
 
-  browser.hasAccess = async () => true;
-  browser.runInPage = async (_id, documentId) => {
-    if (documentId === root.documentId) {
-      return {
-        title: 'Main',
-        text: 'x'.repeat(1500),
-        elements: [
-          { ref, label: 'x'.repeat(3200) },
-          { ref: ref.replace(':1', ':2'), label: 'y'.repeat(1024) },
-        ],
-      };
-    }
-    return { title: 'Embedded', text: 'z'.repeat(400), elements: [] };
+test('snapshot continues a long outline with its cursor', async (t) => {
+  const { browser, state, root, child, call } = await controllerFixture(t);
+  state.frames = [root, child];
+  const operations = [];
+  const second = ref.replace(':1', ':2');
+  const third = ref.replace(':1', ':3');
+  browser.runInPage = async (_id, documentId, operation) => {
+    operations.push(operation);
+    if (documentId !== root.documentId) return { title: 'Embedded', text: 'z'.repeat(9000), elements: [] };
+    const elements = [ref, second, third].map((entry) => ({ ref: entry, label: 'x'.repeat(100_000) }));
+    return { title: 'Main', text: 'x'.repeat(70_000), elements: elements.slice(operation.offset), omitted: false };
   };
-  const bounded = await call('browser_snapshot', { includeText: true });
-  assert.equal(bounded.frames.length, 1, 'stop when the next frame header would exceed the byte budget');
-  assert.equal(bounded.skippedFrames, 4, 'count all remaining frames once the budget is exhausted');
-  assert.equal(bounded.frames[0].text.length, 1100, 'truncate main text before computing bytes');
+  const first = await call('browser_snapshot', { includeText: true });
   assert.deepEqual(
-    bounded.frames[0].elements.map((element) => element.ref),
+    first.frames.map(({ text, omitted, textTruncated }) => [text.length, omitted, textTruncated]),
+    [
+      [64_000, true, true],
+      [8_000, false, true],
+    ],
+  );
+  assert.deepEqual(
+    first.frames[0].elements.map((element) => element.ref),
     [ref],
-    'retain only fitting elements',
   );
-  assert.equal(bounded.frames[0].omitted, true, 'flag a truncated element list');
 
-  browser.runInPage = async () => ({ title: 'Frame', text: 'x'.repeat(2000), elements: [] });
-  const text = await call('browser_snapshot', { includeText: true });
+  operations.length = 0;
+  const rest = await call('browser_snapshot', { cursor: first.nextCursor });
   assert.deepEqual(
-    text.frames.map((entry) => entry.text.length),
-    [1100, 160, 160],
-    'apply the smaller child text limit',
+    rest.frames[0].elements.map((element) => element.ref),
+    [second, third],
   );
+  assert.deepEqual(
+    operations.map(({ offset, includeText }) => [offset, includeText]),
+    [[1, false]],
+    'read only the unfinished frame, from its next element and without its text again',
+  );
+  assert.equal(rest.frames[0].text, undefined);
+  assert.equal(rest.frames[0].omitted, false);
+  assert.equal(rest.nextCursor, undefined);
+  await assert.rejects(call('browser_snapshot', { cursor: first.nextCursor }), /snapshot expired/);
+  await assert.doesNotReject(call('browser_element', { ref }), 'an earlier reference stays valid');
+  const fresh = await call('browser_snapshot');
+  await assert.rejects(call('browser_snapshot', { cursor: first.nextCursor }), /snapshot expired/);
+  assert.ok(fresh.nextCursor);
+  await assert.rejects(call('browser_snapshot', { cursor: fresh.nextCursor, includeText: true }), /only its cursor/);
+});
+
+test('snapshot leaves the frames that one reply cannot hold for the next', async (t) => {
+  const { browser, state, root, child, call } = await controllerFixture(t);
+  const children = Array.from({ length: 60 }, (_, index) => ({
+    ...child,
+    frameId: index + 1,
+    documentId: `c${index}`,
+  }));
+  state.frames = [root, ...children];
+  browser.hasAccess = async () => true;
+  let failing;
+  browser.runInPage = async (_id, documentId) => {
+    if (documentId === failing) throw new Error('The frame closed.');
+    return { title: 'Frame', elements: [{ ref, label: 'Field' }], omitted: false };
+  };
+  const first = await call('browser_snapshot');
+  assert.equal(first.frames.length, 50);
+  failing = 'c59';
+  const rest = await call('browser_snapshot', { cursor: first.nextCursor });
+  assert.equal(rest.frames.length, 10);
+  assert.equal(rest.skippedFrames, 1, 'count a frame that closed between the replies');
+  assert.equal(rest.nextCursor, undefined);
+
+  failing = undefined;
+  browser.runInPage = async () => ({ title: 'x'.repeat(140_000), elements: [], omitted: false });
+  state.frames = [root, { ...child, url: origin + '/iframe' }];
+  const long = await call('browser_snapshot', { includeText: false });
+  assert.equal(long.frames.length, 1, 'a frame header that does not fit waits for the next reply');
+  assert.equal((await call('browser_snapshot', { cursor: long.nextCursor })).frames.length, 1);
+});
+
+test('snapshot keeps as many dropdown choices as a reply holds', async (t) => {
+  const { browser, call } = await controllerFixture(t);
+  const options = Array.from({ length: 20_000 }, (_, index) => `Choice ${index}`);
+  browser.runInPage = async () => ({ title: 'Frame', elements: [{ ref, label: 'Pick', options }], omitted: false });
+  let reply = await call('browser_snapshot');
+  const [first] = reply.frames[0].elements;
+  assert.equal(first.options.length + first.moreOptions, options.length);
+  assert.ok(first.options.length > 1_000);
+  const seen = [...first.options];
+  while (reply.nextCursor) {
+    reply = await call('browser_snapshot', { cursor: reply.nextCursor });
+    const [part] = reply.frames[0].elements;
+    assert.equal(part.optionsFrom, seen.length, 'the next reply continues the same dropdown');
+    seen.push(...part.options);
+  }
+  assert.deepEqual(seen, options);
 });
 
 test('snapshot rejects missing and stale main frames and a replacement grant during the read', async (t) => {
@@ -243,18 +306,27 @@ test('pattern find scans frames and returns context matches without a best pick'
   ]);
 });
 
-test('pattern find says when the matches from all frames exceed one reply', async (t) => {
+test('find pages through the matches of all frames with its offset', async (t) => {
   const { browser, call, root } = await controllerFixture(t);
-  browser.runInFrames = async () => [
-    {
-      documentId: root.documentId,
-      result: { matches: Array.from({ length: 11 }, (_, index) => ({ text: `Item ${index}` })), omitted: false },
-    },
-  ];
+  const operations = [];
   browser.frames = async () => [root];
-  const result = await call('browser_find', { pattern: 'Item' });
-  assert.equal(result.matches.length, 10);
-  assert.equal(result.omitted, true);
+  browser.runInFrames = async (_id, _targets, operation) => {
+    operations.push(operation);
+    const matches = Array.from({ length: 60 }, (_, index) => ({ text: `Item ${index}`, score: 60 - index, ref }));
+    return [{ documentId: root.documentId, result: { matches: matches.slice(0, operation.limit), omitted: false } }];
+  };
+  const first = await call('browser_find', { pattern: 'Item' });
+  assert.deepEqual([first.matches.length, first.nextOffset, first.omitted], [50, 50, false]);
+  const rest = await call('browser_find', { query: 'Item', offset: first.nextOffset });
+  assert.deepEqual(
+    [rest.matches.length, rest.matches[0].text, rest.nextOffset, rest.best],
+    [10, 'Item 50', undefined, undefined],
+  );
+  assert.deepEqual(
+    operations.map(({ limit }) => limit),
+    [51, 101],
+  );
+  await assert.rejects(call('browser_find', { selector: 'button', offset: 1 }), /only with a query or pattern/);
 });
 
 test('waits observe element state and URL changes', async (t) => {
@@ -366,4 +438,28 @@ test('host-permitted embedded references support reads without a write grant', a
   assert.ok((await call('browser_wait', { ref: childRef })).conditionMet);
   state.frames = [root];
   await assert.rejects(call('browser_wait', { ref: childRef }), /no longer active/);
+});
+
+test('an element that no longer fits after another frame waits for the next reply', async (t) => {
+  const { browser, call } = await controllerFixture(t);
+  // The two labels together are longer than one reply, and each alone fits.
+  browser.runInPage = async (_id, documentId) => ({
+    title: documentId,
+    elements: [{ ref: documentId === 'root' ? ref : childRef, label: 'x'.repeat(150_000) }],
+    omitted: false,
+  });
+  const first = await call('browser_snapshot', { includeText: false });
+  assert.deepEqual(
+    first.frames.map((frame) => [frame.elements.length, frame.omitted]),
+    [
+      [1, false],
+      [0, true],
+    ],
+  );
+  const rest = await call('browser_snapshot', { cursor: first.nextCursor });
+  assert.deepEqual(
+    rest.frames.map((frame) => frame.elements[0].ref),
+    [childRef],
+  );
+  assert.equal(rest.nextCursor, undefined);
 });

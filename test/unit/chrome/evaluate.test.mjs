@@ -89,6 +89,13 @@ test('evaluation runs once like the DevTools console and returns a primitive as 
   assert.equal(events.size, 0);
 });
 
+test('a caller with longer work sets its own evaluation timeout', async () => {
+  const { calls, run } = fakeChrome(evaluating({ result: { type: 'number', value: 1 } }));
+  await run('slow()', { timeoutMs: 90_000 });
+  const [, options] = calls.find(([method]) => method === 'Runtime.evaluate');
+  assert.equal(options.timeout, 90_000);
+});
+
 test('plain objects and arrays are copied by value without running the script again', async () => {
   const reference = { type: 'object', objectId: 'object-1', description: 'Object' };
   const { calls, methods, run } = fakeChrome((method) => {
@@ -181,10 +188,10 @@ test('page exceptions are returned as results', async () => {
 });
 
 test('long values are cut to the reply bound and marked truncated', async () => {
-  const { run } = fakeChrome(evaluating({ result: { type: 'string', value: `é"${'x'.repeat(70_000)}` } }));
+  const { run } = fakeChrome(evaluating({ result: { type: 'string', value: `é"${'x'.repeat(300_000)}` } }));
   const result = await run();
   assert.equal(result.truncated, true);
-  assert.ok(Buffer.byteLength(JSON.stringify(result.value)) <= 64 * 1024, 'the encoded value fits the bound');
+  assert.ok(Buffer.byteLength(JSON.stringify(result.value)) <= 256 * 1024, 'the encoded value fits the bound');
   assert.ok(result.value.startsWith('"é\\"xxx'), 'the start of the value is kept');
 });
 
@@ -340,7 +347,7 @@ test('an aborted evaluation releases objects on a shared debugger', async () => 
 });
 
 test('the Chrome evaluator supplies the complete serialization to generated output', async () => {
-  const value = 'a'.repeat(70_000);
+  const value = 'a'.repeat(300_000);
   const { run } = fakeChrome(evaluating({ result: { type: 'string', value } }));
   assert.equal((await run('document.title', { complete: true })).value, JSON.stringify(value));
 });

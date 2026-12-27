@@ -107,6 +107,15 @@ test('HAR assigns page references and reports available declared sizes without r
     requestHeaders: [header('Content-Length', 'invalid')],
     responseHeaders: [header('Content-Length', ' ')],
   };
+  const prose = {
+    ...base,
+    requestBody: { format: 'text', body: 'sent words' },
+    responseBody: { format: 'text', body: '<p>page</p>' },
+    requestHeaders: [header('Content-Type', 'text/plain')],
+  };
+  const [text] = serializeHar([prose]).log.entries;
+  assert.deepEqual(text.request.postData, { mimeType: 'text/plain', text: 'sent words' });
+  assert.equal(text.response.content.text, '<p>page</p>');
   const { log } = serializeHar([base, gzip, fallback]);
   assert.deepEqual(log.pages, [page]);
   assert.equal(log.entries[0].pageref, page.id);

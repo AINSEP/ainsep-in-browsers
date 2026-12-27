@@ -27,7 +27,7 @@ const shown = { text: '', chosen: true, open: false, around: '' };
 async function pickerFixture(t, { reads, dialogs, ...answers }) {
   const changes = [];
   const onOperation = (change) => changes.push(change);
-  const fixture = await controllerFixture(t, { dialogs }, { reviewActions: false, onOperation });
+  const fixture = await controllerFixture(t, { dialogs }, { onOperation });
   const { browser, call } = fixture;
   const steps = [];
   const views = [...reads];
@@ -167,10 +167,10 @@ test('a failure names the options so the agent can choose again', async (t) => {
   assert.equal(receipt.moreOptions, undefined);
 
   const many = await pickerFixture(t, {
-    reads: [options(...Array.from({ length: 25 }, (_, index) => `Row ${index}`))],
+    reads: [options(...Array.from({ length: 10_001 }, (_, index) => `Row ${index}`))],
   });
   const long = await many.select({ label: 'West' });
-  assert.equal(long.options.length, 20);
+  assert.equal(long.options.length, 10_000);
   assert.equal(long.moreOptions, true);
 
   const empty = await pickerFixture(t, { reads: [none] });
@@ -195,7 +195,11 @@ test('a day in the calendar is pressed and checked', async (t) => {
     assert.deepEqual([receipt.verified, receipt.observed], [verified, observed]);
     assert.equal(taken('press')[0].index, 11);
     assert.equal(taken('press')[0].date, true);
-    assert.equal(changes.length, 0, 'a saved workflow cannot repeat a date');
+    assert.deepEqual(
+      changes.map(({ input }) => input),
+      [{ date: '2026-08-12' }],
+      'a saved workflow can repeat the date',
+    );
   }
 });
 

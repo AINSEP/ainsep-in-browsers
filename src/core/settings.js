@@ -106,10 +106,21 @@ function formatAgents(agents, owner) {
   }));
 }
 
-// Chat opens once a saved key can be used. Only that yes or no leaves this reader.
-async function readChatAvailable(modelKeys, deadline) {
-  const keys = await settle(() => modelKeys.list(), 'Saved keys did not respond.', deadline);
-  return keys === unavailable ? unavailable : keys.entries.some(({ ready }) => ready);
+// Chat opens once a saved key can be used. Each entry reports its model and effort, never the key or endpoint.
+async function readModels(services, { owner, deadline }) {
+  const keys = await settle(() => services.modelKeys.list(), 'Saved keys did not respond.', deadline);
+  if (keys === unavailable) return { chatAvailable: unavailable, models: unavailable };
+  const current = services.tasks?.keyId(owner) ?? keys.defaultId;
+  return {
+    chatAvailable: keys.entries.some(({ ready }) => ready),
+    models: keys.entries.map(({ id, provider, model, effort = 'default' }) => ({
+      keyId: id,
+      provider,
+      model,
+      effort,
+      current: id === current,
+    })),
+  };
 }
 
 async function readWorkflows(workflows, deadline) {
@@ -144,14 +155,14 @@ function writeSidebarSetting(local, updates, deadline) {
 
 async function getSettings(services, { input, owner, deadline }) {
   const { local } = services.storage;
-  const [activeProbe, profile, mainTab, prefs, permission, workflows, chatAvailable] = await Promise.all([
+  const [activeProbe, profile, mainTab, prefs, permission, workflows, models] = await Promise.all([
     readActiveTab(services.browser, input.windowId, deadline),
     readCompanionProfile(services.native, deadline),
     readMainTab(local, deadline),
     readSidebarPreferences(local, deadline),
     readAlertPermission(services.notifications, deadline),
     readWorkflows(services.workflows, deadline),
-    readChatAvailable(services.modelKeys, deadline),
+    readModels(services, { owner, deadline }),
   ]);
   const state = services.controller.stateFor(owner, activeProbe.raw);
   return {
@@ -166,7 +177,7 @@ async function getSettings(services, { input, owner, deadline }) {
       // The default profile is the empty string, so only absence means that no change failed.
       ...(services.native.profileFailure !== undefined && { failedProfile: services.native.profileFailure }),
     },
-    sidebar: { mainTab, chatAvailable, language: prefs.language, appearance: prefs.appearance },
+    sidebar: { mainTab, ...models, language: prefs.language, appearance: prefs.appearance },
     alerts: { enabled: prefs.desktopAlerts, permission, enableAt: alertEnablePath },
     session: { agentId: toAgentId(owner), taskPaused: Boolean(state.taskPaused) },
     activeTab: formatActiveTab(state.active, owner, activeProbe),
@@ -215,6 +226,13 @@ async function setAlerts(services, { input, deadline }) {
   const permission = await readAlertPermission(services.notifications, deadline);
   if (permission !== 'denied') return reply;
   return { ...reply, permission: 'denied', next: deniedAlertNext };
+}
+
+async function setModel(services, { input, owner, deadline }) {
+  const { model, effort } = input;
+  const keyId = input.keyId ?? services.tasks?.keyId(owner);
+  const saved = await deadline(services.modelKeys.tune({ keyId, model, effort }), 'Saved keys did not respond.');
+  return { action: 'set_model', ...saved, next: 'It applies from the next sidebar message.' };
 }
 
 function stopOneAgent(services, { input, owner, afterReply }) {
@@ -269,6 +287,7 @@ const actionHandlers = {
   set_language: setLanguage,
   set_appearance: setAppearance,
   set_alerts: setAlerts,
+  set_model: setModel,
   follow,
   set_group_name: setGroupName,
   stop_agent: stopOneAgent,

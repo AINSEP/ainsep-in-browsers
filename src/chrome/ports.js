@@ -1,5 +1,6 @@
 import { controlledWorker } from '../core/page/service-worker.js';
 import { capabilityProfile } from '../protocol/capabilities.js';
+import { setStorePages } from '../core/urls.js';
 import { injectDocument } from '../webext/browser.js';
 import { createWebExtensionPorts } from '../webext/ports.js';
 import { createChromeClipboard } from './clipboard.js';
@@ -61,6 +62,8 @@ function chromeTabIcon(api, tab) {
 }
 
 export function createChromePorts(api, options = {}) {
+  const capabilities = capabilityProfile('chrome');
+  setStorePages(capabilities.storePages);
   const { captureDiff, ...shared } = createWebExtensionPorts(api, {
     panelPath: 'platform/panel.html',
     nativeError: () => api.runtime.lastError?.message,
@@ -79,7 +82,7 @@ export function createChromePorts(api, options = {}) {
     ...shared,
     browser: { ...browser, tabIcon: (tab) => chromeTabIcon(api, tab) },
     label: 'AINSEP in Chrome',
-    capabilities: capabilityProfile('chrome'),
+    capabilities,
     ui: {
       ...ui,
       openSidebar: (windowId) => api.sidePanel.open({ windowId }).catch(() => {}),

@@ -1,4 +1,5 @@
 import { cardFallback } from './panel-focus.js';
+import { addressPrefix } from '../urls.js';
 
 function readArguments(item, { name, prompt, url, steps }) {
   const editing = item?.id ? { action: 'edit', shortcutId: item.id } : { action: 'save' };
@@ -16,7 +17,7 @@ function fillShortcutFields($, item) {
   $('shortcut-url').disabled = !recipe;
   $('shortcut-steps').disabled = !recipe;
   if (recipe) {
-    $('shortcut-url').value = item.origin + item.path;
+    $('shortcut-url').value = addressPrefix(item.origin) + item.path;
     // Indentation keeps the recorded steps readable in the editor.
     $('shortcut-steps').value = JSON.stringify(item.steps, null, 2);
   }

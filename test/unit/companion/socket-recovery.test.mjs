@@ -181,13 +181,7 @@ test('a bare probe preserves a companion before ready and leaves no session or c
   const ready = once(native, 'ready-confirmed');
   input.write(encodeMessage({ type: 'ready', version: bridgeVersion }, true));
   await ready;
-  for (let i = 0; i < 16; i++) {
-    await startSession(native, await connect(t, socket));
-  }
-  assert.deepEqual(await request(t, socket, 'session'), {
-    type: 'unavailable',
-    error: 'The Ainsep extension is not ready for another session.',
-  });
+  await startSession(native, await connect(t, socket));
   await close();
   assert.equal(destroy.mock.callCount(), 0, 'closing the host never revisits the closed probe');
 });

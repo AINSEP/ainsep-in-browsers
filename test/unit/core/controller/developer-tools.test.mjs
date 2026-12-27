@@ -95,7 +95,7 @@ function developerPorts() {
 
 test('network get and HAR use the retained grant and the generated-file receipt', async (t) => {
   const ports = developerPorts();
-  const { call, controller } = await controllerFixture(t, ports, { reviewActions: false });
+  const { call, controller } = await controllerFixture(t, ports);
   const get = await call('browser_network', { action: 'get', requestId: id });
   assert.deepEqual(get.request, request);
   assert.equal((await call('browser_network')).untrustedPageContent, true);
@@ -124,7 +124,7 @@ test('network get and HAR use the retained grant and the generated-file receipt'
 
 test('grant-local request rules read fixture files and release their dispatcher when removed', async (t) => {
   const ports = developerPorts();
-  const { call } = await controllerFixture(t, ports, { reviewActions: false });
+  const { call } = await controllerFixture(t, ports);
   const network = (args) => call('browser_network', args);
   assert.deepEqual((await network({ action: 'routes' })).routes, []);
   assert.equal((await network({ action: 'unroute', routeId: id })).removed, false);
@@ -185,7 +185,7 @@ test('request rules disappear when their browser dispatcher detaches and start c
 
 test('console subscriptions are scoped to the grant and can be removed by their exact ID', async (t) => {
   const ports = developerPorts();
-  const { call, controller } = await controllerFixture(t, ports, { reviewActions: false });
+  const { call, controller } = await controllerFixture(t, ports);
   const events = [];
   const receipt = await controller.call(owner, 'browser_console', {
     args: { tabId, action: 'subscribe', pattern: 'sample', after: 0 },
@@ -213,7 +213,7 @@ test('worker console reads and subscriptions report association coverage and fil
     requests.push(target);
     return { coverage: 'associated-workers' };
   };
-  const { call } = await controllerFixture(t, ports, { reviewActions: false });
+  const { call } = await controllerFixture(t, ports);
   const read = await call('browser_console', { action: 'read', source: 'service_worker' });
   assert.equal(read.coverage, 'associated-workers');
   assert.equal(ports.observed.at(-1).source, 'service_worker');
@@ -238,7 +238,7 @@ test('a callback queued before release cannot deliver a console notification to 
       },
     };
   };
-  const { controller } = await controllerFixture(t, ports, { reviewActions: false });
+  const { controller } = await controllerFixture(t, ports);
   const events = [];
   await controller.call(owner, 'browser_console', {
     args: { tabId, action: 'subscribe' },
@@ -332,6 +332,24 @@ test('the storage controller checks the exact frame and preserves cookie IDs and
     (await call('browser_storage', cookieArgs)).entries,
   );
   await assert.rejects(call('browser_storage', { ...cookieArgs, cursor: '00' }), /Invalid storage cursor/);
+});
+
+test('a long stored value is read in pages and a short one stays whole', async (t) => {
+  // Larger than one reply may carry whole.
+  const long = 'a '.repeat(256 * 1024);
+  const values = { long, short: 'kept', record: { note: long } };
+  const siteStorage = async (scope, { key }) => ({ found: true, key, value: values[key] });
+  const { call } = await controllerFixture(t, { siteStorage });
+  const get = (key, fields) => call('browser_storage', { area: 'local', action: 'get', key, ...fields });
+  const first = await get('long');
+  assert.equal(first.value, long.slice(0, first.nextOffset));
+  const next = await get('long', { offset: first.nextOffset, maxChars: 10 });
+  assert.equal(next.value, long.slice(first.nextOffset, first.nextOffset + 10));
+  assert.equal((await get('short')).value, 'kept');
+  assert.equal((await get('short', { offset: 1 })).value, 'ept');
+  const record = await get('record');
+  assert.equal(record.valueEncoding, 'json');
+  assert.equal(record.value, JSON.stringify(values.record).slice(0, record.nextOffset));
 });
 
 test('the active grant can start, save and discard Chrome traces', async (t) => {
@@ -493,7 +511,7 @@ test('logpoint tools reuse the current tracker and close their grant feature aft
       },
     };
   };
-  const { call } = await controllerFixture(t, ports, { reviewActions: false });
+  const { call } = await controllerFixture(t, ports);
   const log = (action, fields) => call('browser_console', { action, ...fields });
   assert.deepEqual((await log('logpoints')).logpoints, []);
   assert.equal((await log('removeLogpoint', { logpointId: id })).removed, false);
@@ -598,7 +616,7 @@ test('a debugger recovery reports the lost developer features to the owning agen
   };
   ports.authenticators = { current: () => undefined };
   ports.performance = { open: async () => async () => [] };
-  const { call, controller } = await controllerFixture(t, ports, { reviewActions: false });
+  const { call, controller } = await controllerFixture(t, ports);
   await call('browser_network', { action: 'route', route: { url: origin, action: 'block' } });
   const { traceId } = await call('browser_diagnostics', { action: 'startTrace' });
   report(['routes']);
@@ -669,25 +687,21 @@ test('history and bookmark searches dispatch without using a tab grant', async (
 });
 
 test('Firefox trace artifact exposes an explicitly Web Performance timeline after the grant stops collection', async (t) => {
-  const { call, controller } = await controllerFixture(
-    t,
-    {
-      performance: {
-        async open() {
-          return async () => [
-            {
-              timeOrigin: 100,
-              supported: [],
-              entries: [{ entryType: 'navigation', startTime: 0, duration: 10 }],
-              final: true,
-              initialCoverage: 'buffered',
-            },
-          ];
-        },
+  const { call, controller } = await controllerFixture(t, {
+    performance: {
+      async open() {
+        return async () => [
+          {
+            timeOrigin: 100,
+            supported: [],
+            entries: [{ entryType: 'navigation', startTime: 0, duration: 10 }],
+            final: true,
+            initialCoverage: 'buffered',
+          },
+        ];
       },
     },
-    { reviewActions: false },
-  );
+  });
   const { traceId, format } = await call('browser_diagnostics', { action: 'startTrace' });
   assert.equal(format, 'web-performance');
   const next = await call('browser_diagnostics', { action: 'startTrace' });

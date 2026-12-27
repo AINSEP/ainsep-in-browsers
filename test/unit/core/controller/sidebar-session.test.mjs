@@ -21,11 +21,11 @@ function context(onChange = () => {}) {
     tabs: new Map(),
     retiringGrants: new Map(),
     newGrantId: () => crypto.randomUUID(),
-    approvals: new Map(),
     clients: new Map([[owner, 'Sidebar']]),
     activity: [],
     requests: new Map(),
     taskPauses: new Map(),
+    approvals: new Map(),
     iconWatchers: new Set(),
     browser: {
       tab: async (id) => ({ id, url: id === 9 ? 'https://replacement.test' : origin }),

@@ -1,10 +1,9 @@
+import { providerEfforts } from '../protocol/efforts.js';
 import { providerUrl } from './providers.js';
 
 // Entry details persist across restarts, out of content scripts' reach. Key values are only ever written to session storage.
 const entriesKey = 'ainsepKeys';
 const secretsKey = 'ainsepKeySecrets';
-// Long enough for a descriptive label that still fits the composer's picker.
-const maxNameLength = 60;
 const missing = 'That saved key no longer exists.';
 
 async function readData(trusted) {
@@ -38,7 +37,7 @@ function unbind(entry, secret) {
 function describe(input) {
   const { provider, endpoint, model, effort } = input;
   const name = String(input.name ?? '').trim();
-  if (!name || name.length > maxNameLength) throw new Error('Enter a name for this key.');
+  if (!name) throw new Error('Enter a name for this key.');
   const entry = {
     name,
     provider,
@@ -47,6 +46,7 @@ function describe(input) {
     ...(effort && { effort }),
   };
   providerUrl(provider, entry.endpoint, entry.model);
+  if (effort && !providerEfforts[provider].includes(effort)) throw new Error('This provider has no such effort level.');
   return entry;
 }
 
@@ -109,6 +109,19 @@ async function saveEntry(context, input) {
   data.defaultId ??= id;
   await context.trusted.set({ [entriesKey]: data });
   return id;
+}
+
+// The provider and endpoint stay, so the saved key still belongs to the same server.
+async function tuneEntry(context, { keyId, model, effort }) {
+  const data = await readData(context.trusted);
+  const previous = data.entries.find(({ id }) => id === (keyId ?? data.defaultId));
+  if (!previous) throw new Error(missing);
+  const { id, storage } = previous;
+  const level = effort === 'default' ? '' : (effort ?? previous.effort);
+  const entry = { id, ...describe({ ...previous, model: model ?? previous.model, effort: level }), storage };
+  data.entries[data.entries.indexOf(previous)] = entry;
+  await context.trusted.set({ [entriesKey]: data });
+  return { keyId: id, provider: entry.provider, model: entry.model, effort: entry.effort ?? 'default' };
 }
 
 async function removeEntry(context, id) {
@@ -199,6 +212,7 @@ export function createModelKeys({ storage: { trusted, session } }, { secrets, ne
   return {
     list: () => listKeys(context),
     save: (input) => change(() => saveEntry(context, input)),
+    tune: (input) => change(() => tuneEntry(context, input)),
     remove: (id) => change(() => removeEntry(context, id)),
     setDefault: (id) => change(() => chooseDefault(context, id)),
     resolve: (id) => serial(() => resolveKey(context, id)),

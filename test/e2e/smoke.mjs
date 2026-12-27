@@ -278,19 +278,29 @@ async function clickFixtureButton(page, selector) {
   await page.command('Input.dispatchMouseEvent', { type: 'mouseReleased', ...point, button: 'left', clickCount: 1 });
 }
 
-async function verifyManualCaption({ run, page, ref }) {
+// The test answers payment cards itself, as the person would in the sidebar.
+async function answerCard(request, pending, allow) {
+  const card = await retry(async () => (await request('state')).result.approvals[0], 'the approval card');
+  await request('review', { approvalId: card.id, allow });
+  return pending;
+}
+
+async function verifyPaymentCaption({ request, run, page, ref }) {
   const selector = "document.querySelector('#review-order')";
-  const message = /Complete this action manually/;
-  assert.match((await run('browser_click', { ref })).error, message);
-  assert.match((await run('browser_click', { ref, gesture: 'click' })).error, message);
+  const declined = /The person declined this action/;
+  for (const args of [{ ref }, { ref, gesture: 'click' }])
+    assert.match((await answerCard(request, run('browser_click', args), false)).error, declined);
   assert.equal(await page(`${selector}.dataset.clicked`), undefined);
 
   await page(`${selector}.textContent = 'View details'`);
   assert.equal((await run('browser_click', { ref })).result.dispatched, true);
   await page(`delete ${selector}.dataset.clicked`);
   await page(`${selector}.textContent = 'Place order'`);
-  assert.match((await run('browser_click', { ref })).error, message);
-  assert.equal(await page(`${selector}.dataset.clicked`), undefined);
+  // The fixture button only marks itself, so approving spends nothing.
+  const approved = await answerCard(request, run('browser_click', { ref }), true);
+  assert.equal(approved.result?.dispatched, true, approved.error);
+  assert.equal(await page(`${selector}.dataset.clicked`), 'yes');
+  await page(`delete ${selector}.dataset.clicked`);
 }
 
 async function screenshotPixels(panel, capture, points) {
@@ -478,7 +488,7 @@ try {
   }
   const latest = (await run('browser_snapshot')).result.frames[0].elements;
   const lookup = (label) => latest.find((element) => element.label === label).ref;
-  await verifyManualCaption({ run, page, ref: lookup('Review order') });
+  await verifyPaymentCaption({ request, run, page, ref: lookup('Review order') });
   const preference = await run('browser_element', { ref: lookup('Use saved preference') });
   assert.equal(preference.result?.element.checked, false, preference.error);
   assert.equal((await toolResult(run('browser_check', { ref: lookup('Use saved preference'), checked: true }))).checked, true);
@@ -517,8 +527,10 @@ try {
   assert.equal(readings.entries.length, 2);
 
   assert.equal((await run('browser_dialog', { action: 'watch' })).result.watching, true);
+  // Earlier steps scrolled the page, and only the password at the top is covered.
+  await page('window.scrollTo(0, 0); true');
   const watchedCapture = await toolResult(run('browser_screenshot'));
-  assert.ok(watchedCapture.regionsMasked >= 4);
+  assert.ok(watchedCapture.regionsMasked >= 1);
   assert.ok(watchedCapture.image.data.length > 100);
   await page(`document.querySelector('button').onclick = () => {
     document.querySelector('output').textContent = confirm('Keep this fixture note?') ? 'Dialog approved' : 'Dialog dismissed';
@@ -610,14 +622,18 @@ try {
   await clickFixtureButton(page, '#review-order');
   assert.equal(await page("document.querySelector('#review-order').dataset.clicked"), 'yes');
   await clickFixtureButton(page, 'button');
-  await retry(async () => (await request('state')).result.workflows.recording?.count === 1, 'trusted click recording');
+  // The payment button is recorded like any other. Replaying it raises the same card.
+  await retry(async () => (await request('state')).result.workflows.recording?.count === 2, 'trusted click recording');
   assert.equal((await request('workflow-save', { name: 'Save a note' })).error, undefined);
   const recipe = (await request('state')).result.workflows.items.find(({ name }) => name === 'Save a note');
-  assert.equal(recipe.steps.length, 1);
-  assert.equal(recipe.steps[0].label, 'Save note');
-  await page("document.querySelector('output').textContent = 'Ready'");
-  const replay = await request('workflow-run', { workflowId: recipe.id, tabId });
-  assert.equal(replay.result?.steps, 1, replay.error);
+  assert.deepEqual(recipe.steps.map(({ label }) => label), ['Review order', 'Save note']);
+  await page(`(() => {
+    delete document.querySelector('#review-order').dataset.clicked;
+    document.querySelector('output').textContent = 'Ready';
+  })()`);
+  const replay = await answerCard(request, request('workflow-run', { workflowId: recipe.id, tabId }), true);
+  assert.equal(replay.result?.steps, 2, replay.error);
+  assert.equal(await page("document.querySelector('#review-order').dataset.clicked"), 'yes');
   assert.equal(await page("document.querySelector('output').textContent"), 'Saved');
 
   assert.equal((await run('browser_handoff', { action: 'request', reason: 'manual' })).result.status, 'waiting_for_user');
@@ -767,7 +783,7 @@ try {
   const [color, pillArea] = await screenshotPixels(panel, captured, [field, [0.5, 0.01]]);
   assert.ok(color.every((channel, index) => Math.abs(channel - [20, 32, 30][index]) < 18), 'password region is masked in the actual image');
   assert.ok(pillArea.every((channel) => channel > 240), 'the indicator is absent from the actual image');
-  assert.ok(captured.structuredContent.regionsMasked >= 4);
+  assert.equal(captured.structuredContent.regionsMasked, 1, 'only the password is masked, and neither frame is');
   assert.ok(captured.content.some((block) => block.type === 'image' && block.mimeType === 'image/jpeg' && block.data.length > 100));
   assert.equal(Object.hasOwn(captured.structuredContent, 'image'), false);
   assert.ok(captured.content.find((block) => block.type === 'image').data.length <= 128_000);
@@ -782,8 +798,7 @@ try {
   const cropped = crop.structuredContent;
   assert.deepEqual(cropped.region, cropBounds);
   assert.ok(cropped.width < captured.structuredContent.width);
-  // Font metrics decide whether a neighbouring field's padded mask also touches the crop.
-  assert.ok(cropped.regionsMasked >= 1 && cropped.regionsMasked < captured.structuredContent.regionsMasked);
+  assert.equal(cropped.regionsMasked, 1);
   assert.deepEqual(cropped.viewport, captured.structuredContent.viewport);
 
   const openCaptureFixture = async (path) => {
@@ -815,15 +830,20 @@ try {
   assert.equal(Object.hasOwn(fullImage.structuredContent, 'screenshotId'), false);
   assert.deepEqual(await page('[scrollX, scrollY]'), [0, 117]);
 
-  for (const [variant, expected] of [['fixed', /without fixed, sticky/], ['sticky', /without fixed, sticky/],
-    ['animated', /without running animations/], ['changing', /page shifted during full-page capture/]]) {
+  for (const variant of ['fixed', 'sticky']) {
+    await openCaptureFixture('/full-page-capture/' + variant);
+    const captured = await tool('browser_screenshot', { tabId, fullPage: true });
+    assert.equal(captured.structuredContent.fullPage, true, `${variant} fixture was not captured`);
+  }
+  // The password field itself moves in these two, so no mask position would hold.
+  for (const variant of ['animated', 'changing']) {
     await openCaptureFixture('/full-page-capture/' + variant);
     const rejected = await tool('browser_screenshot', { tabId, fullPage: true });
-    assert.equal(rejected.isError, true, `${variant} fixture was eligible for capture`);
-    assert.match(rejected.content[0].text, expected);
+    assert.equal(rejected.isError, true, `${variant} fixture was captured while its secret moved`);
+    assert.match(rejected.content[0].text, /page shifted/);
     assert.equal(await panel("document.querySelector('#reviews img') === null"), true);
   }
-  console.log(`Chrome full-page capture passed off-screen pixel checks ${JSON.stringify(fullColors)}, unchanged scroll, and layout rejection.`);
+  console.log(`Chrome full-page capture passed off-screen pixel checks ${JSON.stringify(fullColors)}, unchanged scroll, and rejection of a moving secret.`);
   await openCaptureFixture('/other');
 
   await panel(`document.querySelector('#settings-nav-tab').click();

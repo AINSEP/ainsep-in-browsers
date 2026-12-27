@@ -59,14 +59,14 @@ async function useOpenTab({ mcp, panel, fixture, waitFor }) {
   const [found] = await find();
   assert.equal(found.tabId, opened);
   assert.equal(found.shared, undefined);
-  assert.equal(found.url, fixture.url('/next'), 'the listed address leaves out the fragment');
+  assert.equal(found.url, url, 'the listed address is shown in full');
   const all = (await mcp.call('browser_list_tabs', { all: true })).tabs;
   assert.ok(all.some(({ tabId }) => tabId === opened));
   assertToolError(await mcp.callRaw('browser_snapshot', { tabId: opened }), notSharedMessage);
   await assertOutcome(mcp, { name: 'browser_request_tab', args: { tabId: opened } }, async (receipt) => {
     assert.equal(receipt.shared, true, 'no sidebar step is needed');
     const { frames } = await mcp.call('browser_snapshot', { tabId: opened });
-    assert.equal(frames[0].url, fixture.url('/next'));
+    assert.equal(frames[0].url, url);
     // The sidebar redraws on a timer, which a background tab runs at most once a second.
     await waitFor(
       async () => (await panel.evaluate("document.querySelectorAll('#requests button').length")) === 0,

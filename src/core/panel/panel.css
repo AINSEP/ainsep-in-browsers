@@ -1092,25 +1092,6 @@ li {
   border: 1px solid var(--ainsep-border);
   border-radius: var(--ainsep-radius-sm);
 }
-.capture-layer {
-  position: relative;
-  margin-top: var(--ainsep-space-2);
-}
-.capture-layer .capture {
-  margin-top: 0;
-}
-/* Keep the click marker legible on both light and dark screenshot pixels. */
-.capture-point {
-  position: absolute;
-  width: 14px;
-  height: 14px;
-  border: 2px solid #fff;
-  border-radius: 50%;
-  background: #d03739;
-  box-shadow: 0 0 0 1px #263634;
-  transform: translate(-50%, -50%);
-  pointer-events: none;
-}
 
 /* Workflows and visual recording */
 #workflow-list,
@@ -1152,6 +1133,9 @@ li {
   grid-template-columns: minmax(0, 1fr) minmax(7.75rem, 45%);
   align-items: center;
   gap: var(--ainsep-space-2);
+}
+#workflow-settings .schedule-field input {
+  grid-column: -2 / -1;
 }
 .workflow-status {
   color: var(--ainsep-text);

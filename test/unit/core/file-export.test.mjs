@@ -8,13 +8,13 @@ import {
   artifactText,
   createArtifacts,
   createFileExports,
-  maxFileBytes,
   formatResults,
   requireUsableArtifact,
 } from '../../../src/core/file-export.js';
 
 const origin = 'https://fixture.test';
-const limit = 8 * 1024 * 1024;
+// Larger than the former export ceiling.
+const large = 9 * 1024 * 1024;
 const bytes = new Uint8Array([1, 2]);
 
 function fixture(t, options = {}) {
@@ -127,11 +127,12 @@ test('the existing listener resolves saves and cleans up after completion, inter
     env.changeState(42, 'in_progress');
     assert.equal(env.revoke.mock.callCount(), 0);
     const [retention, deadline] = env.timers.values();
-    assert.equal(retention.delay, 120_000);
+    assert.equal(retention.delay, 3_600_000);
     assert.equal(deadline.delay, 10_000);
     if (state === 'expired') {
       deadline.callback();
-      assert.match(await result, /still in progress or its final file could not be confirmed/);
+      const pending = await result;
+      assert.deepEqual([pending.downloadId, pending.pending, pending.complete], [42, true, false]);
       assert.equal(env.revoke.mock.callCount(), 0, 'report a timeout without revoking an active download');
       retention.callback();
     } else {
@@ -185,7 +186,6 @@ test('save rejects empty files and revokes prepared URLs on verification or down
   const scope = { origin };
   const format = { filename: 'fixture', mimeType: 'application/octet-stream' };
   await assert.rejects(env.exports.save(scope, { chunks: [], bytes: 0 }, format), /no bytes/, 'reject empty files');
-  await assert.rejects(env.exports.save(scope, { chunks: [], bytes: maxFileBytes + 1 }, format), /8 MiB/);
   assert.equal(env.verify.mock.callCount(), 0, 'reject invalid sizes before touching the browser');
   for (const failure of ['verification', 'download']) {
     const attempt = fixture(t);
@@ -208,16 +208,10 @@ test('save rejects empty files and revokes prepared URLs on verification or down
 });
 
 test('download checks the exact destination before fetch and sanitizes names from accepted URLs', async (t) => {
-  const invalid = [
-    'bad URL',
-    'ftp://fixture.test/',
-    origin + '/a#b',
-    'https://user@fixture.test/',
-    'https://:password@fixture.test/',
-  ];
+  const invalid = ['bad URL', 'chrome://settings', 'javascript:void 0'];
   const rejected = fixture(t);
   for (const url of invalid) {
-    await assert.rejects(rejected.exports.download({ origin, url }), /exact HTTP\(S\) URL/, `reject ${url}`);
+    await assert.rejects(rejected.exports.download({ origin, url }), /browser allows/, `reject ${url}`);
   }
   assert.equal(rejected.fetcher.mock.callCount(), 0, 'make no request to a rejected destination');
   const filenames = [
@@ -237,7 +231,7 @@ test('download checks the exact destination before fetch and sanitizes names fro
       {
         method: 'GET',
         credentials: 'include',
-        redirect: 'error',
+        redirect: 'follow',
         cache: 'no-store',
         referrerPolicy: 'no-referrer',
         signal: true,
@@ -253,7 +247,7 @@ test('download checks the exact destination before fetch and sanitizes names fro
   }
 });
 
-test('download preserves cancellation and rejects failed or redirected responses', async (t) => {
+test('download preserves cancellation, follows redirects and rejects failed responses', async (t) => {
   const url = origin + '/file';
   const network = fixture(t);
   const error = new Error('fetch failed');
@@ -263,7 +257,7 @@ test('download preserves cancellation and rejects failed or redirected responses
   await assert.rejects(
     network.exports.download({ origin, url }),
     {
-      message: 'The exact download URL could not be fetched. Use the final URL for a redirect.',
+      message: 'The download URL could not be fetched.',
       cause: error,
     },
     'explain a non-abort network failure',
@@ -279,9 +273,10 @@ test('download preserves cancellation and rejects failed or redirected responses
   const cancel = t.mock.fn(async () => {
     throw error;
   });
+  const redirected = fixture(t, { response: { ...reply(origin + '/moved'), redirected: true } });
+  assert.equal((await redirected.exports.download({ origin, url })).bytes, 2);
   const invalid = [
-    { ...reply(url, { cancel }), redirected: true },
-    reply(origin + '/different', { cancel }),
+    { ...reply(url, { cancel }), ok: false },
     { ...reply(url), ok: false, body: null },
   ];
   for (const response of invalid) {
@@ -293,21 +288,41 @@ test('download preserves cancellation and rejects failed or redirected responses
     );
     assert.equal(env.downloads.save.mock.callCount(), 0, 'never save a rejected response');
   }
-  assert.equal(cancel.mock.callCount(), 2, 'discard available response bodies despite cancel errors');
+  assert.equal(cancel.mock.callCount(), 1, 'discard available response bodies despite cancel errors');
 });
 
-test('download enforces size limits and releases readers on read errors or cancellation', async (t) => {
+test('a download of any size is saved, and one that stops arriving is abandoned', async (t) => {
+  const url = origin + '/file';
+  const sized = fixture(t, { response: reply(url, { length: large, chunks: [new Uint8Array(large)] }) });
+  await sized.exports.download({ origin, url });
+  assert.equal(sized.prepareUrl.mock.calls[0].arguments[1], large);
+  assert.equal(sized.timers.size, 0, 'no stall timer outlives the download');
+
+  const stalled = fixture(t, {
+    response: reply(url, {
+      async read() {
+        const [stall] = stalled.timers.values();
+        assert.equal(stall.delay, 120_000);
+        stall.callback();
+        return { value: bytes };
+      },
+    }),
+  });
+  await assert.rejects(stalled.exports.download({ origin, url }), { name: 'TimeoutError' });
+  assert.equal(stalled.downloads.save.mock.callCount(), 0);
+  assert.equal(stalled.timers.size, 0);
+});
+
+test('download releases readers on read errors or cancellation', async (t) => {
   const url = origin + '/file';
   const cancel = t.mock.fn(async () => {
     throw new Error('reader already stopped');
   });
-  const oversized = fixture(t, { response: reply(url, { length: limit + 1, cancel }) });
-  await assert.rejects(oversized.exports.download({ origin, url }), /8 MiB/, 'reject excessive Content-Length');
   const noBody = fixture(t, { response: { ...reply(url), body: null } });
   await assert.rejects(noBody.exports.download({ origin, url }), /no downloadable file/, 'reject a missing body');
   const invalid = fixture(t, { response: reply(url, { chunks: ['invalid'], cancel }) });
   await assert.rejects(invalid.exports.download({ origin, url }), /invalid file data/, 'reject a non-byte chunk');
-  assert.throws(() => appendFileBytes([], bytes, limit), /8 MiB/, 'enforce the aggregate streaming limit');
+  assert.equal(appendFileBytes([], bytes, large), large + bytes.length, 'streamed bytes only add up');
 
   for (const done of [true, false]) {
     const abort = new AbortController();
@@ -326,7 +341,7 @@ test('download enforces size limits and releases readers on read errors or cance
     );
     assert.equal(env.downloads.save.mock.callCount(), 0, 'never save after cancellation');
   }
-  assert.equal(cancel.mock.callCount(), 4, 'cancel the oversized body and all three readers');
+  assert.equal(cancel.mock.callCount(), 3, 'cancel all three readers');
 });
 
 test('file exports use the default fetch and timers when options are omitted', async (t) => {
@@ -623,7 +638,7 @@ test('startOnly records its artifact even after the prepared URL expires', async
       },
     );
     const [retention] = env.timers.values();
-    assert.equal(retention.delay, 120_000);
+    assert.equal(retention.delay, 3_600_000);
     retention.callback();
     assert.equal(env.revoke.mock.callCount(), 1, 'revoke the URL on time');
     assert.equal(events.length, 0, 'the artifact is still pending');
@@ -651,7 +666,7 @@ test('startOnly records its artifact even after the prepared URL expires', async
   }
 });
 
-test('a timed-out or aborted save reports its artifact instead of claiming success', async (t) => {
+test('a slow or aborted save reports its artifact instead of claiming success', async (t) => {
   const timeoutEnv = fixture(t, { state: 'in_progress' });
   const timeoutEvents = [];
   const timeoutArtifact = {
@@ -667,15 +682,11 @@ test('a timed-out or aborted save reports its artifact instead of claiming succe
   await setImmediate();
   const deadline = [...timeoutEnv.timers.values()].find((timer) => timer.delay === 10_000);
   deadline.callback();
-  await assert.rejects(waiting, /still in progress or its final file could not be confirmed/);
-  assert.deepEqual(timeoutEvents, [['artifact-1', 'TIMEOUT']]);
+  assert.equal((await waiting).pending, true);
+  assert.deepEqual(timeoutEvents, []);
   timeoutEnv.changeState(42, 'complete');
   await setImmediate();
-  assert.deepEqual(
-    timeoutEvents,
-    [['artifact-1', 'TIMEOUT'], 'completed'],
-    'a download that finishes after the wait still completes its artifact',
-  );
+  assert.deepEqual(timeoutEvents, ['completed'], 'a download that finishes after the wait completes its artifact');
 
   const abortEnv = fixture(t, { state: 'in_progress' });
   const abortEvents = [];
@@ -805,4 +816,34 @@ test('session-only generated files check the session before creating and saving 
   await assert.rejects(env.exports.save(scope, file, format), /artifact session ended/u);
   assert.equal(env.downloads.save.mock.callCount(), 1);
   assert.equal(env.revoke.mock.callCount(), 2);
+});
+
+test('a private tab fetches and saves its own download without the normal profile', async (t) => {
+  const url = origin + '/file';
+  const start = t.mock.fn(async () => ({ downloadId: 42, revoke: async () => {} }));
+  const request = t.mock.fn(async () => reply(url));
+  const env = fixture(t);
+  const downloads = {
+    ...env.downloads,
+    readState: (_id, listen) => listen('complete'),
+    onStateChanged: () => {},
+    readCompletedFile: async () => ({ path: '/fixture/ainsep-file', filename: 'ainsep-file', bytes: 2 }),
+  };
+  const exports = createFileExports(
+    {
+      downloads,
+      verify: env.verify,
+      prepareUrl: env.prepareUrl,
+      findPrivateTab: async () => ({ fetch: request, start }),
+    },
+    { fetcher: env.fetcher },
+  );
+  const receipt = await exports.download({ origin, url, tabId: 7 });
+  assert.equal(receipt.downloadId, 42);
+  assert.equal(receipt.signIns, undefined);
+  assert.equal(env.fetcher.mock.callCount() + env.downloads.save.mock.callCount(), 0);
+  assert.equal(env.prepareUrl.mock.callCount(), 0);
+  request.mock.mockImplementation(async () => Object.assign(reply(url), { anonymous: true }));
+  const { signal } = new AbortController();
+  assert.equal((await exports.download({ origin, url, tabId: 7, signal })).signIns, 'none');
 });

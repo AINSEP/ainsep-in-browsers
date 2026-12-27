@@ -4,12 +4,13 @@ import { untilLoaded } from './page-load.js';
 
 // Enough to hide most of the network time without starting many page loads at the same moment.
 const pagesAtOnce = 4;
-// The text of all pages together, about as long as one long page. A caller can ask for more with maxChars.
-const sharedTextChars = 32_000;
-// Less text than this does not show what a page is about, and maxChars has the same minimum.
+// The text of all pages together. Even three-byte characters, carried twice, fit one message. A caller can ask for more
+// with maxChars and continue a page from its offset.
+const sharedTextChars = 128_000;
+// Less text than this does not show what a page is about, so a long list of pages still gets this much of each.
 const minPageChars = 1000;
 // An open dialog keeps a page from ever answering, and that must not hold up the other pages.
-const readWindowMs = 10_000;
+const readWindowMs = 45_000;
 
 /**
  * @typedef {object} PagesRequest

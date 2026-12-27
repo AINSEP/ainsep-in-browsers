@@ -264,6 +264,31 @@ const crossSiteForm = `<title>AINSEP cross-site form fixture</title>
     document.querySelector('#outside').src = outside.href;
   </script>`;
 
+// A checkout on one site with a long product list above a sandboxed card form from another site.
+const sandboxedCheckout = `<title>AINSEP sandboxed checkout fixture</title>
+  <h1>Large checkout</h1><output id="saved">Waiting</output>
+  <ul id="items"></ul>
+  <iframe id="card" title="Card form" sandbox="allow-scripts allow-forms" style="width: 500px; height: 300px"></iframe>
+  <script>
+    // More controls than one read of a frame returns, and far more than a small outline holds.
+    document.querySelector('#items').innerHTML = Array.from({ length: 600 }, (_, index) =>
+      '<li><button>Add catalogue item number ' + (index + 1) + ' to the basket</button></li>').join('');
+    addEventListener('message', ({ data }) => { document.querySelector('#saved').textContent = data; });
+    const inside = new URL('/sandboxed-card', location.href);
+    inside.hostname = '127.0.0.1';
+    document.querySelector('#card').src = inside.href;
+  </script>`;
+
+const sandboxedCardForm = `<title>AINSEP sandboxed card fixture</title>
+  <label>Delivery note <input id="note"></label>
+  <label>Card number <input autocomplete="cc-number"></label>
+  <button type="button">Pay now</button>
+  <script>
+    document.querySelector('button').addEventListener('click', () => {
+      parent.postMessage('Paid: ' + document.querySelector('#note').value, '*');
+    });
+  </script>`;
+
 const records = `<title>AINSEP records fixture</title>
   <section id="open"><h2>Open orders</h2>
     <article class="order"><h3>Desk</h3><p class="total">$1,<b>234.50</b></p><time datetime="2026-03-05">5 March</time>
@@ -776,23 +801,26 @@ const pages = new Map([
     `<title>Large private fixture</title><style>
       body { margin: 8px; font: 16px monospace }
       #fields { display: grid; grid-template-columns: repeat(3, 104px); gap: 8px }
-      [data-private], #public { background: red; color: black }
+      [data-private], [data-public] { background: red; color: black }
       #fields > * { box-sizing: border-box; width: 104px; height: 26px }
       #public { width: 104px; height: 24px; margin-top: 8px }
+      #fields iframe { border: 0 }
     </style><div id="fields">
       <input data-private="password" type="password" value="fixture value">
-      <input data-private="text field" value="fixture text">
-      <input data-private="file field" type="file">
-      <textarea data-private="text area">fixture text</textarea>
-      <select data-private="select"><option>fixture option</option></select>
-      <div data-private="editable field" contenteditable>fixture text</div>
-      <button data-private="sensitive label" aria-label="API key">Open</button>
-      <iframe data-private="embedded frame" srcdoc="<title>Embedded fixture</title>"></iframe>
-      <canvas data-private="canvas"></canvas>
+      <input data-public="text field" value="fixture text">
+      <input data-public="file field" type="file">
+      <textarea data-public="text area">fixture text</textarea>
+      <select data-public="select"><option>fixture option</option></select>
+      <div data-public="editable field" contenteditable>fixture text</div>
+      <input data-private="card number in a plain field" value="4111111111111111">
+      <button aria-label="API key">Open</button>
+      <iframe data-private="password in a frame" srcdoc="<style>body { margin: 0 } input { box-sizing: border-box; width: 104px; height: 26px; border: 0; background: red }</style><input type=password>"></iframe>
+      <iframe data-public="frame without secrets" srcdoc="<style>body { margin: 0; background: red }</style>"></iframe>
+      <canvas></canvas>
     </div>
     <p><span data-private="card first half" data-text>4111 1111 </span><span data-private="card second half" data-text>1111 1111</span></p>
     <p><span data-private="token" data-text>Bearer abcdefghijklmno</span></p>
-    <div id="public">Ordinary</div>
+    <div id="public" data-public="text">Ordinary</div>
     <script>
       for (let i = 0; i < 30_000; i++) document.body.append(Object.assign(document.createElement('p'), { textContent: 'Row ' + i }));
     </script>`,
@@ -943,6 +971,8 @@ const pages = new Map([
   ],
   ['/outside-frame', '<button>Outside frame action</button>'],
   ['/cross-site-form', crossSiteForm],
+  ['/sandboxed-checkout', sandboxedCheckout],
+  ['/sandboxed-card', sandboxedCardForm],
   [
     '/outside-form',
     `<title>Outside form</title><label>Outside note <input id="outside-note"></label><button id="outside-save">Save outside note</button>
@@ -1194,6 +1224,9 @@ function servePage(request, response) {
   if (request.url === '/private-report') return signedInReport(request, response);
   if (request.url === '/evaluate-csp' || request.url === '/logpoints')
     response.setHeader('Content-Security-Policy', "script-src 'self'");
+  // The header gives the document an opaque origin even when it is opened without a sandboxed iframe.
+  if (request.url === '/sandboxed-card')
+    response.setHeader('Content-Security-Policy', 'sandbox allow-scripts allow-forms');
   if (request.method !== 'GET' || !body) {
     response.writeHead(404).end();
     return;

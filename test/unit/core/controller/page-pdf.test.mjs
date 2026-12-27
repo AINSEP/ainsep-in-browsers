@@ -3,6 +3,7 @@ import test from 'node:test';
 import { inflate } from '../../../../src/webext/inflate.js';
 import { fileBytes, pdfFile, pdfStream, pdfWithPage } from '../../../fixtures/pdf.mjs';
 import { controllerFixture, origin, tabId } from './fixture.mjs';
+import { pdfLimits } from '../../../../src/core/pdf/work.js';
 
 const refusal = new Error('Missing host permission for the tab');
 const drawn = pdfWithPage('BT /F1 10 Tf (Quarterly report) Tj ET', {
@@ -40,7 +41,7 @@ test('page text reads the file behind the PDF viewer once for all of its text', 
   });
   assert.equal(readFile.mock.callCount(), 1);
   const [href, { maxBytes, accepts }] = readFile.mock.calls[0].arguments;
-  assert.deepEqual([href, maxBytes], [root.url, 50_000_000]);
+  assert.deepEqual([href, maxBytes], [root.url, 500_000_000]);
   for (const type of ['text/html; charset=utf-8', 'Image/png', 'video/mp4', 'audio/mpeg'])
     assert.ok(accepts.otherTypes.test(type), type);
   for (const type of ['application/pdf', 'application/octet-stream', 'null'])
@@ -133,7 +134,11 @@ test('page headings tell what is missing from a page', async (t) => {
 });
 
 test('a PDF over a limit gives its first pages or says why it was not read', async (t) => {
-  const numbers = Array.from({ length: 1001 }, (_, index) => index + 10);
+  const limits = { ...pdfLimits };
+  t.after(() => Object.assign(pdfLimits, limits));
+  // Small limits keep the fixtures small. The real ones hold far more.
+  Object.assign(pdfLimits, { pages: 2, fileBytes: 1_000_000 });
+  const numbers = Array.from({ length: 3 }, (_, index) => index + 10);
   const objects = Object.fromEntries(numbers.map((number) => [number, '<< /Type /Page /Contents 4 0 R >>']));
   const source = pdfFile({
     1: '<< /Pages 2 0 R >>',
@@ -143,9 +148,9 @@ test('a PDF over a limit gives its first pages or says why it was not read', asy
     ...objects,
   });
   const { call } = await pdfFixture(t, source);
-  const { text, pages, incomplete } = await call('browser_page_text', { offset: 13_000 });
-  assert.ok(text.endsWith('[Page 1000]\nx\n\n[Stopped after page 1000 of 1001: only 1000 pages are read]'));
-  assert.deepEqual([pages, incomplete], [1001, true]);
+  const { text, pages, incomplete } = await call('browser_page_text');
+  assert.ok(text.endsWith('[Page 2]\nx\n\n[Stopped after page 2 of 3: only 2 pages are read]'));
+  assert.deepEqual([pages, incomplete], [3, true]);
 
   const large = await pdfFixture(t, '', {
     async readFile(_url, { maxBytes }) {
@@ -155,6 +160,6 @@ test('a PDF over a limit gives its first pages or says why it was not read', asy
     },
   });
   await assert.rejects(large.call('browser_page_text'), {
-    message: 'This PDF is larger than 50 MB, so it was not read.',
+    message: 'This PDF is larger than 1 MB, so it was not read.',
   });
 });

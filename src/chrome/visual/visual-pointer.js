@@ -1,6 +1,7 @@
 // This probe runs in the isolated world of the recording's top-level document.
 export function observeVisualPointer({ kind, origin, id }) {
-  if (location.origin !== origin) return { error: 'The recording moved to another site.' };
+  // Chrome reports "file://" inside a file page while its address has the origin "null", so that origin is not compared.
+  if (origin !== 'null' && location.origin !== origin) return { error: 'The recording moved to another site.' };
   const key = '__ainsepVisualPointer';
   const state = globalThis[key];
   function stop() {

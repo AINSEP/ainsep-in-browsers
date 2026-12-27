@@ -105,7 +105,7 @@ test('MCP cancellation, disconnect, and recovery never replay pending writes', a
   tool(2, 'browser_list_tabs', {});
   const first = await find(() => messages.find(({ type }) => type === 'call'));
   await request(2, 'tools/call', { name: 'browser_list_tabs' });
-  assert.match((await result(2)).result.content[0].text, /duplicate request ID/);
+  assert.match((await result(2)).result.content[0].text, /Duplicate request ID/);
   replies.delete(2);
   send({ jsonrpc: '2.0', method: 'notifications/cancelled', params: { requestId: 2 } });
   await find(() => messages.find(({ type, id }) => type === 'cancel' && id === first.id));
@@ -446,7 +446,7 @@ test('the host keeps the latest valid batch prefix and rejects unrelated or inva
       null, { ...next, name: clickStep.name }, { name: typeStep.name, omitted: true, tabId: '7' },
       { name: typeStep.name, omitted: true, other: true }, { name: typeStep.name, omitted: true, tabId, other: true },
       { name: typeStep.name, extra: true, result: {} }, { name: typeStep.name, extra: true },
-      ...[null, true, [], { text: '🌲'.repeat(275) }].map((result) => ({ name: typeStep.name, result })),
+      ...[null, true, [], { text: '🌲'.repeat(32_768) }].map((result) => ({ name: typeStep.name, result })),
     ].map((entry) => checkpoint([...longer, entry])),
   ]) host.reply(message);
   clock.advance(330_000);
@@ -461,7 +461,7 @@ test('invalid form checkpoints cannot replace prior receipts', async (t) => {
   for (const second of [
     { field: 3, dispatched: true }, { field: 2, dispatched: 1 }, { field: 2, dispatched: false, observed: 3 },
     { field: 2, dispatched: true, checked: 'yes' }, { field: 2, dispatched: true, submittedText: 'private' },
-    { field: 2, dispatched: true, observed: '🌲'.repeat(275) },
+    { field: 2, dispatched: true, observed: '🌲'.repeat(32_768) },
   ]) host.reply(checkpoint([formEntry, second]));
   const entries = [formEntry, { field: 2, dispatched: false, checked: true }];
   clock.advance(220_000, false);
@@ -486,11 +486,11 @@ test('a checkpoint arriving at the deadline is included in the single partial re
   assertTerminal(session, true);
 });
 
-test('a batch keeps all eight maximum-size receipts through the companion deadline', async (t) => {
+test('a batch keeps eight receipts that use all of its room through the companion deadline', async (t) => {
   const count = 8;
   const { host, checkpoint, result, clock } = await timedCall(t, 'browser_batch', { args: { steps: Array(count).fill(clickStep) } });
-  const receipt = { text: '🌲'.repeat(272) + 'x' };
-  assert.equal(Buffer.byteLength(JSON.stringify(receipt)), 1100);
+  const receipt = { text: '🌲'.repeat(10_237) + 'x' };
+  assert.equal(Buffer.byteLength(JSON.stringify(receipt)), 40 * 1024);
   const entries = Array(count).fill({ name: clickStep.name, result: receipt });
   for (const [index, entry] of entries.entries()) {
     const message = checkpoint([entry], { progress: index + 1 });
@@ -542,7 +542,7 @@ test('a timed-out typed form keeps each validated field outcome', async (t) => {
   host.reply(checkpoint([first, second]));
   for (const invalid of [
     { ...third, field: 4 },
-    { ...third, error: 'x'.repeat(1200) },
+    { ...third, error: 'x'.repeat(200_000) },
     { ...third, error: false },
     { ...third, value: 'unexpected' },
     { field: 3, dispatched: 1, error: 'bad dispatch' },

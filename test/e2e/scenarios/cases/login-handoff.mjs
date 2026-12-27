@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { assertOutcome, assertToolError } from './helpers.mjs';
+import { assertOutcome, assertToolError, handoffPending } from './helpers.mjs';
 
 export const loginHandoff = {
   id: 'login-handoff',
@@ -21,9 +21,13 @@ export const loginHandoff = {
       { name: 'browser_handoff', args: { tabId, action: 'request', reason: 'login' } },
       async ({ status }) => {
         assert.equal(status, 'waiting_for_user');
+        // The card shows at once with a button to its tab; the plain address replaces it when that tab reaches the front.
         await waitFor(
-          () => panel.evaluate(`document.querySelector('#handoffs h2')?.textContent === 'Sign in to continue'`),
-          'the sign-in card',
+          () =>
+            panel.evaluate(
+              `document.querySelector('#handoffs h2')?.textContent === 'Sign in to continue' && Boolean(document.querySelector('#handoffs p.request-site'))`,
+            ),
+          'the sign-in card for the front tab',
         );
       },
     );
@@ -32,10 +36,7 @@ export const loginHandoff = {
     );
     assert.equal(cardButtons, 'Continue,Enable alerts', 'the card offers desktop alerts while they are off');
     const waiting = mcp.call('browser_handoff', { tabId, action: 'wait' });
-    assertToolError(
-      await mcp.callRaw('browser_snapshot', { tabId }),
-      'The tab is waiting for you to resume it in the sidebar. Use browser_handoff wait to continue after takeover.',
-    );
+    assertToolError(await mcp.callRaw('browser_snapshot', { tabId }), handoffPending);
     await page.click('#signed-in');
     assert.deepEqual(await waiting, { tabId, status: 'ready' });
     await assertOutcome(mcp, { name: 'browser_page_text', args: { tabId } }, ({ text }) =>

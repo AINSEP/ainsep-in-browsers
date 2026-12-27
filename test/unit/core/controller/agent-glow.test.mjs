@@ -239,15 +239,11 @@ test('screenshot and PDF hide the indicator through capture and restore it on su
     if (fail) throw fault;
     return result;
   };
-  const env = await controllerFixture(
-    t,
-    {
-      browser: { setAgentGlow: async (_id, mode) => modes.push(mode) },
-      capture: { screenshot: () => capture(image) },
-      files: { exportPdf: () => capture({ saved: true }) },
-    },
-    { reviewActions: false },
-  );
+  const env = await controllerFixture(t, {
+    browser: { setAgentGlow: async (_id, mode) => modes.push(mode) },
+    capture: { screenshot: () => capture(image) },
+    files: { exportPdf: () => capture({ saved: true }) },
+  });
   const { controller, root } = env;
   await grantToAgent(env);
   assert.deepEqual((await callAgent(controller, 'browser_screenshot')).image, image);
@@ -267,19 +263,15 @@ test('screenshot and PDF hide the indicator through capture and restore it on su
 
 test('a screenshot upload captures the page while the agent indicator is hidden', async (t) => {
   const modes = [];
-  const env = await controllerFixture(
-    t,
-    {
-      browser: { setAgentGlow: async (_id, mode) => modes.push(mode) },
-      capture: {
-        screenshot() {
-          assert.equal(modes.at(-1), 'hidden');
-          return { mimeType: 'image/jpeg', data: 'fixture' };
-        },
+  const env = await controllerFixture(t, {
+    browser: { setAgentGlow: async (_id, mode) => modes.push(mode) },
+    capture: {
+      screenshot() {
+        assert.equal(modes.at(-1), 'hidden');
+        return { mimeType: 'image/jpeg', data: 'fixture' };
       },
     },
-    { reviewActions: false },
-  );
+  });
   await grantToAgent(env);
   const { controller, browser } = env;
   const run = browser.runInPage;

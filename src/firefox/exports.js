@@ -1,4 +1,5 @@
 import { createDownloadPort } from '../webext/downloads.js';
+import { createPrivateTabs } from '../webext/private-tabs.js';
 import { createFileExports } from '../core/file-export.js';
 import { verifyDocument } from '../core/scoped-document.js';
 
@@ -41,9 +42,11 @@ export function createFirefoxExports(
   { getFrames = (tabId) => api.webNavigation.getAllFrames({ tabId }), ...options } = {},
 ) {
   const verify = (scope) => verifyDocument(getFrames, scope);
+  const downloads = createDownloadPort(api.downloads);
   const { save, ...files } = createFileExports(
     {
-      downloads: createDownloadPort(api.downloads),
+      downloads,
+      findPrivateTab: createPrivateTabs(api, downloads, options),
       verify,
       prepareUrl: async (chunks, _bytes, mimeType) => {
         const url = URL.createObjectURL(new Blob(chunks, { type: mimeType }));

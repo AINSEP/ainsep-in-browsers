@@ -35,7 +35,7 @@ test('look up post bytes when omitted from the request event and handle missing 
   await readResponseBody(() => assert.fail('There were no headers'), request, 'missing');
   describeResponse(request, { headers: {} });
   await readResponseBody(async () => ({ body: 'e30=', base64Encoded: true }), request, 'binary');
-  assert.deepEqual(request.entry.details.responseBody, { unavailable: 'binary response' });
+  assert.deepEqual(request.entry.details.responseBody, { unavailable: 'binary response cannot be redacted' });
   await readResponseBody(
     async () => {
       throw new Error('Unavailable');

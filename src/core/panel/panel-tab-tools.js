@@ -1,7 +1,28 @@
 import { setPanelText, t } from './panel-copy.js';
-import { maxAttachmentBytes } from '../../protocol/limits.js';
+import { wholeOutline } from '../outline-pages.js';
+
+// One extension message holds at most 64 MiB, so a larger selection travels in pieces. A multiple of four keeps
+// each base64 piece whole.
+const pieceLength = 16 * 1024 * 1024;
+
+async function sendAttachments(send, target, { upload, files }) {
+  if (files.reduce((total, { data }) => total + data.length, 0) <= pieceLength)
+    return send('attachments', { ...target, files });
+  for (const [index, file] of files.entries()) await sendPieces(send, { upload, index, file });
+  return send('attachments', { ...target, upload });
+}
+
+async function sendPieces(send, { upload, index, file: { name, mimeType, data } }) {
+  const part = { id: upload, index };
+  await send('attachment-part', { part: { ...part, type: 'upload-file', name, mimeType } });
+  for (let start = 0; start < data.length; start += pieceLength) {
+    const piece = data.slice(start, start + pieceLength);
+    await send('attachment-part', { part: { ...part, type: 'upload-chunk', data: piece } });
+  }
+}
 
 function bindAttachments({ $, window, send, readView, notice }) {
+  let uploads = 0;
   $('attach').addEventListener('click', () => $('files').click());
   $('files').addEventListener('change', async () => {
     const active = readView()?.active;
@@ -9,10 +30,6 @@ function bindAttachments({ $, window, send, readView, notice }) {
     $('files').value = '';
     if (!active || !files.length) return;
     try {
-      // A MiB is 1,024 KiB of 1,024 bytes each.
-      if (files.reduce((total, file) => total + file.size, 0) > maxAttachmentBytes) {
-        throw new Error(t('attachmentLimit', { limit: maxAttachmentBytes / (1024 * 1024) }));
-      }
       const selected = await Promise.all(
         files.map(async (file) => {
           const data = await new Promise((resolve, reject) => {
@@ -24,7 +41,8 @@ function bindAttachments({ $, window, send, readView, notice }) {
           return { name: file.name, mimeType: file.type, data };
         }),
       );
-      await send('attachments', { tabId: active.id, origin: active.origin, files: selected });
+      const target = { tabId: active.id, origin: active.origin };
+      await sendAttachments(send, target, { upload: String(++uploads), files: selected });
       notice();
     } catch (error) {
       notice(error);
@@ -61,7 +79,9 @@ function bindInspect({ $, document, send, readView, saveSnapshot, notice }) {
     inspecting = true;
     notice();
     try {
-      const { frames, skippedFrames } = await send('call', { name: 'browser_snapshot', args: { tabId } });
+      const { frames, skippedFrames } = await wholeOutline((more) =>
+        send('call', { name: 'browser_snapshot', args: { tabId, ...more } }),
+      );
       const view = readView();
       if (!matchesSnapshot(view?.active, active) || view.active.owner !== view.panel) return;
       const rows = frames.flatMap((frame) => frame.elements);
@@ -95,27 +115,6 @@ export function bindTabTools(controls) {
   bindInspect(controls);
 }
 
-function approvalPreview(preview, points, document) {
-  const image = document.createElement('img');
-  image.className = 'capture';
-  image.dataset.copyAlt = 'approvalScreenshot';
-  image.alt = t('approvalScreenshot');
-  image.src = preview;
-  const layer = document.createElement('div');
-  layer.className = 'capture-layer';
-  layer.append(image);
-  for (const { x, y } of points) {
-    if (!(x >= 0 && x <= 1 && y >= 0 && y <= 1)) continue;
-    const marker = document.createElement('span');
-    marker.className = 'capture-point';
-    marker.style.left = `${x * 100}%`;
-    marker.style.top = `${y * 100}%`;
-    marker.setAttribute('aria-hidden', 'true');
-    layer.append(marker);
-  }
-  return layer;
-}
-
 export function bindScreenshot({ document, send, notice, readView }) {
   const capture = /** @type {HTMLButtonElement} */ (document.getElementById('capture'));
   capture.addEventListener('click', async () => {
@@ -126,8 +125,8 @@ export function bindScreenshot({ document, send, notice, readView }) {
       const { image } = await send('call', { name: 'browser_screenshot', args: { tabId } });
       const preview = document.createElement('img');
       preview.className = 'capture';
-      preview.dataset.copyAlt = 'approvedScreenshot';
-      preview.alt = t('approvedScreenshot');
+      preview.dataset.copyAlt = 'maskedScreenshot';
+      preview.alt = t('maskedScreenshot');
       preview.src = `data:${image.mimeType};base64,${image.data}`;
       const link = document.createElement('a');
       link.href = preview.src;
@@ -144,6 +143,5 @@ export function bindScreenshot({ document, send, notice, readView }) {
       capture.disabled = !own;
       capture.hidden = !own;
     },
-    approvalPreview: (preview, points) => approvalPreview(preview, points, document),
   };
 }

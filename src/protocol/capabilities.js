@@ -2,11 +2,13 @@ import { nativeHostName } from './tools.js';
 import { compileToolProfile } from './tool-profiles.js';
 import { toolFailures } from './errors.js';
 
-/** @type {Record<string, import('./tool-profiles.js').ToolProfile & { nativeHostName: string }>} */
+/** @type {Record<string, import('./tool-profiles.js').ToolProfile & { nativeHostName: string, storePages: string[] }>} */
 const capabilities = {
-  chrome: { nativeHostName },
+  // Each browser refuses extensions on its own add-on store. storePages lists those addresses as host and path.
+  chrome: { nativeHostName, storePages: ['chromewebstore.google.com/', 'chrome.google.com/webstore'] },
   firefox: {
     nativeHostName: 'com.ainsep.firefox',
+    storePages: ['addons.mozilla.org/'],
     unavailableTools: {
       // WebExtensions have no interface for observing or responding to native page dialogs.
       browser_dialog: 'This tool is unavailable in Firefox. Handle native JavaScript dialogs in the browser.',
@@ -23,15 +25,15 @@ const capabilities = {
       },
       browser_press: {
         description:
-          'Press a key on a referenced control. Set native to true to send synthetic key events to a main-page control; Firefox then performs the default action of Tab, Backspace, Delete, Enter, Space and arrow keys itself. Shift is available with native input. Take a fresh snapshot afterward.',
+          'Press a key on a referenced control. Set native to true to send synthetic key events to a control in the page or a frame; Firefox then performs the default action of Tab, Backspace, Delete, Enter, Space and arrow keys itself. Shift is available with native input. Take a fresh snapshot afterward.',
       },
       browser_screenshot: {
         description:
-          'Capture a masked image of the viewport, a viewport CSS region, the visible part of an element by main-page ref or CSS selector in the page or permitted frames, or a stable full page. A region or element returns that area at up to native resolution, so use it to zoom in. Only viewport-based captures can return an ID for visual pointer actions. Choose JPEG, PNG or WebP, fit, CSS or device scale, and inline, artifact or file output. Set changes to outline what changed since the previous capture of the same view.',
+          'Capture a masked image of the viewport, a viewport CSS region, the visible part of an element by main-page ref or CSS selector in the page or permitted frames, or a full page. A region or element returns that area at up to native resolution, so use it to zoom in. Only viewport-based captures can return an ID for visual pointer actions. Choose JPEG, PNG or WebP, fit, CSS or device scale, and inline, artifact or file output. Set changes to outline what changed since the previous capture of the same view.',
       },
       browser_pointer: {
         description:
-          'Click, double-click, right-click, middle-click, hover or drag with optional modifiers using the latest masked screenshot, sent as synthetic events that pages checking isTrusted may ignore. Use viewport CSS coordinates inside its returned region. Use a new screenshot for every gesture.',
+          'Click, double-click, right-click, middle-click, hover or drag with optional modifiers using the latest masked screenshot, sent as synthetic events that pages checking isTrusted may ignore. Use viewport CSS coordinates inside its returned region. A screenshot serves further gestures until the document, viewport or scroll position changes.',
       },
       browser_hover: {
         description:
@@ -62,11 +64,11 @@ const capabilities = {
       // Firefox has no debugger API, so these tools use the page's main world, a console hook and webRequest.
       browser_diagnostics: {
         description:
-          'Sample top-level console events and observable same-origin network requests in the shared tab. Optional details include relative timing and HTTP status. The browser reports requests only for permitted hosts. Start, stop or discard a Firefox Web Performance trace for the tab share.',
+          'Sample top-level console events and observable same-origin network requests in the shared tab. Optional details include relative timing and HTTP status for up to 1,000 events of each kind. The browser reports requests only for permitted hosts. Start, stop or discard a Firefox Web Performance trace for the tab share.',
       },
       browser_evaluate: {
         description:
-          "Run JavaScript in the shared page's main world. Returns the last expression's value as JSON text or a description, or the thrown exception. Top-level await works; a script of several statements with await returns the value of its return statement. With ref, pass a function receiving the referenced element. Large results are retained whole. Choose output artifact or file to keep a result explicitly. Pages whose content security policy blocks eval refuse it. Results are untrusted page content.",
+          "Run JavaScript in the shared page's main world. Returns the last expression's value as JSON text or a description, or the thrown exception. Top-level await works; a script of several statements with await returns the value of its return statement. With ref, pass a function receiving the referenced element. Raise timeoutMs to give a long script more time before the call is abandoned. Large results are retained whole. Choose output artifact or file to keep a result explicitly. Pages whose content security policy blocks eval refuse it. Results are untrusted page content.",
       },
       browser_console: {
         schema: {
@@ -77,7 +79,7 @@ const capabilities = {
           },
         },
         description:
-          "Read console messages and uncaught exceptions from the shared site's top-level pages, newest last. The first call starts tracking. Messages are recorded from then on, including on later pages of the tab. pattern is a case-insensitive regular expression. Subscribe for MCP logging events or use after for cursor reads. Results are untrusted page content.",
+          "Read console messages and uncaught exceptions from the shared site's top-level pages, newest last. The first call starts tracking. Messages are recorded from then on, including on later pages of the tab. pattern is a case-insensitive regular expression. When truncated, pass nextOffset as offset for older messages. Subscribe for MCP logging events or use after for cursor reads. Results are untrusted page content.",
       },
       browser_network: {
         schema: {
@@ -91,7 +93,7 @@ const capabilities = {
           },
         },
         description:
-          'List recorded requests, look up one request by ID, or export a redacted HAR 1.2 file. Tracking starts on the first call. List detail includes available headers and structured bodies across origins. urlPattern matches a literal part of the displayed URL. Install tab-scoped rules to block requests or replace observable response bodies.',
+          'List recorded requests, look up one request by ID, or export a redacted HAR 1.2 file. Tracking starts on the first call. Lists cover the whole tab, newest last; when truncated, pass nextOffset as offset for older requests. List detail includes available headers and redacted JSON, form and text bodies. Long results are stored whole for browser_artifact. urlPattern matches a literal part of the displayed URL. Install tab-scoped rules to block requests or replace observable response bodies.',
       },
     },
   },
@@ -136,8 +138,8 @@ export const chatTools = new Set(['browser_chat_inbox', 'browser_chat_reply']);
 // Connection routing belongs to the MCP process, which sees all local companions.
 export const companionTools = new Set(['list_connected_browsers', 'select_browser', 'switch_browser']);
 
-// The sidebar model already works in the user's tab and chat, so it has no use for sharing, chat relay or routing.
-export const mcpOnlyTools = new Set([...companionTools, ...chatTools, 'browser_request_tab', 'browser_release_tab']);
+// The sidebar model is the chat and runs in this browser, so it has no use for chat relay or routing.
+export const mcpOnlyTools = new Set([...companionTools, ...chatTools]);
 
 export const browserSelectionError = 'Browser selection belongs to the MCP session.';
 

@@ -1,26 +1,23 @@
 import { BrowserToolError, toolFailures } from '../protocol/errors.js';
 import { createStartedDownloadWatch } from './started-download.js';
+import { webUrl } from './urls.js';
 
-// The browser save pipeline holds one file within the existing export budget.
-export const maxFileBytes = 8 * 1024 * 1024;
-// A long session can save many large files. Keep the newest ones within both a byte and an entry budget.
-const maxRetainedBytes = 64 * 1024 * 1024;
-const maxRetainedEntries = 200;
-// Release the prepared URL after two minutes even if the browser has more work to finish the file.
-const lifetimeMs = 120_000;
-// Leave time to deliver the receipt after the 30-second fetch and before the 45-second scenario RPC deadline.
+// A long session can save many large files. Keep the newest ones within both a byte and an entry budget, set high
+// so that one batch of large files stays readable together.
+const maxRetainedBytes = 2 * 1024 * 1024 * 1024;
+const maxRetainedEntries = 10_000;
+// Release the prepared URL after an hour even if the browser has more work to finish the file.
+const lifetimeMs = 3_600_000;
+// Answer before the caller gives up on the call. A slower download is reported as still in progress.
 const completionWaitMs = 10_000;
+// A download that stops moving for two minutes is abandoned. A large one that keeps arriving continues.
+const stallMs = 120_000;
 
 function checkedDestination(value) {
-  let url;
-  try {
-    url = new URL(value);
-  } catch {
-    url = undefined;
-  }
-  if (!url || !['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.hash) {
-    throw new Error('Download requires an exact HTTP(S) URL with no fragment.');
-  }
+  const url = webUrl(value);
+  if (!url) throw new Error('Download requires a URL the browser allows.');
+  // A fragment is never sent to the server, so drop it rather than refuse the file.
+  url.hash = '';
   return url;
 }
 
@@ -48,10 +45,8 @@ function downloadBasename(value) {
 
 export function appendFileBytes(chunks, bytes, total) {
   if (!(bytes instanceof Uint8Array)) throw new Error('The browser returned invalid file data.');
-  const size = total + bytes.length;
-  if (size > maxFileBytes) throw new Error('The file exceeds the 8 MiB export limit.');
   if (bytes.length) chunks.push(bytes);
-  return size;
+  return total + bytes.length;
 }
 
 /**
@@ -253,13 +248,8 @@ function markdownCell(value) {
   return escaped.replaceAll(/\r\n?|\n/g, ' ');
 }
 
-async function readResponse(response, signal) {
+async function readResponse(response, signal, renew) {
   if (!response.body) throw new Error('The page returned no downloadable file.');
-  const length = Number(response.headers.get('content-length'));
-  if (length > maxFileBytes) {
-    await response.body.cancel().catch(() => {});
-    throw new Error('The file exceeds the 8 MiB export limit.');
-  }
   const reader = response.body.getReader();
   const chunks = [];
   let bytes = 0;
@@ -268,6 +258,7 @@ async function readResponse(response, signal) {
       signal.throwIfAborted();
       const { value, done } = await reader.read();
       if (done) break;
+      renew();
       bytes = appendFileBytes(chunks, value, bytes);
     }
   } finally {
@@ -341,39 +332,79 @@ async function withCompletionDeadline(completion, downloadId, { setTimer, clearT
   }
 }
 
-async function downloadFile(scope, { fetcher, verify, save }) {
-  const url = checkedDestination(scope.url);
-  await verify(scope);
-  const timeout = AbortSignal.timeout(30_000);
-  const signal = scope.signal ? AbortSignal.any([scope.signal, timeout]) : timeout;
+function stallDeadline(caller, { setTimer, clearTimer }) {
+  const stalled = new AbortController();
+  let timer;
+  function renew() {
+    clearTimer(timer);
+    timer = setTimer(() => stalled.abort(new DOMException('The download stalled.', 'TimeoutError')), stallMs);
+  }
+  renew();
+  const signal = caller ? AbortSignal.any([caller, stalled.signal]) : stalled.signal;
+  return { signal, renew, done: () => clearTimer(timer) };
+}
+
+async function fetchExact(fetcher, url, signal) {
   let response;
   try {
     response = await fetcher(url.href, {
       method: 'GET',
       credentials: 'include',
-      redirect: 'error',
+      redirect: 'follow',
       cache: 'no-store',
       referrerPolicy: 'no-referrer',
       signal,
     });
   } catch (error) {
     signal.throwIfAborted();
-    throw new Error('The exact download URL could not be fetched. Use the final URL for a redirect.', {
-      cause: error,
-    });
+    throw new Error('The download URL could not be fetched.', { cause: error });
   }
-  if (response.redirected || response.url !== url.href || !response.ok) {
+  if (!response.ok) {
     await response.body?.cancel().catch(() => {});
     throw new Error('The URL did not return a downloadable file.');
   }
-  const file = await readResponse(response, signal);
+  return response;
+}
+
+async function fetchFile(fetcher, url, deadline) {
+  const { signal, renew, done } = deadline;
+  let response;
+  let file;
+  try {
+    response = await fetchExact(fetcher, url, signal);
+    file = await readResponse(response, signal, renew);
+  } finally {
+    done();
+  }
   signal.throwIfAborted();
+  return { response, file };
+}
+
+// A private tab reads the whole file before any of it arrives here, so a pause is not a stall there.
+function fetchDeadline(privateTab, caller, timers) {
+  if (!privateTab) return stallDeadline(caller, timers);
+  return { signal: caller ?? new AbortController().signal, renew: () => {}, done: () => {} };
+}
+
+async function downloadFile(scope, { fetcher, verify, save, setTimer, clearTimer, findPrivateTab }) {
+  const url = checkedDestination(scope.url);
+  await verify(scope);
+  // A private tab's file is read and saved through that tab, never through the normal profile.
+  const privateTab = await findPrivateTab?.(scope.tabId);
+  const deadline = fetchDeadline(privateTab, scope.signal, { setTimer, clearTimer });
+  const { response, file } = await fetchFile(privateTab?.fetch ?? fetcher, url, deadline);
   // The browser may rename a saved file to match its type, so only the artifact keeps the type the site declared.
-  return save(scope, file, {
+  const receipt = await save({ ...scope, privateTab }, file, {
     filename: downloadName(url),
     mimeType: 'application/octet-stream',
     contentType: declaredType(response),
   });
+  if (!response.anonymous) return receipt;
+  return {
+    ...receipt,
+    signIns: 'none',
+    note: 'The private tab could not read this address, so no sign-ins were sent.',
+  };
 }
 
 function declaredType(response) {
@@ -385,7 +416,6 @@ export function generatedFileReceipt({ fileId, filename, mimeType, bytes, downlo
 }
 
 async function saveGeneratedFile(save, scope, { file, format }) {
-  if (file.bytes > maxFileBytes) throw new Error('The file exceeds the 8 MiB export limit.');
   const filename = downloadBasename(format.filename);
   const result = await save(scope, file, { ...format, filename });
   const receipt = generatedFileReceipt({
@@ -394,7 +424,7 @@ async function saveGeneratedFile(save, scope, { file, format }) {
     mimeType: format.contentType ?? format.mimeType,
     bytes: result.bytes ?? file.bytes,
     downloadId: result.downloadId,
-    complete: !scope.startOnly,
+    complete: !(scope.startOnly || result.pending),
   });
   return { ...result, ...receipt };
 }
@@ -405,8 +435,28 @@ async function verifyDownloadScope(scope, verify) {
   await scope.check();
 }
 
+function pendingDownload(downloadId) {
+  const observed = 'The download is still in progress. Use browser_wait download_complete with this downloadId.';
+  return { downloadId, started: true, pending: true, observed };
+}
+
+// Hands the bytes to the browser and returns the download it started.
+async function startDownload(scope, { chunks, bytes }, { filename, mimeType, services }) {
+  const { downloads, verify, prepareUrl } = services;
+  await verifyDownloadScope(scope, verify);
+  if (scope.privateTab) return scope.privateTab.start({ chunks, filename, mimeType });
+  const file = await prepareUrl(chunks, bytes, mimeType);
+  try {
+    await verifyDownloadScope(scope, verify);
+    return { downloadId: await downloads.save(file.url, filename), revoke: file.revoke };
+  } catch (error) {
+    await file.revoke();
+    throw error;
+  }
+}
+
 export function createFileExports(
-  { downloads, verify, prepareUrl },
+  { downloads, verify, prepareUrl, findPrivateTab },
   { fetcher = fetch, setTimeout: setTimer = setTimeout, clearTimeout: clearTimer = clearTimeout } = {},
 ) {
   const track = trackDownloads(downloads, { setTimer, clearTimer });
@@ -415,19 +465,11 @@ export function createFileExports(
 
   async function saveFile(scope, { chunks, bytes }, { filename, mimeType, contentType = mimeType }) {
     if (!bytes) throw new Error('There were no bytes to save.');
-    await verifyDownloadScope(scope, verify);
-    const file = await prepareUrl(chunks, bytes, mimeType);
-    let downloadId;
-    try {
-      await verifyDownloadScope(scope, verify);
-      downloadId = await downloads.save(file.url, filename);
-    } catch (error) {
-      await file.revoke();
-      throw error;
-    }
+    const services = { downloads, verify, prepareUrl };
+    const { downloadId, revoke } = await startDownload(scope, { chunks, bytes }, { filename, mimeType, services });
     const artifactId = scope.artifact?.started({ filename, mimeType: contentType, downloadId });
     const reference = artifactId && { fileId: artifactId };
-    const finished = finishDownload(downloadId, track(downloadId, file.revoke), downloads);
+    const finished = finishDownload(downloadId, track(downloadId, revoke), downloads);
     // The download can finish after this call stops waiting, so its artifact follows the download itself.
     void finished.then(
       (receipt) => scope.artifact?.completed(artifactId, { ...receipt, chunks, mimeType: contentType }),
@@ -438,6 +480,8 @@ export function createFileExports(
       const receipt = await withinDeadline(finished, downloadId, scope.signal);
       return { ...receipt, ...reference };
     } catch (error) {
+      // A slow download is not a failed one. The caller can wait for it by its ID.
+      if (error.failure?.code === toolFailures.timeout.code) return { ...pendingDownload(downloadId), ...reference };
       scope.artifact?.failed(artifactId, error);
       throw error;
     }
@@ -450,7 +494,7 @@ export function createFileExports(
 
   return {
     save: (scope, file, format) => saveGeneratedFile(saveFile, scope, { file, format }),
-    download: (scope) => downloadFile(scope, { fetcher, verify, save: saveFile }),
+    download: (scope) => downloadFile(scope, { fetcher, verify, save: saveFile, setTimer, clearTimer, findPrivateTab }),
     readDownload: downloads.readDownload,
     findStartedDownloads: downloads.findStartedDownloads,
     ...createStartedDownloadWatch(downloads, { waitForFile, setTimer, clearTimer }),

@@ -19,8 +19,9 @@ import {
 import {
   callWorkUnitMs,
   defaultInboxWaitMs,
+  pdfFetchMs,
+  pdfReadMs,
   maxCompoundReceiptBytes,
-  maxPendingCalls,
   maxTimerDelayMs,
 } from '../protocol/limits.js';
 import { targetPlatform } from './registration/targets.mjs';
@@ -31,7 +32,6 @@ import { encodeMessage, readMessages } from './wire.mjs';
 
 export { socketPath } from './registration/socket-path.mjs';
 
-const maxClients = 16;
 const timeoutError = 'The browser call timed out. Inspect the page before retrying an action.';
 const partialTimeoutError = 'The browser call timed out. Delivery of the in-flight step is uncertain. Inspect the page before retrying.';
 
@@ -57,7 +57,6 @@ function receiveClientRequest(request, client, bridge) {
   if (request?.type !== 'call' || typeof request.id !== 'string' || client.requests.has(request.id)) return;
   let args;
   try {
-    if (client.requests.size >= maxPendingCalls) throw new Error('Too many pending browser tool calls.');
     if (companionTools.has(request.name)) throw new Error(browserSelectionError);
     args = validatePlatformCall(bridge.platform, request.name, request.args);
   } catch (error) {
@@ -69,14 +68,21 @@ function receiveClientRequest(request, client, bridge) {
 
 function requestedDuration(name, args) {
   if (name === 'browser_chat_inbox') return args.waitMs ?? defaultInboxWaitMs;
-  if (name === 'browser_wait' || name === 'browser_extract') return args.timeoutMs ?? 0;
+  if (['browser_wait', 'browser_extract', 'browser_evaluate'].includes(name)) return args.timeoutMs ?? 0;
   // The typing driver sends one event sequence per code point and pauses only between characters.
   if (name === 'browser_keyboard' && args.pacing) return ([...args.text].length - 1) * args.pacing;
   if (name === 'browser_diagnostics') return args.durationMs ?? 0;
   if (name === 'browser_batch') {
     return args.steps.reduce((total, step) => total + requestedDuration(step.name, step.arguments), 0);
   }
-  return 0;
+  return pdfDuration(name, args);
+}
+
+// A tab can show a very large PDF, which takes minutes to fetch and read.
+function pdfDuration(name, args) {
+  const pdfMs = pdfFetchMs + pdfReadMs;
+  if (name === 'browser_page_text') return pdfMs;
+  return name === 'browser_open' && args.read ? (args.urls?.length ?? 1) * pdfMs : 0;
 }
 
 function armDeadline(id, remaining, bridge) {
@@ -88,6 +94,38 @@ function armDeadline(id, remaining, bridge) {
     : setTimer(() => expireCall(id, bridge), remaining);
 }
 
+const callSteps = (name, args) =>
+  name === 'browser_batch' ? args.steps.map((step) => ({ name: step.name, args: step.arguments })) : [{ name, args }];
+
+const waitsForPerson = ({ name, args }) => name === 'browser_handoff' && args.action === 'wait';
+
+const uploadPaths = ({ name, args }) => (name === 'browser_upload' && args.paths) || [];
+
+// A human handoff may take longer than the ordinary browser tool deadline, so it has none.
+function callBudget(name, args) {
+  if (callSteps(name, args).some(waitsForPerson)) return Infinity;
+  // Leave room for every requested wait before applying the stalled-companion deadline.
+  return callWorkUnits(name, args) * callWorkUnitMs + requestedDuration(name, args);
+}
+
+// No call can stall while a card waits for the person. Each gets its full time again afterwards.
+function holdDeadlines({ waiting }, bridge) {
+  for (const [id, call] of bridge.pending) {
+    if (call.budget === Infinity) continue;
+    bridge.clearTimer(call.timer);
+    call.deadline = waiting ? Infinity : bridge.now() + call.budget;
+    if (!waiting) armDeadline(id, call.budget, bridge);
+  }
+}
+
+// Calls on one tab take turns, so a later call also has the time of those ahead of it.
+function queuedMs({ tabId }, client, { pending }) {
+  if (tabId === undefined) return 0;
+  const ahead = [...client.requests.values()].map((id) => pending.get(id));
+  const sameTab = ahead.filter((call) => call.args.tabId === tabId && call.budget !== Infinity);
+  return Math.max(0, ...sameTab.map(({ budget }) => budget));
+}
+
 function acceptCall({ requestId, name, args }, client, bridge) {
   const { now, pending, post } = bridge;
   const id = randomUUID();
@@ -97,26 +135,38 @@ function acceptCall({ requestId, name, args }, client, bridge) {
     response(client.connection, { id: requestId, error: 'The browser request exceeds the companion message size limit.' });
     return;
   }
-  // Leave room for every requested wait before applying the stalled-companion deadline.
-  const budget = callWorkUnits(name, args) * callWorkUnitMs + requestedDuration(name, args);
-  const call = { requestId, client, name, args, deadline: now() + budget, entries: [] };
+  const budget = callBudget(name, args) + queuedMs(args, client, bridge);
+  const call = { requestId, client, name, args, budget, deadline: now() + budget, entries: [] };
   pending.set(id, call);
   client.requests.set(requestId, id);
-  // A human handoff may take longer than the ordinary browser tool deadline.
-  if (name === 'browser_handoff' && args.action === 'wait') call.deadline = Infinity;
-  else armDeadline(id, budget, bridge);
-  if (name === 'browser_upload' && args.paths) void forwardUpload(message, call, bridge);
+  if (budget !== Infinity) armDeadline(id, budget, bridge);
+  const paths = callSteps(name, args).flatMap(uploadPaths);
+  if (paths.length) void forwardUpload(message, { paths, call }, bridge);
   else post(message);
 }
 
+// A large upload keeps its call alive while its pieces keep moving.
+function restartDeadline(id, call, bridge) {
+  // Waiting for a person has no deadline, and arriving pieces must not give it one.
+  if (call.deadline === Infinity) return;
+  const { now, clearTimer } = bridge;
+  clearTimer(call.timer);
+  call.deadline = now() + call.budget;
+  // A call that ended meanwhile has left the pending map, so no new timer is set for it.
+  armDeadline(id, call.budget, bridge);
+}
+
 // Local files travel ahead of the call in chunks, and the extension reassembles them by call ID.
-async function forwardUpload(message, call, bridge) {
-  const { id, owner, args } = message;
+async function forwardUpload(message, { paths, call }, bridge) {
+  const { id, owner } = message;
   call.upload = new AbortController();
   const isLive = () => bridge.pending.get(id) === call;
   try {
-    const send = (part) => bridge.send({ ...part, owner, id }, call.upload.signal);
-    if ((await sendFiles(args.paths, { isLive, send, open: bridge.open })) && isLive()) bridge.post(message);
+    const send = async (part) => {
+      await bridge.send({ ...part, owner, id }, call.upload.signal);
+      restartDeadline(id, call, bridge);
+    };
+    if ((await sendFiles(paths, { isLive, send, open: bridge.open })) && isLive()) bridge.post(message);
   } catch (error) {
     if (!isLive()) return;
     cancelCall(id, bridge);
@@ -192,7 +242,7 @@ function bindClients(state, clients, bridge) {
           return;
         }
         if (request?.type !== 'session' && request?.type !== 'call') return;
-        if (!state.ready || clients.size >= maxClients) {
+        if (!state.ready) {
           end({ type: 'unavailable', error: 'The Ainsep extension is not ready for another session.' });
           return;
         }
@@ -305,8 +355,9 @@ function receiveReady({ version }, { state, bridge, close, note }) {
 function receiveNativeMessage(message, context) {
   const { clients, bridge } = context;
   if (message?.type === 'ready') return receiveReady(message, context);
-  if (sessionClosures.has(message?.type)) closeClient(clients, message, bridge);
+  if (message?.type === 'session-stop') closeClient(clients, message, bridge);
   if (message?.type === 'result' || message?.type === 'checkpoint') receiveNativeReply(message, bridge);
+  if (message?.type === 'approvals') holdDeadlines(message, bridge);
 }
 
 function receiveNativeTraffic(message, context) {
@@ -321,17 +372,11 @@ function receiveNativeTraffic(message, context) {
   receiveNativeMessage(message, context);
 }
 
-const sessionClosures = new Map([
-  ['session-rejected', 'The browser has too many sessions.'],
-  ['session-stop', 'This browser session was stopped.'],
-]);
-
-function closeClient(clients, { type, owner }, bridge) {
+function closeClient(clients, { owner }, bridge) {
   const client = clients.get(owner);
   if (!client) return;
-  const error = sessionClosures.get(type);
   for (const id of client.requests.values()) retireCall(id, bridge);
-  client.end({ type: 'unavailable', error });
+  client.end({ type: 'unavailable', error: 'This browser session was stopped.' });
 }
 
 function listenOnce(server, socket) {

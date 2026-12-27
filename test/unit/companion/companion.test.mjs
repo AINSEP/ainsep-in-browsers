@@ -75,7 +75,7 @@ function call(client, id) {
   client.receive({ type: 'call', id, name: 'browser_list_tabs' });
 }
 
-test('the host rejects early clients and caps open sessions', async (t) => {
+test('the host rejects early clients and admits any number of sessions', async (t) => {
   const { socket, server, messages, native, ready } = await fixture(t);
   assert.equal((await stat(socket)).mode & 0o777, 0o600, 'the listening endpoint gets private permissions');
   const early = server.connect();
@@ -85,29 +85,25 @@ test('the host rejects early clients and caps open sessions', async (t) => {
   ready();
   for (let count = 0; count < 16; count++) server.connect();
   const extra = server.connect();
-  assert.deepEqual(extra.sent, [unavailable], 'the seventeenth ready client is refused');
+  assert.deepEqual(extra.sent, [], 'the seventeenth ready client is admitted');
   assert.equal(
     messages.filter(({ type }) => type === 'session-start').length,
-    16,
-    'only admitted clients open browser sessions',
+    17,
+    'every admitted client opens a browser session',
   );
 });
 
-test('the host ends only the named rejected session and drops a client with a malformed frame', async (t) => {
+test('the host ends only the named stopped session and drops a client with a malformed frame', async (t) => {
   const { server, native, messages, ready, timers } = await fixture(t);
   ready();
-  const rejected = server.connect();
+  const stopped = server.connect();
   const malformed = server.connect();
   const [first, second] = messages.filter(({ type }) => type === 'session-start');
-  native({ type: 'session-rejected', owner: 'unknown-owner' });
-  assert.deepEqual(rejected.sent, [], 'an unknown owner gets no reply');
-  native({ type: 'session-rejected', owner: first.owner });
-  assert.deepEqual(
-    rejected.sent,
-    [{ type: 'unavailable', error: 'The browser has too many sessions.' }],
-    'the rejected client receives the browser session limit error',
-  );
-  assert.equal(rejected.ended, true, 'the rejected session is ended');
+  native({ type: 'session-stop', owner: 'unknown-owner' });
+  assert.deepEqual(stopped.sent, [], 'an unknown owner gets no reply');
+  native({ type: 'session-stop', owner: first.owner });
+  assert.deepEqual(stopped.sent, [{ type: 'unavailable', error: 'This browser session was stopped.' }]);
+  assert.equal(stopped.ended, true, 'the stopped session is ended');
   assert.equal(malformed.ended, false, 'another session stays open');
 
   call(malformed, 'pending');
@@ -134,20 +130,26 @@ test('the host validates request IDs, deduplicates calls and releases pending sl
   client.receive(null);
   client.receive({ type: 'call', id: 1, name: 'browser_list_tabs' });
   client.receive({ type: 'cancel', id: 'never-sent' });
-  for (let index = 0; index < 12; index++) call(client, String(index));
+  for (let index = 0; index < 40; index++) call(client, String(index));
   call(client, '0');
-  call(client, 'overflow');
-  assert.deepEqual(
-    client.sent,
-    [{ id: 'overflow', error: 'Too many pending browser tool calls.' }],
-    'only a new call past the limit receives the pending-limit error',
-  );
-  assert.equal(messages.filter(({ type }) => type === 'call').length, 12, 'only unique string IDs reach the browser');
+  assert.deepEqual(client.sent, [], 'no number of pending calls is refused');
+  assert.equal(messages.filter(({ type }) => type === 'call').length, 40, 'only unique string IDs reach the browser');
   client.receive({ type: 'cancel', id: '0' });
   assert.equal(messages.at(-1).type, 'cancel', 'cancelling a known call is forwarded');
-  assert.equal(timers.size, 11, 'cancellation clears the timer');
-  call(client, 'overflow');
-  assert.equal(timers.size, 12, 'the freed slot admits a new call');
+  assert.equal(timers.size, 39, 'cancellation clears the timer');
+});
+
+test('a call behind another on the same tab also gets the time of the calls ahead of it', async (t) => {
+  const { server, ready, delays } = await fixture(t);
+  ready();
+  const client = server.connect();
+  const read = (id, tabId) => client.receive({ type: 'call', id, name: 'browser_snapshot', args: { tabId } });
+  read('first', 7);
+  read('second', 7);
+  read('other', 8);
+  const [own, queued, other] = delays.slice(-3);
+  assert.equal(queued, own * 2);
+  assert.equal(other, own);
 });
 
 test('the host retires a reply without writing to a destroyed socket', async (t) => {
@@ -307,7 +309,7 @@ test('the host streams local files ahead of the upload call and waits for the ou
   const disk = fakeDisk({ '/files/notes.txt': 'fixture' });
   const output = new PassThrough();
   const write = output.write.bind(output);
-  const { server, messages, ready } = await fixture(t, { open: disk.open, output });
+  const { server, messages, ready, delays, timers } = await fixture(t, { open: disk.open, output });
   ready();
   const client = server.connect();
   // A slow browser can fill the output buffer on a file chunk before it drains.
@@ -341,6 +343,8 @@ test('the host streams local files ahead of the upload call and waits for the ou
   assert.ok(drained);
   assert.deepEqual(call.args.paths, ['/files/notes.txt'], 'the call follows its files');
   assert.deepEqual(client.sent, []);
+  assert.deepEqual(delays.slice(-3), Array(3).fill(callWorkUnitMs), 'each delivered piece restarts the call deadline');
+  assert.equal(timers.size, 1, 'only the newest deadline stays armed');
 });
 
 test('the host reports an unreadable path and cancels the staged upload', async (t) => {
@@ -442,6 +446,39 @@ test('handoff wait uses no tool deadline and remains cancellable', async (t) => 
   assert.deepEqual(client.sent, []);
 });
 
+test('a waiting approval card holds call deadlines and each call gets its full time again', async (t) => {
+  const { server, native, ready, timers, delays } = await fixture(t);
+  ready();
+  const client = server.connect();
+  client.receive({ type: 'call', id: 'wait', name: 'browser_handoff', args: { tabId: 7, action: 'wait' } });
+  call(client, 'list');
+  const [budget] = delays;
+  native({ type: 'approvals', waiting: true });
+  await settle(() => timers.size === 0);
+  assert.equal(timers.size, 0, 'no deadline runs while the person decides');
+  native({ type: 'approvals', waiting: false });
+  await settle(() => timers.size === 1);
+  assert.deepEqual(delays, [budget, budget], 'only the bounded call is armed again');
+});
+
+test('a batch streams the files of its upload steps and waits for a person without a deadline', async (t) => {
+  const disk = fakeDisk({ '/files/notes.txt': 'fixture' });
+  const { server, messages, ready, timers } = await fixture(t, { open: disk.open });
+  ready();
+  const client = server.connect();
+  const steps = [
+    { name: 'browser_handoff', arguments: { tabId: 7, action: 'wait' } },
+    { name: 'browser_upload', arguments: { tabId: 7, ref: uploadRef, paths: ['/files/notes.txt'] } },
+  ];
+  client.receive({ type: 'call', id: 'batch', name: 'browser_batch', args: { steps } });
+  await settle(() => messages.some(({ type }) => type === 'call'));
+  assert.deepEqual(
+    messages.slice(-3).map(({ type }) => type),
+    ['upload-file', 'upload-chunk', 'call'],
+  );
+  assert.equal(timers.size, 0);
+});
+
 test('a sidebar stop ends only the named MCP connection', async (t) => {
   const { server, native, messages, ready, timers } = await fixture(t);
   ready();
@@ -509,7 +546,6 @@ const keyboard = { name: 'browser_keyboard', arguments: { tabId: 7, text: 'a🪴
 test('the companion budgets scrolling extraction and Unicode typing in standalone calls and batches', async (t) => {
   const { server, ready, delays, messages } = await fixture(t);
   ready();
-  const client = server.connect();
   const steps = [
     [extract, 180_000],
     [keyboard, 150_000],
@@ -519,9 +555,20 @@ test('the companion budgets scrolling extraction and Unicode typing in standalon
     [{ ...keyboard, arguments: { tabId: 7, keys: 'Enter' } }, 0],
     [{ ...keyboard, arguments: { tabId: 7, text: 'abc' } }, 0],
     [{ ...keyboard, arguments: { tabId: 7, text: '🪴', pacing: 75_000 } }, 0],
+    // A tab can show a very large PDF, so reading a page leaves time for one.
+    [{ name: 'browser_page_text', arguments: { tabId: 7 } }, 600_000],
+    [{ name: 'browser_open', arguments: { url: 'https://fixture.test', read: 'text' } }, 600_000],
+    [
+      { name: 'browser_open', arguments: { urls: ['https://fixture.test', 'https://fixture.test'], read: 'text' } },
+      1_200_000,
+    ],
+    [{ name: 'browser_open', arguments: { url: 'https://fixture.test' } }, 0],
+    [{ name: 'browser_evaluate', arguments: { tabId: 7, expression: '1', timeoutMs: 90_000 } }, 90_000],
+    [{ name: 'browser_evaluate', arguments: { tabId: 7, expression: '1' } }, 0],
   ];
   for (const [index, [{ name, arguments: args }]] of steps.entries()) {
-    client.receive({ type: 'call', id: String(index), name, args });
+    // A session per step keeps the unanswered calls of the earlier steps out of its way.
+    server.connect().receive({ type: 'call', id: String(index), name, args });
     assert.equal(messages.at(-1).name, name);
   }
   assert.deepEqual(

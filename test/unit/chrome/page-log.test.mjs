@@ -4,7 +4,7 @@ import { acquireDebugger } from '../../../src/chrome/debugger-lease.js';
 import { createPageLog } from '../../../src/chrome/page-log.js';
 import { createChromePorts } from '../../../src/chrome/ports.js';
 import { collectDiagnostics } from '../../../src/chrome/diagnostics.js';
-import { maxEntries } from '../../../src/core/activity-log.js';
+import { maxEntries, maxLogReplyBytes } from '../../../src/core/activity-log.js';
 
 const tabId = 7;
 const origin = 'https://fixture.test';
@@ -85,7 +85,7 @@ test('tracking starts once and records replayed console messages from the shared
   assert.equal(typeof started.startedAt, 'number');
   assert.equal(devtools.tracking(tabId), true);
   assert.deepEqual(methods(), ['attach', 'Runtime.enable', 'Page.getFrameTree', 'Network.enable']);
-  assert.deepEqual(calls.at(-1)[1], { maxTotalBufferSize: 0, maxResourceBufferSize: 0, maxPostDataSize: 0 });
+  assert.equal(calls.at(-1)[1], undefined, 'Chrome keeps its usual body buffers');
   await devtools.startLog(scope);
   assert.equal(calls.length, 4, 'a second start keeps the running tracker');
 
@@ -139,13 +139,12 @@ test('tracking starts once and records replayed console messages from the shared
     { level: 'error', exception: true, text: 'TypeError: boom', url: `${origin}/app.js`, line: 1, timestamp: 1004 },
     { level: 'error', exception: true, text: 'Uncaught SyntaxError', timestamp: 1005 },
     { level: 'error', exception: true, text: 'Uncaught', timestamp: 1006 },
-  ]);
-  assert.equal(read.total, 7);
-  assert.equal(read.truncated, false);
-  assert.equal(Object.hasOwn(read, 'discarded'), false);
-  assert.deepEqual(devtools.readLog(tabId, { origin: foreign, kind: 'console' }).entries, [
     { level: 'log', text: 'foreign', timestamp: 1008 },
   ]);
+  assert.equal(read.total, 8);
+  assert.equal(read.truncated, false);
+  assert.equal(Object.hasOwn(read, 'discarded'), false);
+  assert.equal(read.entries.at(-1).text, 'foreign', 'embedded documents are part of the tab log');
   await devtools.stopLog(tabId);
 });
 
@@ -324,6 +323,7 @@ test('network tracking records request metadata, redirects and failures for page
       { url: `${origin}/offline`, method: 'POST', type: 'Fetch', failed: 'net::ERR_INTERNET_DISCONNECTED' },
       { url: `${origin}/unknown`, method: 'POST', type: 'Fetch', failed: 'failed' },
       { url: `${origin}/redirect-unknown`, method: 'POST', type: 'Fetch' },
+      { url: `${origin}/foreign-page`, method: 'POST', type: 'Fetch' },
     ],
   );
   assert.deepEqual(
@@ -331,10 +331,6 @@ test('network tracking records request metadata, redirects and failures for page
     [`${foreign}/pixel`],
   );
   assert.deepEqual(read({ urlPattern: 'THIRD' }), [], 'URL patterns are literal and case-sensitive');
-  assert.deepEqual(
-    devtools.readLog(tabId, { origin: foreign, kind: 'network' }).entries.map(({ url }) => url),
-    [`${origin}/foreign-page`],
-  );
   await devtools.stopLog(tabId);
 });
 
@@ -343,31 +339,33 @@ test('buffers, pending requests, text and replies stay bounded', async () => {
   const { devtools } = createChromePorts(api);
   await devtools.startLog(scope);
   emit('Runtime.executionContextCreated', context(1));
-  for (let index = 0; index < 1005; index++)
+  for (let index = 0; index < maxEntries + 5; index++)
     emit('Runtime.consoleAPICalled', log(`message ${index}`, { timestamp: 1000 + index }));
   const capped = devtools.readLog(tabId, { origin, kind: 'console', limit: 500 });
-  assert.equal(capped.total, 1000, 'keep the newest thousand messages');
+  assert.equal(capped.total, maxEntries, 'keep the newest messages');
   assert.equal(capped.discarded, 5, 'report discarded older messages');
-  assert.equal(capped.entries.at(-1).text, 'message 1004');
+  assert.equal(capped.entries.at(-1).text, `message ${maxEntries + 4}`);
   assert.equal(capped.entries.length, 500);
+  assert.equal(capped.nextOffset, 500);
+  const older = devtools.readLog(tabId, { origin, kind: 'console', limit: 500, offset: capped.nextOffset });
+  assert.equal(older.entries.at(-1).text, `message ${maxEntries - 496}`);
 
-  emit('Runtime.consoleAPICalled', log('x'.repeat(3000), { timestamp: 5000 }));
+  emit('Runtime.consoleAPICalled', log('x'.repeat(3000), { timestamp: 50_000 }));
   const [long] = devtools.readLog(tabId, { origin, kind: 'console', limit: 1 }).entries;
-  assert.equal(long.text.length, 2001, 'clip long text and mark the cut');
-  assert.ok(long.text.endsWith('…'));
+  assert.equal(long.text.length, 3000, 'long text is kept whole');
   for (let index = 0; index < 100; index++)
-    emit('Runtime.consoleAPICalled', log('y'.repeat(3000), { timestamp: 6000 + index }));
+    emit('Runtime.consoleAPICalled', log('y'.repeat(3000), { timestamp: 60_000 + index }));
   const budget = devtools.readLog(tabId, { origin, kind: 'console', limit: 500 });
   assert.equal(budget.truncated, true, 'the reply budget ends the read early');
-  assert.ok(Buffer.byteLength(JSON.stringify(budget.entries)) <= 64 * 1024);
+  assert.ok(Buffer.byteLength(JSON.stringify(budget.entries)) <= maxLogReplyBytes);
 
   emit('Network.requestWillBeSent', request('long', { request: { url: `${origin}/${'z'.repeat(2000)}` } }));
-  for (let index = 0; index < 1001; index++) emit('Network.requestWillBeSent', request(`poll-${index}`));
+  for (let index = 0; index <= maxEntries; index++) emit('Network.requestWillBeSent', request(`poll-${index}`));
   emit('Network.loadingFinished', { requestId: 'long', timestamp: 11 });
   const network = devtools.readLog(tabId, { origin, kind: 'network', urlPattern: 'zzz', limit: 1 }).entries;
   assert.deepEqual(network, [], 'the oldest entry left the full buffer');
   const [last] = devtools.readLog(tabId, { origin, kind: 'network', limit: 1 }).entries;
-  assert.equal(last.url, `${origin}/poll-1000`);
+  assert.equal(last.url, `${origin}/poll-${maxEntries}`);
   await devtools.stopLog(tabId);
 });
 
@@ -494,8 +492,8 @@ test('stopping a running log disables its domains while the dialog watch stays a
   assert.equal(methods().at(-1), 'detach');
 });
 
-test('network detail upgrades buffering and returns redacted headers and bodies across origins', async () => {
-  const { api, calls, emit } = fakeChrome((method) => {
+test('network detail returns redacted headers and bodies across origins', async () => {
+  const { api, emit } = fakeChrome((method) => {
     if (method === 'Network.getResponseBody') return { body: '{"token":"secret","result":"ok"}' };
   });
   const logs = createPageLog(api);
@@ -503,7 +501,6 @@ test('network detail upgrades buffering and returns redacted headers and bodies 
   const query = { origin, kind: 'network', detail: true };
   const enabled = await logs.read(tabId, query);
   assert.deepEqual(enabled.entries, []);
-  assert.ok(calls.some(([method, args]) => method === 'Network.enable' && !args?.maxTotalBufferSize));
   for (const url of [origin + '/data', foreign + '/hidden']) {
     const start = request(url, {
       request: {
@@ -534,7 +531,7 @@ test('network detail upgrades buffering and returns redacted headers and bodies 
   await logs.stop(tabId);
 });
 
-test('a diagnostic sample uses the live Runtime contexts and preserves the running log’s Network buffers', async () => {
+test('a diagnostic sample shares the running log’s Runtime and Network domains', async () => {
   const { api, calls, emit } = fakeChrome((method, emitEvent) => {
     if (method === 'Page.getFrameTree') return { frameTree: { frame: { id: 'frame-1', url: origin + '/' } } };
     if (method === 'Runtime.enable') emitEvent('Runtime.executionContextCreated', context(1));
@@ -735,47 +732,6 @@ test('a detailed network read reports partial child coverage but retains root re
   emit('Network.requestWillBeSent', request('root', { request: { url: origin + '/root', headers: {} } }));
   assert.equal(logs.read(tabId, query).entries[0].url, origin + '/root');
   await logs.stop(tabId);
-});
-
-test('stopping a log during buffer upgrade cannot start a later child subscription', async () => {
-  const upgrading = Promise.withResolvers();
-  const pending = Promise.withResolvers();
-  const { api, methods } = fakeChrome((method) => {
-    if (method === 'Network.enable' && methods().filter((name) => name === method).length === 2) {
-      upgrading.resolve();
-      return pending.promise;
-    }
-  });
-  const logs = createPageLog(api);
-  await logs.start({ ...scope, getFrames: api.webNavigation.getAllFrames });
-  const rejected = assert.rejects(logs.read(tabId, { origin, kind: 'network', detail: true }), /tracking stopped/);
-  await upgrading.promise;
-  const stopping = logs.stop(tabId);
-  pending.resolve();
-  await Promise.all([rejected, stopping]);
-  assert.equal(methods().includes('Target.setAutoAttach'), false);
-});
-
-test('Chrome request interception makes a decision while the activity tracker remains live', async () => {
-  const { api, emit, methods } = fakeChrome((method) => {
-    if (method === 'Fetch.fulfillRequest') throw new Error('fixture failed');
-  });
-  const { devtools } = createChromePorts(api);
-  await devtools.startLog(scope);
-  const controller = new AbortController();
-  const dispose = await devtools.openNetworkRoutes({ tabId, signal: controller.signal, newId: () => 'rule' });
-  const rules = devtools.networkRoutes(tabId);
-  rules.add({ url: origin + '/*', action: 'fulfill', response: { status: 200, bytes: new Uint8Array(), headers: [] } });
-  emit('Fetch.requestPaused', { requestId: 'interception', request: { method: 'GET', url: origin + '/fixture' } });
-  await new Promise(setImmediate);
-  assert.ok(methods().includes('Fetch.fulfillRequest'));
-  assert.equal(methods().filter((method) => method === 'Fetch.continueRequest').length, 1);
-  assert.equal(rules.list()[0].hits, 0);
-  await dispose();
-  assert.ok(methods().includes('Fetch.disable'));
-  assert.equal(devtools.networkRoutes(tabId), undefined);
-  assert.equal(devtools.tracking(tabId), true);
-  await devtools.stopLog(tabId);
 });
 
 test('Chrome recovers the shared debugger if a routed command and its fallback both fail', async () => {

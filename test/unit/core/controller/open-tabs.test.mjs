@@ -45,7 +45,7 @@ test('an agent lists every open web tab with who uses it', async (t) => {
       {
         tabId: 20,
         title: 'Quarterly\nReport',
-        url: 'https://docs.test/report',
+        url: 'https://docs.test/report?key=1#top',
         windowId: 1,
         active: true,
         shared: true,
@@ -59,7 +59,7 @@ test('an agent lists every open web tab with who uses it', async (t) => {
   });
   assert.deepEqual(
     await one('browser_list_tabs', { all: false }),
-    { tabs: [{ tabId: 20, url: 'https://docs.test/report' }], paused: false, sessionKey },
+    { tabs: [{ tabId: 20, url: 'https://docs.test/report?key=1#top' }], paused: false, sessionKey },
     'the plain list still holds only shared tabs',
   );
 });
@@ -73,18 +73,22 @@ test('a query finds open tabs by every word in the title or address', async (t) 
   assert.deepEqual(await found('report mail'), []);
 });
 
-test('a long list says how many tabs it left out', async (t) => {
-  const extra = Array.from({ length: 60 }, (_, index) => ({
+test('a long list says how many tabs are left and pages through them', async (t) => {
+  const extra = Array.from({ length: 210 }, (_, index) => ({
     id: 100 + index,
     url: `https://many.test/${index}`,
     windowId: 3,
   }));
   const { one } = await openTabsFixture(t, extra);
   const listed = await one('browser_list_tabs', { all: true });
-  assert.equal(listed.tabs.length, 50);
+  assert.equal(listed.tabs.length, 200);
   assert.equal(listed.omitted, 13);
+  assert.equal(listed.nextOffset, 200);
   assert.match(listed.next, /query/);
   assert.equal(listed.tabs.at(-1).title, '', 'an untitled tab is still listed');
+  const last = await one('browser_list_tabs', { offset: listed.nextOffset });
+  assert.equal(last.tabs.length, 13);
+  assert.equal(last.nextOffset, undefined);
 });
 
 test('only the active tab in the focused window is marked and placed first', async (t) => {
@@ -115,7 +119,7 @@ test('a sidebar session taking an open tab does not activate it', async (t) => {
 test('an agent takes an open tab at once, with no step for the user', async (t) => {
   const { one, panel, controller, open } = await openTabsFixture(t);
   await one('browser_request_tab');
-  const taken = { tabId: 20, title: 'Quarterly\nReport', url: 'https://docs.test/report', shared: true };
+  const taken = { tabId: 20, title: 'Quarterly\nReport', url: 'https://docs.test/report?key=1#top', shared: true };
   const { sessionKey, ...first } = await one('browser_request_tab', { tabId: 20 });
   assert.deepEqual(first, taken);
   assert.deepEqual(panel().requests, [], 'the earlier request for a tab is settled');
@@ -133,16 +137,24 @@ test('an agent takes an open tab at once, with no step for the user', async (t) 
   assert.equal((await one('browser_request_tab', { tabId: 20 })).title, '');
 });
 
+test('an agent takes a tab another agent holds, but not one the person took over', async (t) => {
+  const { controller, one, two } = await openTabsFixture(t);
+  await one('browser_request_tab', { tabId: 20 });
+  assert.equal((await two('browser_request_tab', { tabId: 20 })).shared, true);
+  await assert.rejects(one('browser_snapshot', { tabId: 20 }), /not shared with your session/);
+  await controller.takeOver(20);
+  await assert.rejects(one('browser_request_tab', { tabId: 20 }), {
+    message: /^The user took over that tab from .+\. Wait until they click Continue, or choose another tab\.$/,
+    failure: { code: 'NO_ACCESS', retryable: false },
+  });
+});
+
 test('an agent is told why it cannot take a tab', async (t) => {
   const { one, two, browser } = await openTabsFixture(t);
   await assert.rejects(one('browser_snapshot', { tabId: 20 }), {
     message: 'This tab is not shared with your session. Call browser_request_tab with its tabId to use it.',
   });
   await one('browser_request_tab', { tabId: 20 });
-  await assert.rejects(two('browser_request_tab', { tabId: 20 }), {
-    message: 'First agent is using that tab. Choose another tab or open the page with browser_open.',
-    failure: { code: 'NO_ACCESS', retryable: false },
-  });
   await assert.rejects(one('browser_request_tab', { tabId: 404 }), {
     message: 'That tab is closed. List the open tabs again.',
     failure: { code: 'TAB_CLOSED', retryable: false },

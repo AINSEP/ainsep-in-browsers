@@ -2,7 +2,12 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { setImmediate } from 'node:timers/promises';
 import { JSDOM } from 'jsdom';
-import { callDocumentTool, fetchDocumentRequest, listDocumentTools } from '../../../src/core/page/page-request.js';
+import {
+  callDocumentTool,
+  fetchDocumentRequest,
+  listDocumentTools,
+  readDocumentBody,
+} from '../../../src/core/page/page-request.js';
 import { globals } from '../../fixtures/panel-dom.mjs';
 import { runDocumentOperation } from '../../../src/webext/document-operation.js';
 
@@ -36,12 +41,13 @@ test('fetch uses the exact document, ordinary credentials and cancellation', asy
     async () => new Response('summary', { status: 410, headers: { 'Content-Type': 'text/plain' } }),
   );
   const { calls, run } = fixture(t, { fetch });
-  const reply = await run({ action: 'fetch', url, format: 'auto', byteLimit: 1000 });
+  const headers = [{ name: 'x-fixture', value: 'yes' }];
+  const reply = await run({ action: 'fetch', url, format: 'auto', method: 'PUT', headers, body: 'note' });
   assert.deepEqual([reply.status, reply.ok, reply.text], [410, false, 'summary']);
   const [[address, init]] = fetch.mock.calls.map(({ arguments: args }) => args);
   assert.equal(address, url);
   assert.equal(init.credentials, 'include');
-  assert.equal(init.method, 'GET');
+  assert.deepEqual([init.method, init.headers, init.body], ['PUT', [['x-fixture', 'yes']], 'note']);
   assert.equal(init.signal.aborted, true, 'close the document-side request when the receipt is complete');
   assert.ok(calls.every(({ target, world }) => target.documentIds[0] === 'exact-child' && world === 'MAIN'));
   assert.equal(calls.length, 3);
@@ -60,7 +66,6 @@ test('live page requests are stopped after cancellation and do not need a new do
       action: 'fetch',
       url: 'https://fixture.test/wait',
       format: 'text',
-      byteLimit: 1000,
     }),
     /Call cancelled/,
   );
@@ -102,10 +107,10 @@ test('WebMCP calls the retained registration exactly once using object arguments
   await assert.rejects(run({ action: 'call', group, toolId: 'opaque', args: {} }), /List the site/);
 });
 
-test('fetch handles an empty response, rejects oversized streams and preserves binary bytes', async (t) => {
+test('fetch handles an empty response and preserves binary bytes', async (t) => {
   const fetch = t.mock.fn(async () => new Response(null, { status: 204 }));
   const { run } = fixture(t, { fetch });
-  const request = { action: 'fetch', url: 'https://fixture.test/report', format: 'auto', byteLimit: 1000 };
+  const request = { action: 'fetch', url: 'https://fixture.test/report', format: 'auto' };
   const empty = await run(request);
   assert.deepEqual([empty.status, empty.format, empty.text], [204, 'text', '']);
   fetch.mock.mockImplementationOnce(
@@ -115,8 +120,23 @@ test('fetch handles an empty response, rejects oversized streams and preserves b
       }),
   );
   assert.equal((await run(request)).data, 'AAH/');
-  fetch.mock.mockImplementationOnce(async () => new Response('é'.repeat(600)));
-  await assert.rejects(run(request), /exceeds the existing file export size/u);
+});
+
+test('a body too large for one script result comes back whole, in pieces', async (t) => {
+  // The emoji straddles the piece boundary, so both of its halves must travel together.
+  const text = `${'a'.repeat(16 * 1024 * 1024 - 1)}\u{1F600}tail`;
+  const { calls, run } = fixture(t, { fetch: async () => new Response(text) });
+  const reply = await run({ action: 'fetch', url: 'https://fixture.test/large', format: 'text' });
+  assert.equal(reply.text === text, true);
+  assert.equal(reply.held, undefined);
+  const reads = calls.filter(({ func }) => func === readDocumentBody);
+  assert.deepEqual(
+    reads.map(({ args }) => args[0].offset),
+    [0, 16 * 1024 * 1024 + 1],
+  );
+  assert.deepEqual(readDocumentBody({ id: 'one-call', offset: 0 }), {
+    error: 'The document operation ended before its body was read.',
+  });
 });
 
 test('discovery pages native registrations and never treats a registration-only API as available', async (t) => {
@@ -167,7 +187,7 @@ test('HTML is transformed in the isolated world and JSON is identified in the si
     location: window.location,
     DOMParser: window.DOMParser,
   });
-  const request = { action: 'fetch', url: 'https://fixture.test/report', byteLimit: 1000 };
+  const request = { action: 'fetch', url: 'https://fixture.test/report' };
   const markdown = await run({ ...request, format: 'markdown' });
   assert.equal(markdown.format, 'markdown');
   assert.equal(markdown.markup, undefined);
@@ -178,21 +198,7 @@ test('HTML is transformed in the isolated world and JSON is identified in the si
   fetch.mock.mockImplementation(async () => Response.json({ status: 'ready' }));
   assert.equal((await run({ ...request, format: 'auto' })).format, 'json');
   assert.equal((await run({ ...request, format: 'text' })).format, 'text');
-  fetch.mock.mockImplementationOnce(async () => ({
-    url: request.url,
-    status: 200,
-    ok: true,
-    headers: new Headers(),
-    body: {
-      getReader: () => ({
-        read: async () => ({ done: true }),
-        cancel: async () => {
-          throw new Error('Already closed.');
-        },
-        releaseLock() {},
-      }),
-    },
-  }));
+  fetch.mock.mockImplementationOnce(async () => new Response(null));
   assert.equal((await run({ ...request, format: 'text' })).text, '');
 });
 
@@ -238,7 +244,7 @@ test('normalized response media types recognize mixed case, parameters and URL-e
       }),
   );
   const { run } = fixture(t, { fetch });
-  const request = { action: 'fetch', url: 'https://fixture.test/report', format: 'auto', byteLimit: 1000 };
+  const request = { action: 'fetch', url: 'https://fixture.test/report', format: 'auto' };
   const json = await run(request);
   assert.deepEqual([json.contentType, json.format], ['application/json', 'json']);
   fetch.mock.mockImplementationOnce(

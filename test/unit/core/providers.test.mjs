@@ -46,7 +46,7 @@ test('provider endpoints allow HTTPS or loopback and reject credentials and unsu
   }
   assert.throws(() => providerUrl('unknown', 'https://fixture.test', 'fixture'), /provider/);
   assert.throws(() => providerUrl('openai', 'https://fixture.test', ' '), /model ID/);
-  assert.throws(() => providerUrl('openai', 'https://fixture.test', 'x'.repeat(151)), /model ID/);
+  assert.ok(providerUrl('openai', 'https://fixture.test', 'x'.repeat(2_000)), 'a long model ID is the provider\'s to judge');
   assert.throws(() => providerUrl('gemini', undefined, '../fixture'), /without a path/);
   assert.equal(providerUrl('anthropic', 'https://ignored.test/', 'fixture').href, providerDefaults.anthropic);
   assert.equal(providerUrl('gemini', undefined, 'fixture-2.2').pathname, '/v1beta/models/fixture-2.2:generateContent');
@@ -56,6 +56,7 @@ test('the messages adapter delivers scoped tools and separates approved images f
   const requests = [];
   const observations = [];
   const used = [];
+  let lookups = 0;
   const history = await runAssistant(input({
     config: { provider: 'anthropic', model: 'fixture', key: 'fixture-key', effort: 'high' },
     onText: (text) => observations.push(text), onTool: (name) => used.push(name),
@@ -65,10 +66,15 @@ test('the messages adapter delivers scoped tools and separates approved images f
       return { width: 9, height: 7, image: screenshot };
     },
     async fetcher(url, init) {
-      assert.equal(url.href, providerDefaults.anthropic);
       assert.equal(init.headers['x-api-key'], 'fixture-key');
       assert.equal(init.credentials, 'omit');
       assert.equal(init.redirect, 'error');
+      if (!init.method) {
+        lookups++;
+        assert.equal(url.href, 'https://api.anthropic.com/v1/models/fixture');
+        return response({ max_tokens: 128_000 });
+      }
+      assert.equal(url.href, providerDefaults.anthropic);
       requests.push(JSON.parse(init.body));
       if (requests.length === 1) return response({ content: [
         { type: 'text', text: 'Reading the fixture.' },
@@ -79,11 +85,14 @@ test('the messages adapter delivers scoped tools and separates approved images f
     },
   }));
   assert.deepEqual(requests[0].output_config, { effort: 'high' });
+  assert.deepEqual(requests.map((body) => body.max_tokens), [128_000, 128_000], 'ask for the model maximum');
+  assert.equal(lookups, 1, 'look the model up once for the whole run');
   const tools = requests[0].tools;
   assert.ok(tools.every((tool) => typeof tool.input_schema === 'object'));
   const names = new Set(tools.map(({ name }) => name));
   assert.equal(names.size, tools.length, 'advertise each tool once');
   for (const name of mcpOnlyTools) assert.equal(names.has(name), false, name);
+  for (const name of ['browser_request_tab', 'browser_release_tab']) assert.equal(names.has(name), true, name);
   assert.deepEqual(tools, expectedModelTools('chrome', 'input_schema'));
   const results = requests[1].messages.at(-1).content;
   assert.deepEqual(results[0], {
@@ -111,7 +120,8 @@ test('the generate-content adapter omits internal thoughts and uses the selected
       return { title: 'Fixture' };
     },
     async fetcher(url, init) {
-      assert.equal(url.pathname, '/v1beta/models/fixture-gemini:generateContent');
+      assert.equal(url.pathname, '/v1beta/models/fixture-gemini:streamGenerateContent');
+      assert.equal(url.search, '?alt=sse');
       assert.equal(init.headers['x-goog-api-key'], 'fixture-key');
       sent.push(JSON.parse(init.body));
       return response({ candidates: [{ content: { role: 'model', parts: sent.length === 1 ? [
@@ -246,7 +256,11 @@ test('the compatible model endpoint reports request failures without reading the
 test('Anthropic replies without content finish with an empty assistant message', async () => {
   const transcript = await runAssistant(input({
     config: { provider: 'anthropic', model: 'fixture', key: 'fixture-placeholder' },
-    fetcher: () => response({}),
+    // The lookup reports no ceiling, so the reply request carries the fallback one.
+    fetcher: (_url, { body }) => {
+      if (body) assert.equal(JSON.parse(body).max_tokens, 64_000);
+      return response({});
+    },
     onText: () => assert.fail('An empty message produced visible content'),
   }));
   assert.deepEqual(transcript.at(-1), { role: 'assistant', content: [] });
@@ -358,4 +372,69 @@ test('an active response can outlast the previous absolute deadline', async (t) 
     fetcher: fetch,
   }));
   assert.equal(history.at(-1).content, 'Finished');
+});
+
+test('the output ceiling falls back when an endpoint reports none or has no model list', async () => {
+  const lookups = [() => response({}), () => new Response('', { status: 404 })];
+  for (const lookup of lookups) {
+    const ceilings = [];
+    await runAssistant(input({
+      config: { provider: 'anthropic', model: 'fixture', key: 'fixture-key' },
+      async fetcher(_url, init) {
+        if (!init.method) return lookup();
+        ceilings.push(JSON.parse(init.body).max_tokens);
+        return response({ content: [{ type: 'text', text: 'Done' }] });
+      },
+    }));
+    assert.deepEqual(ceilings, [64_000]);
+  }
+});
+
+const exchange = (text) => [
+  { role: 'user', content: text },
+  { role: 'assistant', content: 'Read.' },
+];
+
+test('a history the provider refuses as too large is shortened and sent again', async () => {
+  const sizes = [];
+  const transcript = await runAssistant(
+    input({
+      history: Array.from({ length: 8 }, () => exchange('x'.repeat(50_000))).flat(),
+      async fetcher(_url, { body }) {
+        sizes.push(body.length);
+        if (sizes.length === 1) return new Response('{"error":{"code":"context_length_exceeded"}}', { status: 400 });
+        return response({ choices: [{ message: { content: 'Done.' } }] });
+      },
+    }),
+  );
+  assert.ok(sizes[1] < sizes[0] * 0.75);
+  assert.equal(transcript.at(-1).content, 'Done.');
+});
+
+test('a refusal that shortening cannot fix is reported', async () => {
+  const history = exchange('x'.repeat(50_000));
+  // Tool arguments are never shortened, so this turn stays the same size.
+  const call = { id: 'a', type: 'function', function: { name: 'browser_type', arguments: 'x'.repeat(200_000) } };
+  const messages = [...exchange('Type.'), { role: 'assistant', content: null, tool_calls: [call] }];
+  for (const [status, extra, reason = ''] of [
+    [401, { history }],
+    [400, { prompt: 'x'.repeat(200_000) }, 'prompt is too long'],
+    [413, { resume: { messages } }],
+  ]) {
+    let calls = 0;
+    const fetcher = async () => (calls++, new Response(reason, { status }));
+    await assert.rejects(runAssistant(input({ ...extra, fetcher })), { message: new RegExp(`HTTP ${status}`) });
+    // A 200,000-byte prompt takes two halvings to reach the smallest size worth retrying.
+    assert.ok(calls <= 3);
+  }
+});
+
+test('a refusal for another reason leaves the history whole', async () => {
+  for (const reason of ['', '{"error":{"message":"max_tokens is too large"}}', 'Unknown tool schema.']) {
+    let calls = 0;
+    const history = exchange('x'.repeat(200_000));
+    const fetcher = async () => (calls++, new Response(reason, { status: 400 }));
+    await assert.rejects(runAssistant(input({ history, fetcher })), /HTTP 400/);
+    assert.equal(calls, 1, reason);
+  }
 });

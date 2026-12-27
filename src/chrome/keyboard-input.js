@@ -123,15 +123,16 @@ async function withKeyboard(api, /** @type {Record<string, any>} */ { tabId, sig
   });
 }
 
-export async function pressKeys(api, { keys, repeat, verify, ...options }) {
+export async function pressKeys(api, { keys, repeat, verify, pressed, ...options }) {
   const presses = parseKeys(keys);
   const { os } = await api.runtime.getPlatformInfo();
   const sequence = presses.map((press) => ({ press, events: pressEvents(press, os === 'mac') }));
   return withKeyboard(api, { ...options, input: 'keyboard' }, async (session) => {
     const steps = repeatSequence(sequence, repeat);
-    const { completed, error } = await sendSteps(session, steps, (step, { dispatch }) =>
-      dispatchPress(step, { dispatch, verify }),
-    );
+    const { completed, error } = await sendSteps(session, steps, async (step, { dispatch }) => {
+      await dispatchPress(step, { dispatch, verify });
+      pressed?.();
+    });
     if (error) {
       return {
         dispatched: 'unknown',
@@ -141,7 +142,7 @@ export async function pressKeys(api, { keys, repeat, verify, ...options }) {
       };
     }
     const received = completed === 1 ? 'key press' : `${completed} key presses`;
-    return { dispatched: true, observed: `Chrome received the approved ${received}. Check the page for its result.` };
+    return { dispatched: true, observed: `Chrome received the ${received}. Check the page for its result.` };
   });
 }
 

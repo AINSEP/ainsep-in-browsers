@@ -51,9 +51,10 @@ async function run(session) {
 
 async function checkShadowMasks(session, { tabId, page }) {
   for (const id of ['closed', 'light']) {
+    // The whole host, so that the closed root's password and card fields are in the picture.
     const region = await page.evaluate(`(() => {
-      const {left,top}=document.getElementById('${id}').getBoundingClientRect();
-      return {x:Math.floor(left),y:Math.floor(top),width:120,height:40};
+      const {left,top,width,height}=document.getElementById('${id}').getBoundingClientRect();
+      return {x:Math.floor(left),y:Math.floor(top),width:Math.floor(width),height:Math.ceil(height)};
     })()`);
     const { regionsMasked } = await session.mcp.call('browser_screenshot', { tabId, region });
     assert.equal(regionsMasked > 0, id === 'closed', id);

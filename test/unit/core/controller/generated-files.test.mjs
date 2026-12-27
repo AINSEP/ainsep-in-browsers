@@ -2,14 +2,20 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { encodedSize } from '../../../../src/core/bounded-text.js';
 import { manageArtifact } from '../../../../src/core/controller/artifacts.js';
-import { artifactSink, presentGenerated, storeGenerated } from '../../../../src/core/controller/generated-files.js';
+import {
+  artifactSink,
+  presentGenerated,
+  presentLog,
+  storeGenerated,
+} from '../../../../src/core/controller/generated-files.js';
 import { createArtifacts } from '../../../../src/core/file-export.js';
-import { maxCompoundReceiptBytes } from '../../../../src/protocol/limits.js';
 import { maxImageBytes } from '../../../../src/protocol/tools.js';
 
 const owner = 'session';
 const fileId = '00000000-0000-4000-8000-000000000003';
 const tabId = 7;
+// A small inline room, so that short results are stored as files.
+const maxBytes = 1_100;
 
 function fixture() {
   const context = { artifacts: createArtifacts({ newId: () => fileId }) };
@@ -23,11 +29,11 @@ test('generated text stays complete when its encoded preview is bounded', () => 
   const received = presentGenerated(context, owner, {
     result,
     filename: 'report',
-    maxBytes: maxCompoundReceiptBytes,
+    maxBytes,
   });
   assert.equal(received.omitted, true);
   assert.ok(result.startsWith(received.preview));
-  assert.ok(encodedSize(received) <= maxCompoundReceiptBytes);
+  assert.ok(encodedSize(received) <= maxBytes);
   assert.deepEqual(received.file, {
     fileId,
     filename: 'report.txt',
@@ -81,7 +87,7 @@ test('masked JPEGs are stored as actual images and returned outside reply metada
   const received = presentGenerated(context, owner, {
     result: { image, untrustedPageContent: true },
     filename: 'capture',
-    maxBytes: maxCompoundReceiptBytes,
+    maxBytes,
     summary,
   });
   assert.deepEqual(received, {
@@ -92,6 +98,23 @@ test('masked JPEGs are stored as actual images and returned outside reply metada
   });
   assert.deepEqual(read().image, image);
   assert.equal(read().text, undefined);
+});
+
+test('a large picture is scaled down to fit unless its bytes are asked for', async () => {
+  const { context, read } = fixture();
+  const data = Buffer.alloc(maxImageBytes * 2, 124);
+  storeGenerated(context, owner, { filename: 'capture.png', mimeType: 'image/png', chunks: [data] });
+  const small = { mimeType: 'image/png', data: 'AA==', width: 10, height: 20 };
+  context.capture = {
+    fitFile: async (file, budget) => {
+      assert.deepEqual([file.bytes.byteLength, budget], [data.byteLength, maxImageBytes]);
+      return small;
+    },
+  };
+  const scaled = await read();
+  assert.deepEqual(scaled.image, { mimeType: 'image/png', data: 'AA==' });
+  assert.deepEqual([scaled.scaled, scaled.width, scaled.height], [true, 10, 20]);
+  assert.equal(read({ offset: 0 }).encoding, 'base64');
 });
 
 test('a large PNG remains recoverable through ordered base64 pages', () => {
@@ -114,7 +137,7 @@ test('a large PNG remains recoverable through ordered base64 pages', () => {
   const receipt = presentGenerated(context, owner, {
     result: { image },
     filename: 'capture',
-    maxBytes: maxCompoundReceiptBytes,
+    maxBytes,
   });
   assert.equal(receipt.file.filename, 'capture.png');
   assert.deepEqual(read().image, image);
@@ -136,4 +159,17 @@ test('generated browser downloads have one readable image artifact with their br
   assert.equal(image.downloadId, downloadId);
   assert.deepEqual(image.image, { mimeType, data: Buffer.from(data).toString('base64') });
   assert.equal(context.artifacts.list(owner).length, 1);
+});
+
+test('a log reply with one oversized entry is stored whole and keeps its counts', () => {
+  const { context } = fixture();
+  const result = { tabId, entries: [{ text: 'x'.repeat(300_000) }], total: 1, truncated: false };
+  const received = presentLog(context, owner, { result, filename: 'console' });
+  assert.equal(received.omitted, true);
+  assert.equal(received.total, 1);
+  assert.equal(received.entries, undefined);
+  assert.equal(received.file.filename, 'console.json');
+  assert.equal(received.file.bytes, Buffer.byteLength(JSON.stringify(result)));
+  const small = { tabId, entries: [], total: 0, truncated: false };
+  assert.equal(presentLog(context, owner, { result: small, filename: 'console' }), small);
 });

@@ -125,6 +125,7 @@ function createServices(overrides = {}) {
     },
     tasks: {
       runningCount: () => 1,
+      keyId: () => undefined,
       stop: () => {
         calls.tasksStop += 1;
       },
@@ -160,7 +161,7 @@ test('get returns complete settings snapshot on Chrome-like ports', async () => 
     version: '1.2.3',
     bridgeVersion,
     companion: { enabled: true, status: 'connected', profile: 'work' },
-    sidebar: { mainTab: 'chat', chatAvailable: false, language: 'browser', appearance: 'dark' },
+    sidebar: { mainTab: 'chat', chatAvailable: false, models: [], language: 'browser', appearance: 'dark' },
     alerts: { enabled: false, permission: 'granted', enableAt: 'Settings > Desktop alerts > Enable alerts' },
     session: { agentId: 'alpha', taskPaused: true },
     activeTab: { tabId: 7, origin: 'https://example.com', shared: true, hasSiteAccess: true },
@@ -218,6 +219,7 @@ test('get handles Firefox-like ports without visual or notification permission a
   assert.deepEqual(result.sidebar, {
     mainTab: 'agents',
     chatAvailable: false,
+    models: [],
     language: 'browser',
     appearance: 'system',
   });
@@ -324,6 +326,7 @@ test('get reports unavailable for every failing or non-conforming subsystem', as
   assert.deepEqual(result.sidebar, {
     mainTab: 'unavailable',
     chatAvailable: false,
+    models: [],
     language: 'unavailable',
     appearance: 'unavailable',
   });
@@ -702,4 +705,50 @@ test('get reports Chat as available only while a saved key can be used', async (
     const result = await createSettingsControl(services).call({ input: { action: 'get' }, owner: 'agent:alpha' });
     assert.equal(result.sidebar.chatAvailable, expected);
   }
+});
+
+test('set_model changes the named key, or the one the caller’s task uses, and get reports the choices', async () => {
+  const entries = [
+    { id: 'key-1', provider: 'openai', endpoint: 'https://fixture.test', model: 'one', ready: true },
+    { id: 'key-2', provider: 'anthropic', model: 'two', effort: 'max', ready: false },
+  ];
+  const tuned = [];
+  const modelKeys = {
+    list: async () => ({ entries, defaultId: 'key-1' }),
+    tune: async (input) => {
+      tuned.push(input);
+      return { keyId: input.keyId ?? 'key-1', provider: 'anthropic', model: 'two', effort: 'xhigh' };
+    },
+  };
+  const tasks = { keyId: (owner) => (owner === 'panel:chat' ? 'key-2' : undefined) };
+  const { services } = createServices({ services: { modelKeys, tasks } });
+  const control = createSettingsControl(services);
+  const call = (input, owner = 'panel:chat') => control.call({ input, owner });
+
+  assert.deepEqual(await call({ action: 'set_model', effort: 'xhigh' }), {
+    action: 'set_model',
+    keyId: 'key-2',
+    provider: 'anthropic',
+    model: 'two',
+    effort: 'xhigh',
+    next: 'It applies from the next sidebar message.',
+  });
+  await call({ action: 'set_model', model: 'three' }, 'agent:alpha');
+  await call({ action: 'set_model', keyId: 'key-1', model: 'four' });
+  assert.deepEqual(tuned, [
+    { keyId: 'key-2', model: undefined, effort: 'xhigh' },
+    { keyId: undefined, model: 'three', effort: undefined },
+    { keyId: 'key-1', model: 'four', effort: undefined },
+  ]);
+
+  const chat = await call({ action: 'get' });
+  assert.deepEqual(chat.sidebar.models, [
+    { keyId: 'key-1', provider: 'openai', model: 'one', effort: 'default', current: false },
+    { keyId: 'key-2', provider: 'anthropic', model: 'two', effort: 'max', current: true },
+  ]);
+  const agent = await call({ action: 'get' }, 'agent:alpha');
+  assert.deepEqual(
+    agent.sidebar.models.map(({ current }) => current),
+    [true, false],
+  );
 });

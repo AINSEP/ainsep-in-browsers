@@ -20,7 +20,12 @@ test('a tab share covers every active web frame and the blank frames their pages
   frames.push(inside(5, `${origin}/frame`), { ...inside(6, otherOrigin), documentLifecycle: 'cached' });
   frames.push(inside(7, 'data:text/plain,fixture'), { ...inside(8, otherOrigin), documentId: undefined });
   const [, ...targets] = frames.map((frame) => childTarget(frames, frame, main));
-  assert.deepEqual(targets.slice(5), [undefined, undefined, undefined], 'leave out inactive and non-web documents');
+  assert.deepEqual([targets[5], targets[7]], [undefined, undefined], 'leave out inactive documents');
+  assert.deepEqual(
+    [targets[6].site, targets[6].origin, targets[6].embedded],
+    ['data://', 'null', true],
+    'reach a data frame',
+  );
   assert.deepEqual(
     targets.slice(0, 5).map(({ url, site, origin: reported, embedded }) => [url, site, reported, embedded]),
     [
@@ -34,7 +39,7 @@ test('a tab share covers every active web frame and the blank frames their pages
 });
 
 test('an agent reads and acts in a blank frame under the site that wrote it', async (t) => {
-  const { browser, child, state, call, approve } = await controllerFixture(t);
+  const { browser, child, state, call } = await controllerFixture(t);
   child.url = 'about:srcdoc';
   const geometry = [];
   const permissions = [];
@@ -57,9 +62,7 @@ test('an agent reads and acts in a blank frame under the site that wrote it', as
     frames.map(({ url }) => url),
     [`${origin}/start`, 'about:srcdoc'],
   );
-  const typed = call('browser_type', { ref: childRef, text: 'Fixture' });
-  assert.equal((await approve()).origin, origin, 'the review names the site');
-  assert.equal((await typed).dispatched, true);
+  assert.equal((await call('browser_type', { ref: childRef, text: 'Fixture' })).dispatched, true);
   assert.deepEqual(geometry, [
     ['child', 'parent-index', 'null'],
     ['root', 'owner-point', origin],
@@ -149,13 +152,14 @@ test('visual scope survives refreshed refs but rejects replacement, location and
 
 test('observation can synthesize the shared root when the browser returns no frame list', async () => {
   const browser = { frames: async () => null };
-  const main = { tabId: 7, documentId: 'root', origin: 'https://fixture.test', href: 'https://fixture.test/start' };
+  const origin = 'https://fixture.test';
+  const main = { tabId: 7, documentId: 'root', origin, site: origin, href: 'https://fixture.test/start' };
   assert.deepEqual(await observationTargets(browser, main), [
     {
       documentId: 'root',
       frameId: 0,
       origin: main.origin,
-      site: main.origin,
+      site: main.site,
       url: main.href,
       embedded: false,
     },

@@ -115,12 +115,11 @@ test('a held click ends with a receipt when its document goes away', async () =>
   assert.equal((await gone.input.pointer({ ...hold, holdMs: 1 })).observed, left.observed);
 });
 
-test('a pointer without a gesture hovers and a destination drags after approval and motion checks', async () => {
+test('a pointer without a gesture hovers and a destination drags after motion checks', async () => {
   const { input, calls } = fixture();
   await input.pointer({ tabId, check, start: point(1, 2) });
   assert.equal(calls[0].operation.action, 'hover');
 
-  const approvals = [];
   let motion = 0;
   const signal = new AbortController().signal;
   await input.pointer({
@@ -130,11 +129,7 @@ test('a pointer without a gesture hovers and a destination drags after approval 
     start: point(3, 4),
     end: point(30, 40),
     checkMotion: async () => motion++,
-    approve: async ({ start, end, captureImage }) => {
-      approvals.push({ start, end, image: await captureImage(async () => 'image') });
-    },
   });
-  assert.deepEqual(approvals, [{ start: { x: 3, y: 4 }, end: { x: 30, y: 40 }, image: 'image' }]);
   assert.equal(motion, 1);
   assert.deepEqual(calls[1].operation, {
     kind: 'pointer',
@@ -148,9 +143,7 @@ test('a pointer without a gesture hovers and a destination drags after approval 
     check,
     start: point(5, 6),
     gesture: 'right',
-    approve: async ({ end }) => approvals.push(end),
   });
-  assert.equal(approvals.at(-1), undefined, 'a single-point gesture approves without a destination');
   assert.equal(calls[2].operation.action, 'right');
 });
 
@@ -285,6 +278,9 @@ test('keyboard presses parse key names and modifiers into synthetic presses', as
   await input.keyboard({ tabId, check, key: 'Enter', prepare: check, verify: check });
   const [enter] = calls[1].operation.presses;
   assert.deepEqual([enter.key, enter.text, enter.shift, enter.modifiers], ['Enter', '\r', false, []]);
+
+  await input.keyboard({ tabId, frameId: 7, check, key: 'Tab', prepare: check, verify: check });
+  assert.deepEqual(calls[2].target, { tabId, documentIds: ['doc-7'] }, 'keys start in the frame of the control');
 });
 
 test('key sequences repeat and mark command shortcuts, and text is inserted as one operation', async () => {
@@ -292,8 +288,10 @@ test('key sequences repeat and mark command shortcuts, and text is inserted as o
     ...Array(4).fill({ target: { tag: 'input', label: '' }, presses: 1, canceled: 0, emulated: ['selectAll'] }),
     { target: {}, inserted: false },
   ]);
-  const keys = await input.keys({ tabId, check, keys: 'ctrl+a meta+z', repeat: 2 });
-  assert.deepEqual([keys.presses, keys.canceled, keys.emulated], [4, 0, ['selectAll']]);
+  let pressed = 0;
+  const spend = () => pressed++;
+  const keys = await input.keys({ tabId, check, keys: 'ctrl+a meta+z', repeat: 2, pressed: spend });
+  assert.deepEqual([keys.presses, keys.canceled, keys.emulated, pressed], [4, 0, ['selectAll'], 4]);
   const presses = calls.flatMap(({ operation }) => operation.presses);
   assert.deepEqual(
     presses.map(({ key, command, ctrl, meta, text }) => [key, command, ctrl, meta, text]),

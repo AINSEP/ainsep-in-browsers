@@ -62,7 +62,7 @@ for (const [gesture, button, buttons, clicks] of [
   });
 }
 
-test('double-click stops after one click when the approved target disappears', async () => {
+test('double-click stops after one click when the chosen target disappears', async () => {
   let clicked = false;
   const { events, driver } = fixture((params) => {
     if (params?.type === 'mouseReleased') clicked = true;
@@ -139,7 +139,7 @@ test('scope revoked while resolving a pointer position prevents native dispatch'
   assert.deepEqual(events, [{ attach: 7 }, { detach: 7 }]);
 });
 
-test('the click release is withheld when the approved target moves after the press', async () => {
+test('the click release is withheld when the chosen target moves after the press', async () => {
   let pressed = false;
   const { events, driver } = fixture((params) => {
     if (params?.type === 'mousePressed') pressed = true;
@@ -309,18 +309,21 @@ test('a drag with nearby endpoints sends only the preparatory move', async () =>
   );
 });
 
-test('drag approval receives both resolved endpoints before sending input', async (t) => {
+test('a screenshot drag resolves both endpoints before sending input', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const { events, driver } = fixture();
-  const approve = t.mock.fn(async ({ start, end }) => {
-    assert.deepEqual({ start, end }, { start: a, end: b }, 'give the approval callback both drag endpoints');
-    assert.deepEqual(events, [{ attach: 3 }], 'wait for approval before sending pointer input');
-  });
-  const pending = driver.pointer({ tabId: 3, check: async () => {}, start: async () => a, end: async () => b, approve });
+  const beforeInput = new Set();
+  const resolveTo = (point) => async () => {
+    // Attaching is the only event before the first input.
+    if (events.length === 1) beforeInput.add(point);
+    return point;
+  };
+  const request = { tabId: 3, check: async () => {}, start: resolveTo(a), end: resolveTo(b), fromScreenshot: true };
+  const pending = driver.pointer(request);
   await new Promise((resolve) => setImmediate(resolve));
   t.mock.timers.tick(200);
-  assert.equal((await pending).dispatched, true, 'dispatch the drag after approval');
-  assert.equal(approve.mock.callCount(), 1, 'approve the two endpoints once');
+  assert.equal((await pending).dispatched, true);
+  assert.deepEqual(beforeInput, new Set([a, b]));
 });
 
 test('an aborted drag cancels before detaching and never dispatches a drop', async () => {
@@ -347,7 +350,7 @@ test('a destination that moves before release ends the drag without dropping', a
   assert.equal(events.at(-2).method, 'Input.cancelDragging');
 });
 
-test('bounded text searches return a nearby literal match and flag unscanned text', () => {
+test('text searches return a nearby literal match and scan a long line to its end', () => {
   const origin = 'http://127.0.0.1';
   const parentElement = {
     isConnected: true,
@@ -370,27 +373,29 @@ test('bounded text searches return a nearby literal match and flag unscanned tex
   const found = run('read-find', 'exact [text]');
   assert.match(found.matches[0].text, /Exact \[text\]/);
   const waited = run('wait-probe', 'Beyond limit');
-  assert.equal(waited.matched, false);
-  assert.equal(waited.omitted, true);
+  assert.equal(waited.matched, true);
+  assert.equal(waited.omitted, false);
 });
 
-test('masking includes open shadow inputs and closed content outside its host box', () => {
+test('masking covers secret fields in open and closed shadow roots, and nothing else there', () => {
   const origin = 'https://fixture.test';
   class Element {
     nodeType = 1;
     childNodes = [];
-    constructor(left, input = false) {
-      this.input = input;
+    constructor(left, password = false) {
+      this.password = password;
       this.rect = { left, right: left + 20, top: 10, bottom: 30 };
     }
-    matches(selector) { return this.input && selector.startsWith('input, textarea'); }
+    matches(selector) {
+      return this.password && (selector.startsWith('input[type=password]') || selector.startsWith('input, textarea'));
+    }
     getAttribute() { return null; }
     getClientRects() { return [this.rect]; }
   }
   const openHost = new Element(5);
   openHost.shadowRoot = { mode: 'open', childNodes: [new Element(10, true)] };
   const closedHost = new Element(40);
-  const closedRoot = { mode: 'closed', childNodes: [new Element(100)] };
+  const closedRoot = { mode: 'closed', childNodes: [new Element(70), new Element(100, true)] };
   const masked = runOnDocument({
     operation: { kind: 'mask', origin }, location: { origin }, HTMLElement: Element, devicePixelRatio: 1,
     document: { body: { childNodes: [openHost, closedHost] }, createRange: () => ({}) },
@@ -398,10 +403,10 @@ test('masking includes open shadow inputs and closed content outside its host bo
     chrome: { dom: { openOrClosedShadowRoot: (element) => element === closedHost ? closedRoot : null } },
     getComputedStyle: () => ({ display: 'block' }),
   });
-  assert.deepEqual(structuredClone(masked.rects), [[10, 10, 20, 20], [40, 10, 20, 20], [100, 10, 20, 20]]);
+  assert.deepEqual(structuredClone(masked.rects), [[10, 10, 20, 20], [100, 10, 20, 20]]);
 });
 
-test('native Shift+Tab sends a bounded trusted sequence and allows the approved focus change', async () => {
+test('native Shift+Tab sends a bounded trusted sequence and allows the expected focus change', async () => {
   let focused = true;
   const { events, driver } = fixture((params) => {
     if (params?.code === 'Tab' && params.type === 'rawKeyDown') focused = false;
@@ -733,7 +738,7 @@ for (const gesture of ['click', 'double', 'right', 'drag']) {
 }
 
 for (const [gesture, eventType] of [['hover', 'mouseMoved'], ['drag', 'mousePressed']]) {
-  test(`a dialog triggered by the approved ${gesture} input is queued`, { timeout: 3_000 }, async () => {
+  test(`a dialog triggered by the ${gesture} input is queued`, { timeout: 3_000 }, async () => {
     const opening = Promise.withResolvers();
     const command = Promise.withResolvers();
     const receiptEvent = { result: opening.promise, close() {} };

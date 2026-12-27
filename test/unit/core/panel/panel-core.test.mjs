@@ -4,7 +4,6 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { panel } from '../../../fixtures/firefox-panel.mjs';
 import { ownedTab, panelState, savedKey, savedKeys, settle } from '../../../fixtures/panel-dom.mjs';
-import { maxAttachmentBytes } from '../../../../src/protocol/limits.js';
 
 test('panel startup requires a window in its options', async () => {
   const { startPanel } = await import('../../../../src/core/panel/panel-core.js?missing-window');
@@ -250,18 +249,17 @@ function selectFiles(ui, ...files) {
 test('validates, reads, sends, and clears files attached to the active tab', async (t) => {
   const ui = await panel(t);
   const file = new ui.window.File(['fixture'], 'notes.txt', { type: 'text/plain' });
-  const oversized = new ui.window.File([], 'large.txt');
-  Object.defineProperty(oversized, 'size', { value: maxAttachmentBytes + 1 });
   let readError;
+  let encoded = 'Zml4dHVyZQ==';
   class FileReader {
     readAsDataURL(selected) {
-      assert.equal(selected, file, 'Only eligible files are read');
+      assert.equal(selected, file);
       queueMicrotask(() => {
         if (readError) {
           this.error = readError;
           this.onerror();
         } else {
-          this.result = 'data:text/plain;base64,Zml4dHVyZQ==';
+          this.result = `data:text/plain;base64,${encoded}`;
           this.onload();
         }
       });
@@ -277,10 +275,6 @@ test('validates, reads, sends, and clears files attached to the active tab', asy
   assert.equal(fileClicks, 1, 'Attach opens the input once');
   selectFiles(ui);
   assert.deepEqual(ui.commands(), [], 'An empty file selection is ignored');
-  selectFiles(ui, oversized);
-  assert.equal(ui.text('notice-message'), 'Choose files totaling no more than 6 MiB.', 'Oversized files are rejected');
-  assert.deepEqual(ui.commands(), [], 'Attachment limits are checked before sending files');
-
   readError = new Error('Cannot read attachment');
   selectFiles(ui, file);
   await settle();
@@ -304,6 +298,23 @@ test('validates, reads, sends, and clears files attached to the active tab', asy
     ],
     'Attachments carry the tab and origin, with only the base64 payload and file metadata',
   );
+
+  // One piece and a little more, so the selection has to travel in parts.
+  encoded = 'A'.repeat(16 * 1024 * 1024 + 4);
+  selectFiles(ui, file);
+  await settle();
+  const sent = ui.commands().slice(2);
+  assert.deepEqual(
+    sent.map(({ type, part }) => [type, part?.type, part?.data?.length]),
+    [
+      ['attachment-part', 'upload-file', undefined],
+      ['attachment-part', 'upload-chunk', 16 * 1024 * 1024],
+      ['attachment-part', 'upload-chunk', 4],
+      ['attachments', undefined, undefined],
+    ],
+    'A large selection is sent in order, one message at a time',
+  );
+  assert.equal(sent.at(-1).upload, sent[0].part.id);
 });
 
 test('renders snapshot rows, ignores stale replies, and shows empty and error states', async (t) => {
@@ -401,7 +412,7 @@ test('workflow controls use the real select, confirmation, and replay forms', as
   const select = list.querySelector('select');
   assert.deepEqual(
     [...select.options].map(({ value }) => value),
-    ['0', '60', '1440', '10080'],
+    ['0', '60', '1440', '10080', 'custom'],
     'The rendered options retain their schedule values',
   );
   select.value = '1440';

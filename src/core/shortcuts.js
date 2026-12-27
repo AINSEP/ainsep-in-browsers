@@ -45,9 +45,9 @@ function shortcutList(state, { offset, kind }) {
 
 function recipeContent(recipe, localPath) {
   const url = webUrl(recipe.url);
-  if (!url || url.search || url.hash) throw new Error('Use an HTTP(S) start page with no query or fragment.');
+  if (!url) throw new Error('Use a start page the browser allows.');
   const steps = recipe.steps.map((step) => ({ ...step, path: localPath(step.path) }));
-  return { origin: url.origin, path: localPath(url.pathname), steps };
+  return { origin: url.origin, path: localPath(`${url.pathname}${url.search}${url.hash}`), steps };
 }
 
 function nonemptyText(value, label) {
@@ -93,8 +93,6 @@ function saveShortcut({ get, replaceItems, state }, input, services) {
   return replaceItems((items) => {
     const previous = get(shortcutId);
     if (action === 'edit' && !previous) throw new Error('The shortcut was removed.');
-    // A renamed check must still fit the same name field as a newly created check.
-    if (previous?.kind === 'check' && input.name?.trim().length > 80) throw new Error('Enter a check name.');
     const item = updateShortcut(previous, input, services);
     const updated = previous ? items.map((entry) => (entry === previous ? item : entry)) : [...items, item];
     return { items: updated, result: shortcutSummary(item, state) };

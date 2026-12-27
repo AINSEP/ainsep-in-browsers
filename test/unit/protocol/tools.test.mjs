@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { browserTargetNames } from '../../../src/protocol/targets.js';
-import { validateCall } from '../../../src/protocol/tools.js';
+import { tools, validateCall } from '../../../src/protocol/tools.js';
+import { batchNames } from '../../../src/protocol/tool-schemas.js';
+import { companionTools } from '../../../src/protocol/capabilities.js';
 
 const tabId = 7;
 const snapshotId = '00000000-0000-4000-8000-000000000000';
@@ -499,4 +501,10 @@ test('clipboard calls read pages of text or write only text', () => {
   for (const args of [{ action: 'write' }, { ...write, offset: 0 }]) {
     assert.throws(() => validateCall('browser_clipboard', args), { message: 'Write the clipboard with only text.' });
   }
+});
+
+test('a batch step can be any tool the browser runs', () => {
+  const excluded = new Set(['browser_batch', ...companionTools]);
+  const runnable = tools.map(({ name }) => name).filter((name) => !excluded.has(name));
+  assert.deepEqual(batchNames, runnable);
 });

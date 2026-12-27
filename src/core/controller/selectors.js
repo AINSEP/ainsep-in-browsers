@@ -1,6 +1,9 @@
 import { withBrowserDeadline } from '../browser-deadline.js';
 import { documentScope, observationTargets } from './scopes.js';
 
+// A frame that never answers must not hold up the search, and a busy one gets time to finish.
+const frameSearchMs = 30_000;
+
 function uniqueMatch(matches, unread) {
   if (!matches.length) {
     const missed = unread ? ` ${unread} embedded frame${unread === 1 ? '' : 's'} did not answer.` : '';
@@ -44,7 +47,7 @@ async function searchEmbedded({ browser, newId, setTimer, clearTimer }, main, { 
       withBrowserDeadline(
         selectInFrame(browser, main.tabId, { target, selector, documentFirst, matchRef: `${newId()}:1` }),
         'The frame did not answer.',
-        { setTimeout: setTimer, clearTimeout: clearTimer },
+        { milliseconds: frameSearchMs, setTimeout: setTimer, clearTimeout: clearTimer },
       ),
     ),
   );

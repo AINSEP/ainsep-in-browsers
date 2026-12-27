@@ -1,7 +1,7 @@
 import { validateCall as validateCommonCall } from '../../protocol/tools.js';
 import { createArtifacts } from '../file-export.js';
 import { setFollow, setGroupName } from './agent-glow.js';
-import { finishApproval } from './approvals.js';
+import { finishApproval, watchApprovals } from './approvals.js';
 import { callFromSession } from './dispatch.js';
 import { pageLoadFailed } from './load-failures.js';
 import { popupOpened, tabClosed } from './popups.js';
@@ -35,7 +35,6 @@ export function createController(ports, options = {}) {
   const context = {
     ...ports,
     ...settings,
-    onUnsupportedWorkflowStep: options.onUnsupportedWorkflowStep,
     validateCall: options.validateCall ?? validateCommonCall,
     artifacts: createArtifacts(settings),
     tabs,
@@ -45,7 +44,8 @@ export function createController(ports, options = {}) {
     clients: new Map(),
     requests: new Map(),
     approvals: new Map(),
-    busy: new Set(),
+    approvalWatchers: new Set(),
+    busy: new Map(),
     iconWatchers: new Set(),
     clickNavigations: new Map(),
     loadFailures: new Map(),
@@ -77,7 +77,6 @@ function controllerSettings({
   onOperation = () => {},
   onInvalidated = () => {},
   onDisconnect = () => {},
-  reviewActions = false,
   reportChanges = true,
   now = Date.now,
   setTimeout: setTimer = setTimeout,
@@ -89,7 +88,6 @@ function controllerSettings({
     onOperation,
     onInvalidated,
     onDisconnect,
-    reviewActions,
     reportChanges,
     now,
     setTimer,
@@ -129,6 +127,7 @@ function bindController(context) {
     pageLoadFailed: pageLoadFailed.bind(null, context),
     stateFor: stateFor.bind(null, context),
     finishApproval: finishApproval.bind(null, context),
+    watchApprovals: watchApprovals.bind(null, context),
     attachFiles: (tabId, origin, files) => attachFiles(context, tabId, { origin, files }),
     grantScope: grantScope.bind(null, context),
     visualScope: visualScope.bind(null, context),

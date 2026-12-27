@@ -3,7 +3,7 @@ import { resetPanelLanguage, setPanelText, t } from './panel-copy.js';
 import { bindPanelPreferences } from './panel-preferences.js';
 import { setPanelNotice } from './panel-status-copy.js';
 import { prependIcon, setIcon } from './panel-icons.js';
-import { permissionOrigin } from '../urls.js';
+import { addressPrefix, permissionOrigin } from '../urls.js';
 import { bindKeysPane } from './panel-keys.js';
 import { bindModelPicker } from './panel-model-picker.js';
 import { bindWorkflowPanel } from './workflow-panel.js';
@@ -153,6 +153,12 @@ function button(label, handler, options = {}) {
   return element;
 }
 
+const focusTab = (tabId) =>
+  ports.browser
+    .focusTab(tabId)
+    .then(queueRefresh)
+    .catch(() => notice('agentTabOpenFailed'));
+
 function render(next) {
   view = next;
   const display = { ...next, alerts: alertsEnabled };
@@ -168,6 +174,7 @@ function render(next) {
     send,
     notice,
     enableAlerts,
+    focusTab,
   });
   syncTaskPrompts();
   renderKeys(next.keys, next.chat);
@@ -244,7 +251,8 @@ async function share(owner) {
   if (!active) return;
   try {
     const granted =
-      view.hasSiteAccess || (await ports.permissions.request({ origins: [permissionOrigin(new URL(active.origin))] }));
+      view.hasSiteAccess ||
+      (await ports.permissions.request({ origins: [permissionOrigin(new URL(addressPrefix(active.origin)))] }));
     if (!granted) throw new Error('sitePermissionDenied');
     await send('share', { tabId: active.id, origin: active.origin, owner, transfer: Boolean(active.owner) });
     queueRefresh();
@@ -530,11 +538,7 @@ function bindPanelViews(window, timers) {
     stop: (owner) => send('stop-agent', { owner }).catch(notice),
     follow: (owner, enabled) => send('follow-agent', { owner, enabled }).catch(notice),
     sendPage: sendAgentPage,
-    focusTab: (tabId) =>
-      ports.browser
-        .focusTab(tabId)
-        .then(queueRefresh)
-        .catch(() => notice('agentTabOpenFailed')),
+    focusTab,
   });
 }
 
@@ -573,7 +577,6 @@ function watchPanel(window, setRefreshInterval) {
  * @property {(controls: PanelBinding) => {render: (view: object) => void, stop: () => void}} [bindVisualPanel]
  * @property {(controls: ScreenshotBinding) => {
  *   render: (own: boolean) => void,
- *   approvalPreview: (preview: string, points: {x: number, y: number}[]) => HTMLElement,
  * }} [bindScreenshot]
  * @property {() => string} [newId]
  * @property {typeof setTimeout} [setTimeout]

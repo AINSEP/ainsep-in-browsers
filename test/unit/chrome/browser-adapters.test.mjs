@@ -10,20 +10,16 @@ const origin = 'https://fixture.test';
 const tabId = 7;
 const scope = { tabId, origin, documentId: 'doc' };
 
-test('site display and permission scope exclude credentials, extension stores and private URL components', () => {
+test('site display drops credentials and masks secret URL values', () => {
   const page = webUrl('https://fixture.test:1234/path?token=private#private');
   assert.equal(permissionOrigin(page), 'https://fixture.test/*');
-  assert.equal(safeUrl(page.href), 'https://fixture.test:1234/path');
-  assert.equal(safeUrl(`http://fixture.test/${'a'.repeat(400)}`).length, 300);
-  for (const blocked of [
-    'not a URL', 'file:///tmp/fixture', 'https://user@fixture.test', 'https://:secret@fixture.test',
-    'https://chromewebstore.google.com/detail/fixture', 'https://chrome.google.com/webstore/detail/fixture',
-    'https://addons.mozilla.org/en-US/firefox/addon/fixture/',
-  ]) {
+  assert.equal(safeUrl(page.href), 'https://fixture.test:1234/path?token=[redacted]#private');
+  for (const blocked of ['not a URL', 'chrome://settings', 'about:config']) {
     assert.equal(webUrl(blocked), null, blocked);
     assert.equal(safeUrl(blocked), '', blocked);
   }
   assert.ok(webUrl('https://chrome.google.com/other'));
+  assert.equal(safeUrl('https://user:secret@fixture.test/'), 'https://fixture.test/');
 });
 
 test('Chrome adapter uses explicit window, tab and site targets', async () => {
@@ -46,6 +42,8 @@ test('Chrome adapter uses explicit window, tab and site targets', async () => {
     permissions: { contains: async (request) => { assert.deepEqual(request, { origins: [origin + '/*'] }); return true; } },
   });
   const { browser, capture, diagnostics, files } = ports;
+  assert.equal(webUrl('https://chromewebstore.google.com/detail/fixture'), null, 'Chrome keeps extensions off its store');
+  assert.ok(webUrl('https://addons.mozilla.org/en-US/firefox/addon/fixture/'), "another browser's store is a site");
   assert.deepEqual(await browser.tab(tabId), { id: tabId });
   assert.equal(await browser.activeTab(3), activeTab);
   assert.equal(await browser.activeTab(), undefined);
@@ -318,12 +316,12 @@ test('detailed diagnostics cap each event list without lowering summary totals',
     if (method === 'Page.getFrameTree') return { frameTree: { frame: { id: 'main', loaderId: 'loader', url: origin } } };
     if (method === 'Runtime.enable') {
       onEvent.emit(target, 'Runtime.executionContextCreated', { context: { id: 1, origin, auxData: { frameId: 'main', isDefault: true } } });
-      for (let index = 0; index < 25; index++) {
+      for (let index = 0; index < 1001; index++) {
         onEvent.emit(target, 'Runtime.consoleAPICalled', { executionContextId: 1, type: 'info', timestamp: Date.now() });
       }
     }
     if (method === 'Network.enable') {
-      for (let index = 0; index < 25; index++) {
+      for (let index = 0; index < 1001; index++) {
         onEvent.emit(target, 'Network.requestWillBeSent', {
           requestId: String(index), frameId: 'main', loaderId: 'loader', type: 'Document', request: { method: 'GET', url: origin },
         });
@@ -332,10 +330,10 @@ test('detailed diagnostics cap each event list without lowering summary totals',
     return {};
   } });
   const result = await collectDiagnostics(api, { ...scope, durationMs: 250, detail: true });
-  assert.equal(result.console.levels.info, 25);
-  assert.equal(result.network.requests, 25);
-  assert.equal(result.detail.console.length, 24);
-  assert.equal(result.detail.network.length, 24);
+  assert.equal(result.console.levels.info, 1001);
+  assert.equal(result.network.requests, 1001);
+  assert.equal(result.detail.console.length, 1000);
+  assert.equal(result.detail.network.length, 1000);
   assert.equal(result.detail.truncated, true);
   assert.equal(result.truncated, false);
 });
@@ -438,7 +436,7 @@ test('diagnostics classify bounded events and disregard irrelevant and unshared 
       onCommitted.emit({ tabId, frameId: 1, documentId: 'foreign' });
       emitDiagnosticRequests(emit);
       emit('Debugger.unrelated');
-      for (let index = 0; index < 2_001; index++) emit('Runtime.executionContextsCleared');
+      for (let index = 0; index <= 100_000; index++) emit('Runtime.executionContextsCleared');
       emit('Network.requestWillBeSent', { requestId: 'after-limit', frameId: 'main', loaderId: 'loader', request: { url: origin } });
     }
   } });
@@ -455,7 +453,7 @@ test('diagnostics classify bounded events and disregard irrelevant and unshared 
   assert.deepEqual(result.network.responseClasses, { '2xx': 1 }, 'ignore invalid, duplicate and foreign responses');
   assert.equal(result.network.requests, 10, 'only shared requests before the limit count');
   assert.equal(result.detail.network[0].elapsedMs, undefined, 'negative durations are omitted');
-  assert.equal(result.detail.network.at(-2).elapsedMs, 60_000, 'long durations are capped');
+  assert.equal(result.detail.network.at(-2).elapsedMs, 989_000, 'long durations are reported whole');
 });
 
 test('diagnostics release all listeners when a live sample is detached', async (t) => {
@@ -517,7 +515,7 @@ test('PDF export streams bounded bytes into an offscreen blob and returns a loca
   assert.equal(downloads[0].url, 'blob:chrome-extension://fixture/temporary');
 });
 
-test('downloads fetch the exact URL across origins and enforce the byte bound', async () => {
+test('downloads fetch the exact URL across origins at any size', async () => {
   const { api, messages, downloads } = fakeExports();
   const url = 'https://another.test/report%20name.csv?scope=fixture';
   const requests = [];
@@ -526,16 +524,15 @@ test('downloads fetch the exact URL across origins and enforce the byte bound', 
     const response = new Response('one,two', { headers: address.endsWith('/large') ? { 'Content-Length': '9000000' } : {} });
     return Object.defineProperty(response, 'url', { value: address });
   } });
-  await assert.rejects(exporter.download({ ...scope, url: url + '#fragment' }), /no fragment/);
-  const result = await exporter.download({ ...scope, url });
+  const result = await exporter.download({ ...scope, url: url + '#fragment' });
   assert.deepEqual(result, { downloadId: 1, path: '/downloads/ainsep-report name.csv', filename: 'ainsep-report name.csv', bytes: 7 });
   assert.equal(requests[0].address, url);
   assert.equal(requests[0].init.method, 'GET');
-  assert.equal(requests[0].init.redirect, 'error');
+  assert.equal(requests[0].init.redirect, 'follow');
   assert.equal(transferredBytes(messages), 'one,two');
   assert.equal(downloads[0].url, 'blob:chrome-extension://fixture/temporary');
-  await assert.rejects(exporter.download({ ...scope, url: origin + '/large' }), /8 MiB/);
-  assert.equal(downloads.length, 1);
+  await exporter.download({ ...scope, url: origin + '/large' });
+  assert.equal(downloads.length, 2, 'a large declared size is downloaded');
 });
 
 test('Chrome rejects unavailable download capabilities and invalid offscreen replies', async () => {
@@ -589,7 +586,7 @@ test('concurrent downloads share offscreen creation and later reuse an open docu
   const created = messages.filter((message) => message.operation === 'start');
   assert.deepEqual(created.map((message) => message.id), ['1', '2', '3'], 'each blob has an independent ID');
   assert.equal(transferredBytes(messages, created[0].id), data, 'base64 encoding retains bytes across chunk boundaries');
-  assert.equal(downloads.length, 3, 'all three approved files were saved');
+  assert.equal(downloads.length, 3, 'all three files were saved');
 });
 
 test('PDF export accepts mixed stream encodings and keeps a save error when revocation fails', async (t) => {

@@ -2,13 +2,39 @@ import { inflate } from './inflate.js';
 import { observeNetwork } from './network.js';
 import { createTabActions } from './tabs.js';
 import { operateOnDocument } from '../core/page/page.js';
+import { stageFilePiece } from '../core/page/file-pieces.js';
 import { evaluateElement } from './evaluate-element.js';
 import { runDocumentOperation } from './document-operation.js';
 import { pageEntry } from '../core/page/operations.js';
 import { frameGeometry } from '../core/page/frame-geometry.js';
 import { agentGlowCss, renderAgentGlow } from '../core/page/agent-glow.js';
 import { BrowserToolError, toolFailures } from '../protocol/errors.js';
+import { privateFetch } from './private-tabs.js';
 import { permissionOrigin } from '../core/urls.js';
+
+// One injected argument list holds at most 64 MiB, so larger files reach the document in pieces. A multiple of
+// four keeps each base64 piece valid on its own.
+const filePieceLength = 16 * 1024 * 1024;
+
+async function runInPage(api, tabId, { documentId, operation }) {
+  const inject = (func, argument) => injectDocument(api, tabId, { documentId, func, operation: argument });
+  const files = operation.files ?? [];
+  const length = files.reduce((total, { data }) => total + (data?.length ?? 0), 0);
+  if (length <= filePieceLength) return inject(pageEntry(operation.kind), operation);
+  for (const [index, { data }] of files.entries()) await stageFile(inject, index, data);
+  const named = files.map(({ name, mimeType }) => ({ name, mimeType }));
+  return inject(pageEntry(operation.kind), { ...operation, files: named });
+}
+
+async function stageFile(inject, index, data) {
+  let piece = 0;
+  // An empty file still stages one empty piece.
+  do {
+    const start = piece * filePieceLength;
+    await inject(stageFilePiece, { index, piece, data: data.slice(start, start + filePieceLength) });
+    piece++;
+  } while (piece * filePieceLength < data.length);
+}
 
 export async function injectDocument(api, tabId, { documentId, func, operation, world = undefined }) {
   const [entry] = await api.scripting.executeScript({
@@ -71,9 +97,16 @@ async function resizeWindow(api, tabId, { width, height }) {
   return { width: resized.width, height: resized.height };
 }
 
-// The extension reads the file with the sign-ins of the browser, as the tab that shows it did.
-async function readFile(url, { maxBytes, accepts, signal }) {
-  const response = await fetch(url, { credentials: 'include', cache: 'force-cache', signal });
+// A private tab keeps its own sign-ins, which the background page does not share.
+async function fileRequest(api, tabId) {
+  if (tabId === undefined || !(await api.tabs.get(tabId)).incognito) return fetch;
+  return privateFetch(api, tabId);
+}
+
+// The extension reads the file with the sign-ins of the tab that shows it.
+async function readFile(api, url, { maxBytes, accepts, signal, tabId }) {
+  const request = await fileRequest(api, tabId);
+  const response = await request(url, { credentials: 'include', cache: 'force-cache', signal });
   if (!response.ok || accepts.otherTypes.test(String(response.headers.get('content-type')))) {
     await response.body.cancel();
     throw new Error('The file could not be fetched.');
@@ -136,6 +169,14 @@ async function injectContextPointers(api) {
   );
 }
 
+async function hasAccess(api, url) {
+  // File access is a separate switch in the browser's extension settings; host permissions do not reflect it.
+  if (url.protocol === 'file:') return api.extension.isAllowedFileSchemeAccess();
+  // Match patterns only name web hosts. The browser itself refuses any other page it keeps extensions out of.
+  if (!['http:', 'https:'].includes(url.protocol)) return true;
+  return api.permissions.contains({ origins: [permissionOrigin(url)] });
+}
+
 export function createWebExtensionBrowser(api, { mapFrames = (frames) => frames } = {}) {
   return {
     ...createTabActions(api),
@@ -148,11 +189,7 @@ export function createWebExtensionBrowser(api, { mapFrames = (frames) => frames 
       return { mimeType: 'image/png', data: uri.slice('data:image/png;base64,'.length) };
     },
     observeNetwork: (tabId) => observeNetwork(api, tabId),
-    hasAccess: (url) =>
-      // File access is a separate switch in the browser's extension settings; host permissions do not reflect it.
-      url.protocol === 'file:'
-        ? api.extension.isAllowedFileSchemeAccess()
-        : api.permissions.contains({ origins: [permissionOrigin(url)] }),
+    hasAccess: (url) => hasAccess(api, url),
     injectContextPointers: () => injectContextPointers(api),
     frames: async (tabId) => mapFrames(await api.webNavigation.getAllFrames({ tabId })),
     navigate: (tabId, url) => api.tabs.update(tabId, { url }),
@@ -160,8 +197,7 @@ export function createWebExtensionBrowser(api, { mapFrames = (frames) => frames 
     goForward: (tabId) => api.tabs.goForward(tabId),
     reload: (tabId) => api.tabs.reload(tabId),
     setAgentGlow: createGlowPort(api),
-    runInPage: (tabId, documentId, operation) =>
-      injectDocument(api, tabId, { documentId, func: pageEntry(operation.kind), operation }),
+    runInPage: (tabId, documentId, operation) => runInPage(api, tabId, { documentId, operation }),
     runInFrames: (tabId, targets, operation) => runInFrames(api, tabId, { targets, operation }),
     fillField: (tabId, documentId, operation) =>
       injectDocument(api, tabId, {
@@ -179,7 +215,7 @@ export function createWebExtensionBrowser(api, { mapFrames = (frames) => frames 
         func: pageEntry('read-text'),
         operation: { ...operation, kind: 'read-text' },
       }),
-    readFile,
+    readFile: (url, options) => readFile(api, url, options),
     inflate,
     resizeWindow: (tabId, size) => resizeWindow(api, tabId, size),
   };

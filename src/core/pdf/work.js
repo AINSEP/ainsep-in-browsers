@@ -1,5 +1,17 @@
-/** Real documents stay far below these limits. A file that is made to exhaust the browser does not. */
-export const pdfLimits = { fileBytes: 50_000_000, pages: 1000, contentBytes: 100_000_000, milliseconds: 20_000 };
+import { pdfReadMs } from '../../protocol/limits.js';
+
+/**
+ * The file is held as one string, and the engine's longest string has about 536 million characters. The other limits
+ * only end the reading of a file that is made to exhaust the browser.
+ */
+export const pdfLimits = {
+  fileBytes: 500_000_000,
+  // High enough for any real document; they only stop a damaged file from using all the memory.
+  pages: 100_000,
+  // Unpacked content is several times the size of the file that holds it.
+  contentBytes: 4_000_000_000,
+  milliseconds: pdfReadMs,
+};
 
 /** Ends the reading of a file. Its message completes the sentence that starts with the pages read so far. */
 export class PdfLimitError extends Error {}

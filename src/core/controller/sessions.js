@@ -1,4 +1,3 @@
-import { maxAttachmentBytes } from '../../protocol/limits.js';
 import { BrowserToolError, toolFailures } from '../../protocol/errors.js';
 import { alertHandoff } from '../alerts.js';
 import { webUrl } from '../urls.js';
@@ -6,11 +5,10 @@ import { clearAgentActivity, syncAgentGlow, withAgentGlowActivity } from './agen
 import { agentFeed, assignAgentColor } from './agent-steps.js';
 import { authState, shouldResumeHandoff, waitForHandoff } from './handoff.js';
 import { noticeClickNavigation } from './click-navigation.js';
-import { cancelTabApprovals } from './approvals.js';
+import { cancelOwnerApprovals, cancelTabApprovals } from './approvals.js';
 import { createTabFeatures, pointerHoldDisposer } from './tab-features.js';
 import { endSession } from './session-keys.js';
-
-const maxSessions = 24;
+import { claimTurn, untilTurn } from './tab-turns.js';
 
 const siteInActivitySentence = new Set([
   'activityTabShared',
@@ -27,16 +25,15 @@ export function record(context, key, details = {}) {
   const { origin, ...fields } = details;
   const { now, activity, onChange } = context;
   const site = webUrl(origin)?.hostname;
-  const values = siteInActivitySentence.has(key) ? { ...fields, origin: site ?? origin ?? '' } : fields;
+  // Addresses such as file: and about:blank have an empty hostname, so the sentence shows the address instead.
+  const values = siteInActivitySentence.has(key) ? { ...fields, origin: site || origin || '' } : fields;
   activity.unshift({ at: now(), ...(site && { site }), copy: { key, values } });
   // Keep recent events short enough to scan alongside the task history.
   activity.splice(12);
   onChange();
 }
 
-export function clearPicture(context, state) {
-  const { clearTimer } = context;
-  clearTimer(state?.picture?.timer);
+export function clearPicture(state) {
   if (state) state.picture = undefined;
 }
 
@@ -51,7 +48,7 @@ export function release(context, tabId, { announce = false } = {}) {
   state.pageAbort.abort(new TabReleasedError());
   state.network?.stop();
   state.handoffWait?.resolve(false);
-  clearPicture(context, state);
+  clearPicture(state);
   onInvalidated(tabId, 'released');
   cancelTabApprovals(context, tabId);
   if (announce) record(context, 'activityTabReleased', { origin: state.origin });
@@ -96,7 +93,6 @@ export function disconnect(context, owner, { stopped = false } = {}) {
 
 export function connect(context, owner, label) {
   const { clients, onChange } = context;
-  if (clients.size >= maxSessions && !clients.has(owner)) throw new Error('Ainsep has too many connected sessions.');
   clients.set(owner, label);
   if (owner.startsWith('agent:') && !context.groupSessions.has(owner)) {
     context.groupSessions.set(owner, { ordinal: ++context.nextGroupOrdinal, name: '' });
@@ -139,6 +135,7 @@ export async function setTaskPaused(context, owner, paused) {
 
 async function pauseTask(context, owner) {
   context.taskPauses.set(owner, new AbortController());
+  cancelOwnerApprovals(context, owner);
   const owned = [...context.tabs.values()].filter((tab) => tab.owner === owner);
   await Promise.all(owned.map((tab) => pointerHoldDisposer(tab)?.()));
 }
@@ -209,8 +206,8 @@ async function withReportedIcon({ iconWatchers }, tabId, run) {
 async function resolveGrant(context, owner, { tabId, allowBlank = false, latest }) {
   const { tabs, browser } = context;
   const state = requireSharedTab(context, owner, tabId);
-  const { tab, url, blank } = await readSharedTab(context, tabId, { state, allowBlank });
-  const accessUrl = blank ? new URL(state.origin) : url;
+  const { tab, url, provisional } = await readSharedTab(context, tabId, { state, allowBlank });
+  const accessUrl = provisional ? new URL(state.origin) : url;
   if (!accessUrl || !(await browser.hasAccess(accessUrl))) {
     releaseIfCurrent(context, tabId, state);
     throw new BrowserToolError(
@@ -220,8 +217,8 @@ async function resolveGrant(context, owner, { tabId, allowBlank = false, latest 
   }
   if (tabs.get(tabId) !== state || context.paused) throw new TabReleasedError();
   state.tab = latest(tab);
-  if (url && url.origin !== state.origin) tabChanged(context, tabId, { url: url.href });
-  return { state, url: url ?? new URL(tab.url), tab };
+  if (!provisional && url && url.origin !== state.origin) tabChanged(context, tabId, { url: url.href });
+  return { state, url: /** @type {URL} */ (url), tab };
 }
 
 async function readSharedTab(context, tabId, { state, allowBlank }) {
@@ -233,11 +230,12 @@ async function readSharedTab(context, tabId, { state, allowBlank }) {
     throw error;
   }
   const url = webUrl(tab.url);
-  const blank = tab.url === 'about:blank';
-  // Firefox can report a complete about:blank while switching processes for a web navigation.
-  if (!url && (blank ? !allowBlank : tab.status === 'loading'))
+  // Firefox can report a complete about:blank while switching processes for a web navigation. A tab shared on a
+  // blank page has the origin "null", so its blank address is the page itself.
+  const provisional = tab.url === 'about:blank' && state.origin !== 'null';
+  if ((provisional && !allowBlank) || (!url && tab.status === 'loading'))
     throw new BrowserToolError('The page is still changing. Try again once it loads.', toolFailures.navigation);
-  return { tab, url, blank };
+  return { tab, url, provisional };
 }
 
 /** @typedef {{tabId: number, origin: string, owner: string, panel: string, transfer?: boolean, opened?: boolean}} ShareRequest */
@@ -327,7 +325,7 @@ function saveShare(context, current, { tabId, owner, origin }) {
     documentAbort: new AbortController(),
     // Lasts until the document is replaced. documentAbort also ends when a load starts, which a leave prompt can still stop.
     pageAbort: new AbortController(),
-    logReadingApproved: false,
+    logReadingStarted: false,
     network: observeTabNetwork(context.browser, tabId),
   });
 }
@@ -392,7 +390,7 @@ export function tabChanged(context, tabId, change) {
   }
   invalidateDocument(state);
   state.refs = new Map();
-  clearPicture(context, state);
+  clearPicture(state);
   onInvalidated(tabId, 'navigating');
   cancelTabApprovals(context, tabId);
   onChange();
@@ -409,7 +407,7 @@ export function frameChanged(context, { tabId, frameId, documentId, url }) {
     invalidateDocument(state);
     state.pageAbort.abort(new Error('The page changed.'));
     state.pageAbort = new AbortController();
-    clearPicture(context, state);
+    clearPicture(state);
     void syncAgentGlow(context, tabId);
   }
   if (
@@ -441,13 +439,10 @@ export async function attachFiles(context, tabId, { origin, files }) {
 }
 
 function stageAttachments(files) {
-  let length = 0;
   return files.map((file) => {
     assertValidAttachment(file);
     // Each base64 quartet encodes three bytes, minus one byte for each padding character.
     const bytes = (file.data.length / 4) * 3 - Number(file.data.endsWith('=')) - Number(file.data.endsWith('=='));
-    length += bytes;
-    if (length > maxAttachmentBytes) throw new Error('Attachments must total at most 6 MiB.');
     return { name: file.name, mimeType: file.mimeType, data: file.data, bytes };
   });
 }
@@ -461,6 +456,9 @@ function storeAttachments(artifacts, files, { owner, tabId }) {
   return stored;
 }
 
+// Far longer than any real file name or type. The label is repeated in replies, so it cannot be unbounded.
+const maxAttachmentLabel = 4_096;
+
 function assertValidAttachment(file) {
   if (
     !hasValidAttachmentName(file) ||
@@ -468,7 +466,7 @@ function assertValidAttachment(file) {
     !/^[A-Za-z0-9+/]*={0,2}$/.test(file.data) ||
     file.data.length % 4 ||
     typeof file.mimeType !== 'string' ||
-    file.mimeType.length > 120
+    file.mimeType.length > maxAttachmentLabel
   ) {
     throw new Error('An attachment could not be read.');
   }
@@ -476,7 +474,8 @@ function assertValidAttachment(file) {
 
 function hasValidAttachmentName(file) {
   const name = file?.name;
-  if (typeof name !== 'string' || !name || name.length > 200 || /[\\/]/.test(name)) return false;
+  // A name with a path separator would read as a location rather than a file name.
+  if (typeof name !== 'string' || !name || name.length > maxAttachmentLabel || /[\\/]/.test(name)) return false;
   for (let index = 0; index < name.length; index++) {
     if (name.charCodeAt(index) <= 0x1f) return false;
   }
@@ -490,18 +489,50 @@ function showSignIn({ browser }, state, url) {
   void browser.focusTab?.(tabId).catch(() => {});
 }
 
-export async function handoff(context, owner, { tabId, action, reason, instructions, signal, interrupt }) {
-  const { busy, newId, clients } = context;
-  const { state, url } = await getShared(context, owner, tabId);
-  if (action === 'wait') return waitForHandoff(state.handoffWait, { tabId, signal });
-  if (action === 'status') return { tabId, status: state.handoff ? 'waiting_for_user' : 'ready' };
-  if (!interrupt && busy.has(tabId)) throw new Error('Finish the current tool call before handing over the tab.');
+// An agent ends the handoff it asked for. A person who took the tab over hands it back with Continue.
+function endOwnHandoff(context, { tabId, state }) {
+  if (!state.handoff) return { tabId, status: 'ready' };
+  if (state.handoff.byPerson) throw new Error('The user took over this tab. Use wait until they click Continue.');
+  return resumeHandoff(context, state.handoff.id, tabId);
+}
+
+// Actions which read or end a handoff rather than start one.
+const handoffActions = {
+  wait: (_context, { tabId, state, signal }) => waitForHandoff(state.handoffWait, { tabId, signal }),
+  status: (_context, { tabId, state }) => ({ tabId, status: state.handoff ? 'waiting_for_user' : 'ready' }),
+  resume: endOwnHandoff,
+};
+
+// The turn is held until the handoff is set, so calls behind the request see it.
+async function queuedHandoff(context, owner, request) {
+  const turn = claimTurn(context.busy, request.tabId);
+  try {
+    await untilTurn(turn, request.signal);
+    return await startHandoff(context, await getShared(context, owner, request.tabId), request);
+  } finally {
+    turn.release();
+  }
+}
+
+export async function handoff(context, owner, request) {
+  const { tabId, action, signal, interrupt } = request;
+  const shared = await getShared(context, owner, tabId);
+  const { state } = shared;
+  if (Object.hasOwn(handoffActions, action)) return handoffActions[action](context, { tabId, state, signal });
+  // The person's take-over starts at once. An agent's request takes its turn behind the calls already running.
+  if (!interrupt && context.busy.has(tabId)) return queuedHandoff(context, owner, request);
+  return startHandoff(context, shared, request);
+}
+
+async function startHandoff(context, { state, url }, { tabId, reason, instructions, interrupt }) {
+  const { newId, clients } = context;
   if (state.handoff) return { tabId, status: 'waiting_for_user' };
   const stopHold = pointerHoldDisposer(state);
   if (interrupt) invalidateDocument(state);
-  clearPicture(context, state);
+  clearPicture(state);
   state.refs = new Map();
-  state.handoff = { id: newId(), tabId, origin: url.origin, label: clients.get(owner), reason, instructions };
+  const card = { id: newId(), tabId, origin: url.origin, label: clients.get(state.owner), reason, instructions };
+  state.handoff = interrupt ? { ...card, byPerson: true } : card;
   state.handoffWait = Promise.withResolvers();
   await stopHold?.();
   if (['login', 'verification'].includes(reason)) showSignIn(context, state, url);
@@ -516,6 +547,7 @@ export async function handoff(context, owner, { tabId, action, reason, instructi
 }
 
 export function takeOver(context, tabId) {
+  cancelTabApprovals(context, tabId);
   const owner = context.tabs.get(tabId)?.owner;
   return handoff(context, owner, {
     tabId,
@@ -570,20 +602,14 @@ export function stateFor(context, panel, active) {
       id: active.id,
       documentRevision: share?.documentRevision,
       origin: url.origin,
-      title: (active.title ?? url.hostname).slice(0, 160),
+      // Enough for any real title. Some sites put whole messages in it.
+      title: (active.title ?? url.hostname).slice(0, 1_000),
       owner: share?.owner,
       ownerLabel: clients.get(share?.owner),
       attachments: [...(share?.files.values() ?? [])].map(({ name }) => name),
     },
     requests: [...requests].map(([id, label]) => ({ id, label })),
-    approvals: [...approvals].map(([id, { description, origin, label, preview, points }]) => ({
-      id,
-      description,
-      origin,
-      label,
-      preview,
-      points,
-    })),
+    approvals: [...approvals].map(([id, { description, origin, label }]) => ({ id, description, origin, label })),
     agents: agentFeed(context),
     handoffs: [...tabs.values()].flatMap((tab) => (tab.handoff ? [tab.handoff] : [])),
   };

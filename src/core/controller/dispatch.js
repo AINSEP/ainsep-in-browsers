@@ -1,4 +1,6 @@
+import { approvalScope } from './approvals.js';
 import { assertNoPointerHold } from './pointer-session.js';
+import { claimTurn, untilTurn } from './tab-turns.js';
 import { fetchPage, siteTools } from './page-requests.js';
 import { dismiss } from './dismiss.js';
 import { browserSelectionError, chatTools, companionTools } from '../../protocol/capabilities.js';
@@ -26,7 +28,8 @@ import { openPages, readOpenedPage } from './open-pages.js';
 import { listOpenTabs, takeOpenTab, takeSessionTabs } from './open-tabs.js';
 import { popupAction } from './popups.js';
 import { typeAndEnter } from './type-and-enter.js';
-import { extract, find, pageMetrics, readElement, snapshot, verify, waitForPage } from './reads.js';
+import { extract, find, pageMetrics, readElement, verify, waitForPage } from './reads.js';
+import { snapshot } from './snapshot.js';
 import { assertNoObservedDialog } from './scopes.js';
 import { resolveSelector } from './selectors.js';
 import { getShared, handoff, listAttachments, release, requestTab, setTaskPaused, waitForTask } from './sessions.js';
@@ -121,7 +124,7 @@ const directTools = {
   browser_request_tab: requestAgentTab,
   browser_open: openAgentSites,
   browser_list_tabs: (context, owner, { input }) =>
-    input.all || input.query ? listOpenTabs(context, owner, input) : listTabs(context, owner),
+    input.all || input.query || input.offset ? listOpenTabs(context, owner, input) : listTabs(context, owner),
   browser_release_tab: async (context, owner, { input }) => {
     await getShared(context, owner, input.tabId);
     release(context, input.tabId, { announce: true });
@@ -285,14 +288,18 @@ async function listTabs(context, owner) {
   return { tabs: shared, paused: context.paused };
 }
 
+function assertNoHandoff(state) {
+  if (state?.handoff)
+    throw new Error(
+      'The tab is waiting for you to resume it in the sidebar. Use browser_handoff wait to continue after takeover, or resume to end a handoff you requested.',
+    );
+}
+
 async function callOnTab(context, owner, request) {
   const { input } = request;
   const state = context.tabs.get(input.tabId);
   const ownedState = state?.owner === owner ? state : undefined;
-  if (ownedState?.handoff)
-    throw new Error(
-      'The tab is waiting for you to resume it in the sidebar. Use browser_handoff wait to continue after takeover.',
-    );
+  assertNoHandoff(ownedState);
   try {
     return await withDeveloperInterruption(ownedState, request.name, () => invokeOnTab(context, owner, request));
   } catch (error) {
@@ -307,12 +314,27 @@ async function invokeOnTab(context, owner, request) {
   if (Object.hasOwn(unclaimedTabTools, name)) {
     return withAgentGlowActivity(context, scope, () => unclaimedTabTools[name](context, owner, request));
   }
-  claimTab(context, input);
+  const turn = claimTab(context, input);
   try {
+    if (turn.previous) await queuedTurn(context, owner, { turn, input, signal: request.signal });
     return await withAgentGlowActivity(context, scope, () => dispatchClaimed(context, owner, request));
   } finally {
-    context.busy.delete(input.tabId);
+    turn.release();
   }
+}
+
+// A queued call starts only if nothing that happened while it waited holds it back.
+async function queuedTurn(context, owner, { turn, input, signal }) {
+  const { stopEpoch, tabs } = context;
+  const lifetime = tabs.get(input.tabId)?.developer.lifetime.signal;
+  await untilTurn(turn, signal);
+  // Releasing the tab also ends a wait for the task to resume, so the next agent is not held up.
+  if (context.taskPauses.has(owner))
+    await waitForTask(context, owner, AbortSignal.any([signal, lifetime].filter(Boolean)));
+  if (stopEpoch !== context.stopEpoch) throw new Error('The task stopped.');
+  assertNoObservedDialog(context.dialogs, input.tabId);
+  const state = tabs.get(input.tabId);
+  if (state?.owner === owner) assertNoHandoff(state);
 }
 
 function dispatchClaimed(context, owner, request) {
@@ -354,13 +376,17 @@ function dispatchWatched(context, owner, request) {
   return withActionChanges(context, owner, { request, run: () => dispatchTabTool(context, owner, request) });
 }
 
-async function runBatchCall(context, owner, { input, signal, checkpoint }) {
+async function runBatchCall(context, owner, { input, signal, checkpoint, upload, afterReply, emitDeveloper }) {
   const holds = new Set();
+  const stepFiles = batchFiles(upload);
   const run = (name, args, signal) =>
     call(context, owner, {
       name,
       args: batchArguments(name, args),
       signal,
+      upload: stepFiles(name, args),
+      afterReply,
+      emitDeveloper,
       onPointerHold: (dispose) => holds.add(dispose),
     });
   let complete = false;
@@ -379,6 +405,12 @@ async function runBatchCall(context, owner, { input, signal, checkpoint }) {
   }
 }
 
+// The companion sends the files of every upload step together, in step order.
+function batchFiles(upload = []) {
+  const files = [...upload];
+  return (name, args) => (name === 'browser_upload' && args.paths ? files.splice(0, args.paths.length) : undefined);
+}
+
 function batchArguments(name, args) {
   // A batch keeps every screenshot as an image artifact, including steps that use the inline default.
   if (name === 'browser_screenshot' && args.output !== 'file') return { ...args, output: 'artifact' };
@@ -387,11 +419,14 @@ function batchArguments(name, args) {
 
 function claimTab({ dialogs, busy }, input) {
   assertNoObservedDialog(dialogs, input.tabId);
-  if (busy.has(input.tabId)) throw new Error('This tab already has a tool call in progress.');
-  busy.add(input.tabId);
+  return claimTurn(busy, input.tabId);
 }
 
 function dispatchTabTool(context, owner, request) {
+  return routeTabTool(approvalScope(context, owner, request), owner, request);
+}
+
+function routeTabTool(context, owner, request) {
   const { name, input } = request;
   if (name === 'browser_type' && input.enter) return typeAndEnter(context, owner, request);
   if (name === 'browser_press' && input.native) return pressNative(context, owner, request);

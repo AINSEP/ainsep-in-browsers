@@ -11,8 +11,8 @@ test('session requests and grant lookup expose only the owning live session', as
   assert.equal(waiting.status, 'waiting_for_user', 'request a sidebar share');
   assert.deepEqual(panel().requests, [{ id: 'other', label: 'Waiting agent' }], 'show the waiting owner');
   assert.equal(panel().active.title, 'fixture.test', 'use the host for an untitled tab');
-  tab.title = 'x'.repeat(200);
-  assert.equal(panel().active.title.length, 160, 'bound the displayed title');
+  tab.title = 'x'.repeat(1_200);
+  assert.equal(panel().active.title.length, 1_000, 'bound the displayed title');
   await share({ transfer: true, owner: 'other' });
   assert.deepEqual(panel().requests, [], 'remove a request once its grant is committed');
   assert.deepEqual(
@@ -26,23 +26,14 @@ test('session requests and grant lookup expose only the owning live session', as
   assert.equal(panel().active.owner, undefined, 'disconnect releases owned grants');
 });
 
-test('session limits reserve space only for new clients', async (t) => {
+test('any number of sessions connect and an existing client can rename itself', async (t) => {
   const { controller } = await controllerFixture(t);
-  for (let index = 1; index < 24; index++) controller.connect(`session-${index}`, 'Agent');
-  assert.throws(
-    () => controller.connect('overflow', 'Agent'),
-    /too many connected sessions/,
-    'enforce the session cap',
-  );
+  for (let index = 1; index <= 30; index++) controller.connect(`session-${index}`, 'Agent');
   controller.connect(owner, 'Renamed sidebar');
-  assert.equal(
-    controller.stateFor(owner, { id: tabId, url: origin }).active.ownerLabel,
-    'Renamed sidebar',
-    'allow an existing client to update its label at capacity',
-  );
+  assert.equal(controller.stateFor(owner, { id: tabId, url: origin }).active.ownerLabel, 'Renamed sidebar');
 });
 
-test('sharing interrupted by Stop preserves the paused state and refuses the old approval', async (t) => {
+test('sharing interrupted by Stop preserves the paused state and refuses the pending share', async (t) => {
   const { controller, browser, panel, share } = await controllerFixture(t);
   const read = browser.hasAccess;
   browser.hasAccess = async (url) => {
@@ -155,13 +146,10 @@ test('a complete provisional about:blank preserves the share until the real page
 
 test('browser_navigate can leave a shared tab that stays blank', async (t) => {
   const navigate = t.mock.fn(async () => {});
-  const { tab, call, approve } = await controllerFixture(t, { browser: { navigate } });
+  const { tab, call } = await controllerFixture(t, { browser: { navigate } });
   Object.assign(tab, { url: 'about:blank', status: 'complete' });
   const url = origin + '/next';
-  const opening = call('browser_navigate', { url });
-  const review = await Promise.race([approve(), opening]);
-  assert.equal(review.origin, origin);
-  assert.equal((await opening).dispatched, true);
+  assert.equal((await call('browser_navigate', { url })).dispatched, true);
   assert.deepEqual(navigate.mock.calls[0].arguments, [tabId, url]);
 });
 
@@ -232,47 +220,40 @@ test('tab changes and concurrent sidebar resumes preserve the handoff rules', as
   assert.deepEqual((await controller.call(owner, 'browser_list_tabs')).tabs, [{ tabId, url: tab.url }]);
 });
 
-test('attachment access is blocked during handoff and empty picture cleanup is safe', (t) => {
+test('attachment access is blocked during handoff and empty picture cleanup is safe', () => {
   assert.throws(
     () => listAttachments({ handoff: {} }),
     /waiting for you to resume/,
     'reject attachments during handoff',
   );
-  const clearTimer = t.mock.fn();
-  clearPicture({ clearTimer }, undefined);
-  clearPicture({ clearTimer }, {});
-  const state = { picture: { timer: 'timer' } };
-  clearPicture({ clearTimer }, state);
-  assert.deepEqual(
-    clearTimer.mock.calls.map(({ arguments: args }) => args),
-    [[undefined], [undefined], ['timer']],
-    'clear the known timer and tolerate missing picture state',
-  );
-  assert.equal(state.picture, undefined, 'forget the current picture');
+  clearPicture(undefined);
+  const state = { picture: {} };
+  clearPicture(state);
+  assert.equal(state.picture, undefined);
 });
 
-test('handoff cannot start during a pending tool, and attachments require an array of files', async (t) => {
-  const { controller, browser, call, approve } = await controllerFixture(t);
+test('a handoff takes its turn after a pending tool, and attachments require an array of files', async (t) => {
+  const { controller, browser, call, finishReceipt } = await controllerFixture(t);
   await assert.rejects(
     controller.attachFiles(tabId, origin, {}),
     /Provide a list of attachments/,
     'require an actual file selection array',
   );
   const original = browser.runInPage;
+  const inspection = Promise.withResolvers();
   browser.runInPage = (id, document, input) => {
-    if (input.kind === 'inspect') return { role: 'button', label: 'Fixture' };
+    if (input.kind === 'inspect') return inspection.promise;
+    if (input.kind === 'act') return { dispatched: true };
     return original(id, document, input);
   };
   await call('browser_snapshot');
-  const pending = assert.rejects(call('browser_click', { ref }), /declined/, 'decline the staged action');
+  const pending = call('browser_click', { ref });
   await setImmediate();
-  await assert.rejects(
-    call('browser_handoff', { action: 'request', reason: 'manual' }),
-    /Finish the current tool call/,
-    'keep the tool slot exclusive until its approval finishes',
-  );
-  await approve(false);
-  await pending;
+  const request = call('browser_handoff', { action: 'request', reason: 'manual' });
+  inspection.resolve({ role: 'button', label: 'Fixture' });
+  await finishReceipt();
+  assert.equal((await pending).dispatched, true);
+  assert.equal((await request).status, 'waiting_for_user', 'the handoff starts when the call finishes');
 });
 
 test('pause and resume gate all new work for an owner and survive repeated control calls', async (t) => {
@@ -324,11 +305,11 @@ test('the browser history tool can read persisted sidebar summaries without a ta
   await assert.rejects(unconfigured.controller.call(owner, 'browser_history', { args }), /task history is unavailable/);
 });
 
-test('a non-web update releases the grant and attachments cannot cross origins', async (t) => {
+test('a browser-page update releases the grant and attachments cannot cross origins', async (t) => {
   const { controller, tab, panel } = await controllerFixture(t);
   tab.url = 'https://elsewhere.test/';
   await assert.rejects(controller.attachFiles(tabId, origin, []), /released/);
-  controller.tabChanged(tabId, { url: 'file:///fixture' });
+  controller.tabChanged(tabId, { url: 'chrome://settings' });
   assert.equal(panel().active.owner, undefined);
 });
 

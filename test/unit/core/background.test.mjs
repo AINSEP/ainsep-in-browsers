@@ -289,7 +289,8 @@ test('background synchronously routes tab events into live consumers and tolerat
   };
   const error = new Error('watch already stopped');
   const stop = t.mock.fn(async () => { throw error; });
-  const dialogs = { stop, observed: () => undefined, watch: async () => ({ watching: true }) };
+  const watching = async () => ({ watching: true });
+  const dialogs = { stop, observed: () => undefined, watch: watching, status: () => ({ watching: true }) };
   const { ports, emitters, request, port, tab } = backgroundPorts(t, visual, dialogs);
   const navigationCommitted = t.mock.fn();
   ports.devtools = { navigationCommitted };
@@ -309,6 +310,7 @@ test('background synchronously routes tab events into live consumers and tolerat
   await emitters.TabUpdated.emit(tab.id, { status: 'loading' });
   assert.equal(stop.mock.callCount(), 0, 'a leave prompt can still open during loading');
   await emitters.NavigationCommitted.emit({ tabId: tab.id, frameId: 0, documentId: 'doc' });
+  assert.equal(stop.mock.callCount(), 0, 'a watch the agent asked for lasts as long as the tab share');
   await watch();
   await emitters.TabRemoved.emit(tab.id);
   await share();
@@ -317,7 +319,7 @@ test('background synchronously routes tab events into live consumers and tolerat
   assert.equal((await request('state')).result.active.owner, undefined, 'tab replacement releases the removed tab');
   assert.equal(visual.navigation.mock.callCount(), 2, 'notify recording of commits and loading');
   assert.equal(visual.stopTab.mock.callCount(), 1, 'route debugger detach to recording');
-  assert.equal(stop.mock.callCount(), 3, 'attempt dialog cleanup on commit, removal and replacement, not when a load starts');
+  assert.equal(stop.mock.callCount(), 2, 'attempt dialog cleanup on removal and replacement');
   assert.deepEqual(
     navigationCommitted.mock.calls.map(({ arguments: [event] }) => event.frameId),
     [1, 0],
@@ -344,7 +346,6 @@ test('background connects recording to workflow events and handles absent visual
   const [{ ref }] = snapshot.result.frames[0].elements;
   const call = await request('call', { name: 'browser_click', args: { tabId: tab.id, ref } });
   assert.equal(call.result.dispatched, true, 'dispatch the action directly');
-  assert.deepEqual((await request('state')).result.approvals, []);
   await emitters.RecordedStep.emit({ id: 'stale' }, { url: tab.url });
   assert.equal((await request('state')).result.workflows.recording.count, 1, 'record the dispatched action');
   await emitters.NavigationCommitted.emit({ tabId: tab.id, frameId: 0, documentId: 'doc' });

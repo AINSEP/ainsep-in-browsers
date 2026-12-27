@@ -1,4 +1,3 @@
-import { maxAttachmentBytes } from '../../protocol/limits.js';
 import { artifactFile, requireUsableArtifact } from '../file-export.js';
 import { withPageOverlaysHidden } from './agent-glow.js';
 import { documentLifetime, pointerDialogOpening } from './native-tools.js';
@@ -15,7 +14,7 @@ export async function uploadFiles(context, owner, { state, toolCall }) {
   if (input.fileIds) return attachedFiles({ state, artifacts: context.artifacts, owner }, input.fileIds);
   if (input.paths) return companionFiles(upload, input.paths);
   const file = await screenshotFile(context, owner, toolCall);
-  return { files: [file], preview: `data:${file.mimeType};base64,${file.data}` };
+  return { files: [file] };
 }
 
 function attachedFiles({ state, artifacts, owner }, fileIds) {
@@ -23,23 +22,10 @@ function attachedFiles({ state, artifacts, owner }, fileIds) {
   const entries = fileIds.map((id) => currentFile(sources, id));
   if (entries.some((entry) => !entry)) throw new Error('Select files again in the side panel.');
   entries.forEach((entry, index) => requireUsableArtifact(entry, fileIds[index]));
-  const files = entries.map(artifactFile);
-  checkUploadSize(files);
   return {
-    files,
+    files: entries.map(artifactFile),
     verifyFiles: () => fileIds.every((id, index) => currentFile(sources, id) === entries[index]),
   };
-}
-
-// The files travel together in one call, so their combined bytes share the attachment budget.
-function checkUploadSize(files) {
-  const bytes = files.reduce((total, { data }) => total + base64Bytes(data), 0);
-  if (bytes > maxAttachmentBytes) throw new Error('Attachments must total at most 6 MiB.');
-}
-
-function base64Bytes(data) {
-  // Each quartet encodes three bytes, minus one byte for each padding character.
-  return (data.length / 4) * 3 - Number(data.endsWith('=')) - Number(data.endsWith('=='));
 }
 
 function currentFile({ state, artifacts, owner }, id) {
@@ -47,7 +33,7 @@ function currentFile({ state, artifacts, owner }, id) {
 }
 
 /**
- * Clicks the approved visible control and lets Chrome name the file chooser's input. The page operation then
+ * Clicks the visible control and lets Chrome name the file chooser's input. The page operation then
  * validates that input with the same attachment rules as a direct upload and fires its input and change events.
  */
 export async function chooserUpload(context, owner, { tabId, ref, entry, target, files, signal }) {
@@ -104,9 +90,9 @@ async function screenshotFile(context, owner, { input: { tabId }, signal }) {
   if (!capture?.screenshot)
     throw new Error('Screenshot uploads need tab capture, which this browser does not offer yet.');
   const { origin, documentId, check } = await documentScope(context, owner, tabId);
-  // The image goes to the page rather than to the MCP client, so it may use the whole attachment budget.
+  // The image goes to the page rather than to the MCP client, so it is not shrunk to fit a reply.
   const image = await withPageOverlaysHidden(context, tabId, () =>
-    capture.screenshot({ tabId, origin, documentId, signal, imageBytes: maxAttachmentBytes }),
+    capture.screenshot({ tabId, origin, documentId, signal, imageBytes: Infinity }),
   );
   await check();
   const extension = image.mimeType === 'image/png' ? 'png' : 'jpg';

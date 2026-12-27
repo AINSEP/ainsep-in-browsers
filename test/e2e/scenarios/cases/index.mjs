@@ -42,6 +42,8 @@ import { backgroundSidebar } from './background-sidebar.mjs';
 import { nativeTransition } from './native-transition.mjs';
 import { browserSwitch } from './browser-switch.mjs';
 import { blankFrames } from './blank-frames.mjs';
+import { sandboxedCard } from './sandboxed-card.mjs';
+import { backgroundHandoff } from './background-handoff.mjs';
 import { pageMarkdown } from './page-markdown.mjs';
 import { pdfText } from './pdf-text.mjs';
 import { captureGeometry } from './capture-geometry.mjs';
@@ -176,6 +178,8 @@ export const scenarios = [
   hiddenTabKeyboard,
   pageWideText,
   blankFrames,
+  sandboxedCard,
+  backgroundHandoff,
   pageMarkdown,
   mouseButtons,
   stopHeldPointer,

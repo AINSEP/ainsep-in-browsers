@@ -31,6 +31,7 @@ const protocolAdditions = [
   'protocol/browser-tool-definitions.js',
   'protocol/input-tool-definitions.js',
   'protocol/developer-events.js',
+  'protocol/efforts.js',
   'protocol/page-tool-definitions.js',
   'protocol/schema-overrides.js',
   'protocol/session-tool-definitions.js',
@@ -51,6 +52,9 @@ const sharedAdditions = [
   'core/native-rollback.js',
   'core/page-sharing.js',
   'core/page/context-pointer.js',
+  // Added so a private tab reads and saves files with its own session.
+  'core/page/tab-file.js',
+  'webext/private-tabs.js',
   'core/bounded-text.js',
   'core/network-details.js',
   'core/network-records.js',
@@ -60,6 +64,8 @@ const sharedAdditions = [
   'core/frame-site.js',
   'core/page/console-hook.js',
   'core/page/evaluate.js',
+  // Added for large uploads, which reach the page in pieces.
+  'core/page/file-pieces.js',
   'core/background.js',
   'core/controller/action-changes.js',
   'core/controller/actions.js',
@@ -99,6 +105,12 @@ const sharedAdditions = [
   'core/controller/pointer-session.js',
   'core/controller/type-and-enter.js',
   'core/controller/download-watches.js',
+  // Added for tool calls that reach into embedded frames, queue per tab, and record workflow steps.
+  'core/controller/embedded-frames.js',
+  'core/controller/tab-turns.js',
+  'core/controller/workflow-step.js',
+  // Added for streamed model replies.
+  'core/model-stream.js',
   'core/controller/evaluation-results.js',
   'core/controller/highlight.js',
   'core/controller/dismiss.js',
@@ -136,6 +148,9 @@ const sharedAdditions = [
   'core/controller/open-tabs.js',
   'core/controller/popups.js',
   'core/controller/reads.js',
+  // Holds the outline cursor, split out of reads.js.
+  'core/controller/snapshot.js',
+  'core/outline-pages.js',
   'core/controller/scopes.js',
   'core/controller/selectors.js',
   'core/controller/sessions.js',

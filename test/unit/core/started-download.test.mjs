@@ -154,7 +154,7 @@ test('an interrupted, expired or cancelled page download reports uncertainty', a
     assert.equal(download.downloadId, 5);
     assert.equal(download.uncertain, true, 'mark an unconfirmed download as uncertain');
     assert.match(download.observed, observed);
-    if (outcome !== 'interrupted') await env.expire(120_000);
+    if (outcome !== 'interrupted') await env.expire(3_600_000);
     assert.equal(env.timers.size, 0);
   }
 });

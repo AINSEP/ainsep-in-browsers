@@ -2,7 +2,7 @@ import { parseKeyboardKeys } from '../../protocol/keyboard.js';
 import { frameChain } from '../frame-chain.js';
 import { frameSite } from '../frame-site.js';
 import { activeFrame } from '../scoped-document.js';
-import { ask } from './approvals.js';
+import { inEmbeddedFrames, pointThroughFrames } from './embedded-frames.js';
 import {
   cancellation,
   documentLifetime,
@@ -14,30 +14,9 @@ import { heldPointerAction } from './pointer-session.js';
 import { assertNoObservedDialog, documentScope } from './scopes.js';
 import { record } from './sessions.js';
 
-// Long text is shortened in the approval card so the request stays readable.
-const textPreviewLength = 80;
 // One wheel scroll moves about a third of a typical viewport when the caller gives no distance.
 const defaultScrollPixels = 300;
 const gestures = new Set(['click', 'double', 'right', 'middle']);
-const verbs = {
-  click: 'Click',
-  double: 'Double-click',
-  right: 'Right-click',
-  middle: 'Middle-click',
-  hover: 'Hover',
-  move: 'Move',
-};
-
-function describeKeyboard({ keys, repeat, text, pacing }, origin) {
-  if (keys) return `Press ${keys.trim()}${repeat > 1 ? ` ×${repeat}` : ''} on ${origin}`;
-  const characters = [...text];
-  const count = `${characters.length} character${characters.length === 1 ? '' : 's'}`;
-  const shown = characters.slice(0, textPreviewLength).join('');
-  const preview = characters.length > textPreviewLength ? `${shown}…` : shown;
-  const pace = pacing === undefined ? '' : ` with ${pacing} ms between keys`;
-  return `Type ${count}${pace} into the focused element on ${origin}: “${preview}”`;
-}
-
 async function focusedDocument(browser, scope, frameId) {
   if (frameId === 0) return scope;
   const frames = await browser.frames(scope.tabId);
@@ -47,18 +26,29 @@ async function focusedDocument(browser, scope, frameId) {
   return { documentId: frame.documentId, origin: source.origin };
 }
 
+function assertTypable({ sensitive, editable }, key) {
+  if (sensitive && key !== 'Enter') throw new Error('Complete this sensitive action manually.');
+  if (!key && editable === false) throw new Error('Focus a writable text field before inserting text.');
+}
+
+// Chords that write into the focused field as typing does: paste, undo, redo and Shift+Insert.
+const insertsText = ({ key, modifiers }) =>
+  (/^[vyz]$/iu.test(key) && modifiers.some((name) => name === 'Control' || name === 'Meta')) ||
+  (key === 'Insert' && modifiers.includes('Shift'));
+
+// Other named keys and chords move the focus or edit what is there, so they work in a secret field too.
+const needsFocusCheck = (press) => !press?.key || press.printable || press.key === 'Enter' || insertsText(press);
+
 function keyboardVerifier(browser, scope) {
   return async function verify(press, frameId = 0) {
     const { documentId, origin } = await focusedDocument(browser, scope, frameId);
+    if (!needsFocusCheck(press)) return documentId;
     const key = press?.key;
-    if (key && !press.printable && key !== 'Enter') return documentId;
-    const { sensitive, editable } = await browser.runInPage(scope.tabId, documentId, {
-      kind: 'focus-sensitive',
-      origin,
-      ...(key === 'Enter' && { key }),
-    });
-    if (sensitive && key !== 'Enter') throw new Error('Complete this sensitive action manually.');
-    if (!key && editable === false) throw new Error('Focus a writable text field before inserting text.');
+    const operation = { kind: 'focus-sensitive', ...((key === 'Enter' || key === 'Space') && { key }) };
+    const found = await browser.runInPage(scope.tabId, documentId, { ...operation, origin });
+    const inside = await inEmbeddedFrames(browser, scope, { found, from: frameId, operation: () => operation });
+    // Only the secret answer comes from inside a frame, so text still reaches an editor page in one.
+    assertTypable({ ...found, sensitive: (inside ?? found).sensitive }, key);
     return documentId;
   };
 }
@@ -75,9 +65,6 @@ export async function keyboardInput(context, owner, { input: { tabId, keys, text
   const scope = await documentScope(context, owner, tabId);
   signal = documentLifetime(scope, signal);
   const { origin, check } = scope;
-  const description = describeKeyboard({ keys, repeat, text, pacing }, origin);
-  if (!(await ask(context, { owner, tabId, origin, description, signal })))
-    throw new Error('Keyboard input declined or cancelled.');
   await check();
   signal.throwIfAborted();
   assertNoObservedDialog(dialogs, tabId);
@@ -88,21 +75,13 @@ export async function keyboardInput(context, owner, { input: { tabId, keys, text
   try {
     const options = { tabId, signal, check, opening, verify };
     const receipt = keys
-      ? await nativeInput.keys({ ...options, keys, repeat })
+      ? await nativeInput.keys({ ...options, keys, repeat, pressed: browser.spendApproval })
       : await typeOrInsert(nativeInput, options, { text, pacing });
     record(context, 'activityKeyboard', { origin });
     return { tabId, action: keys ? 'keys' : 'text', ...receipt };
   } finally {
     opening?.close();
   }
-}
-
-function describeMouse({ action, point, end, direction, pixels, holdMs }, origin) {
-  const at = `(${point.x}, ${point.y})`;
-  if (action === 'drag') return `Drag from ${at} to (${end.x}, ${end.y}) on ${origin}`;
-  if (action === 'scroll') return `Scroll ${direction} ${pixels} px at ${at} on ${origin}`;
-  if (holdMs) return `Press and hold for ${holdMs} ms at ${at} on ${origin}`;
-  return `${verbs[action]} at ${at} on ${origin}`;
 }
 
 function dispatchMouse(nativeInput, input, { resolve, ...options }) {
@@ -134,12 +113,14 @@ export async function mouseInput(context, owner, { input, signal, onPointerHold 
   const cancelSignal = cancellation(signal);
   signal = documentLifetime(scope, signal);
   const { origin, documentId, check } = scope;
-  const resolve = (point) => browser.runInPage(tabId, documentId, { kind: 'coordinate-point', origin, point });
+  const resolve = pointThroughFrames(
+    context,
+    // Scrolling and hovering press nothing, so only the other actions are followed into frames.
+    { owner, scope, signal, clicks: !['scroll', 'hover', 'move'].includes(action) },
+    (point) => browser.runInPage(tabId, documentId, { kind: 'coordinate-point', origin, point }),
+  );
   const held = await heldPointerAction(context, scope, { input, signal, cancelSignal, resolve, onPointerHold });
   if (held) return held;
-  const description = describeMouse({ ...input, pixels }, origin);
-  if (!(await ask(context, { owner, tabId, origin, description, signal })))
-    throw new Error('Mouse input declined or cancelled.');
   await check();
   signal.throwIfAborted();
   assertNoObservedDialog(dialogs, tabId);

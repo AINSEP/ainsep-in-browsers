@@ -1018,6 +1018,7 @@ test('both browser captures share the screenshot comparison contract', () => {
     const { capabilities, capture } = createPorts(fakeApi(platform).api);
     assert.equal(typeof capture.compareView, 'function');
     assert.equal(typeof capture.compareFiles, 'function');
+    assert.equal(typeof capture.fitFile, 'function');
     const args = { action: 'compare', baselineId: id, actualId: id, threshold: 12, diffImage: false };
     assert.deepEqual(capabilities.validateCall('browser_artifact', args), args);
     assert.throws(
@@ -1230,7 +1231,7 @@ test('both profiles expose page check and recording actions on the shortcode ser
     const { capabilities } = build(fakeApi(browser).api);
     const check = { action: 'create_check', tabId: 7, name: 'Ready', phrase: 'Report ready', minutes: 60 };
     assert.deepEqual(capabilities.validateCall('browser_shortcuts', check), check);
-    assert.throws(() => capabilities.validateCall('browser_shortcuts', { ...check, minutes: 59 }), /Invalid minutes/);
+    assert.throws(() => capabilities.validateCall('browser_shortcuts', { ...check, minutes: -1 }), /Invalid minutes/);
     assert.deepEqual(capabilities.validateCall('browser_shortcuts', { action: 'record_status' }), {
       action: 'record_status',
     });

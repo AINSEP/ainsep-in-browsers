@@ -4,14 +4,15 @@ import { localizedNotice, localizedStatus } from './panel-status-copy.js';
 import { rememberCardFocus } from './panel-focus.js';
 import { prependIcon } from './panel-icons.js';
 import { bindInlineEditor, bindShortcutEditor } from './shortcut-editor.js';
+import { addressPrefix } from '../urls.js';
 
-// The same minute intervals back the persisted workflow schedules.
+// Common intervals in minutes. Any other whole number is entered as a custom one.
 const frequencies = [[0, 'scheduleUnscheduled'], [60, 'scheduleHourly'], [1440, 'scheduleDaily'], [10080, 'scheduleWeekly']];
 
 /**
  * @typedef {object} WorkflowPanelOptions
  * @property {Document} [document]
- * @property {(name: string, value: number) => HTMLOptionElement} [makeOption]
+ * @property {(name: string, value: number | string) => HTMLOptionElement} [makeOption]
  * @property {(form: HTMLFormElement) => Record<string, FormDataEntryValue>} [readForm]
  * @property {(message: string) => boolean} [confirm]
  * @property {(type: string, fields?: object) => Promise<unknown>} [send]
@@ -91,31 +92,69 @@ function renderWorkflowGroups($, items, cards) {
   setPanelText($('page-check-count'), 'savedChecks', { count: checks.length });
 }
 
-function scheduleField({ document, makeOption, send, notice }, item) {
-  const label = document.createElement('label');
-  label.className = 'schedule-field';
-  const title = document.createElement('span');
-  setPanelText(title, 'schedule');
-  const frequency = document.createElement('select');
-  frequency.setAttribute('aria-label', t('scheduleFor', { name: item.name }));
-  for (const [minutes, name] of frequencies) frequency.add(makeOption(t(name), minutes));
-  let saved = String(item.minutes ?? 0);
+const isPreset = (minutes) => frequencies.some(([value]) => value === minutes);
+
+function showSchedule({ frequency, interval }, minutes) {
+  const preset = isPreset(minutes);
+  frequency.value = preset ? String(minutes) : 'custom';
+  interval.hidden = preset;
+  interval.value = preset ? '' : String(minutes);
+}
+
+function scheduleSaver({ send, notice }, item, controls) {
+  let saved = item.minutes ?? 0;
   let latest = 0;
-  frequency.value = saved;
-  frequency.dataset.focusControl = 'schedule';
-  frequency.onchange = async () => {
+  showSchedule(controls, saved);
+  return async (minutes) => {
     const request = ++latest;
-    const selected = frequency.value;
     try {
-      await send('workflow-schedule', { workflowId: item.id, minutes: Number(selected) });
-      saved = selected;
+      await send('workflow-schedule', { workflowId: item.id, minutes });
+      saved = minutes;
       notice();
     } catch (error) {
-      if (request === latest) frequency.value = saved;
+      if (request === latest) showSchedule(controls, saved);
       notice(error);
     }
   };
-  label.append(title, frequency);
+}
+
+function intervalInput(document, item) {
+  const interval = document.createElement('input');
+  interval.type = 'number';
+  interval.min = '1';
+  interval.step = '1';
+  interval.setAttribute('aria-label', t('scheduleMinutesFor', { name: item.name }));
+  interval.dataset.focusControl = 'scheduleMinutes';
+  return interval;
+}
+
+function frequencySelect({ document, makeOption }, item) {
+  const frequency = document.createElement('select');
+  frequency.setAttribute('aria-label', t('scheduleFor', { name: item.name }));
+  for (const [minutes, name] of frequencies) frequency.add(makeOption(t(name), minutes));
+  frequency.add(makeOption(t('scheduleCustom'), 'custom'));
+  frequency.dataset.focusControl = 'schedule';
+  return frequency;
+}
+
+function scheduleField(ui, item) {
+  const label = ui.document.createElement('label');
+  label.className = 'schedule-field';
+  const title = ui.document.createElement('span');
+  setPanelText(title, 'schedule');
+  const frequency = frequencySelect(ui, item);
+  const interval = intervalInput(ui.document, item);
+  const save = scheduleSaver(ui, item, { frequency, interval });
+  frequency.onchange = async () => {
+    interval.hidden = frequency.value !== 'custom';
+    if (interval.hidden) await save(Number(frequency.value));
+    else interval.focus();
+  };
+  // An emptied field is not zero: only the Unscheduled choice removes a schedule.
+  interval.onchange = async () => {
+    if (interval.value) await save(Number(interval.value));
+  };
+  label.append(title, frequency, interval);
   return label;
 }
 
@@ -125,7 +164,7 @@ function itemDetails(document, item) {
   title.textContent = item.name;
   const source = document.createElement('p');
   source.className = 'secondary';
-  source.textContent = item.origin + item.path;
+  source.textContent = addressPrefix(item.origin) + item.path;
   const avatar = document.createElement('span');
   avatar.className = 'tab-avatar';
   prependIcon(avatar, item.kind === 'recipe' ? 'flow' : 'tab');
@@ -228,7 +267,8 @@ function workflowStatus(item, running) {
   if (item.due) return t('workflowReady');
   if (item.outcome?.copy) return formatWorkflowCopy(item.outcome.copy);
   const status = item.outcome?.status ?? '';
-  if (status === 'Phrase found.' || status === 'Phrase not found in the first 80,000 page characters.') {
+  // Outcomes saved by earlier versions name a character limit after "not found".
+  if (status === 'Phrase found.' || status.startsWith('Phrase not found')) {
     const message = checkMessage(status === 'Phrase found.');
     return t(message.key, message.values);
   }
@@ -298,7 +338,6 @@ function replayField(document, { step, index }) {
   const input = document.createElement('input');
   input.name = String(index);
   input.required = true;
-  input.maxLength = 2048; // Replay text has the same length limit as a recorded type step.
   input.autocomplete = 'off';
   label.append(title, input);
   return label;

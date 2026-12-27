@@ -4,9 +4,11 @@ import {
   captureImage,
   captureOnce,
   captureViewport,
+  closingOnFailure,
   fullPageClip,
   maskCapture,
   renderCapture,
+  stitchCapture,
   validateRegion,
   verifyCaptureGeometry,
   visibleRegion,
@@ -38,13 +40,19 @@ async function captureFrame(api, target, frame) {
   const clipped = visibleRegion(before.selection ?? selection, viewport);
   const { clip, options } = captureRect(before, viewport, { fullPage, settings });
   verify();
-  const { x, y, width, height } = clip;
-  const dataUrl = await api.tabs.captureTab(tabId, { format: 'png', rect: { x, y, width, height }, ...options });
-  verify();
-  const { picture: finalPicture, ...after } = await mask('finish');
-  verify();
-  verifyCaptureGeometry(before, after);
-  const bitmap = await decodeDataUrl(dataUrl);
+  const capture = async ({ x, y, width, height }) => {
+    const rect = { x, y, width, height };
+    const dataUrl = await api.tabs.captureTab(tabId, { format: 'png', rect, ...options });
+    verify();
+    return decodeDataUrl(dataUrl);
+  };
+  const bitmap = await (fullPage ? stitchCapture(clip, options.scale, capture) : capture(clip));
+  const finalPicture = await closingOnFailure(bitmap, async () => {
+    const { picture, ...after } = await mask('finish');
+    verify();
+    verifyCaptureGeometry(before, after);
+    return picture;
+  });
   const rendered = await renderCapture(bitmap, { fullPage, before, clip, clipped, imageBytes, verify, settings });
   return captureImage({ ...rendered, viewport, clipped }, { fullPage, before, initialPicture, finalPicture });
 }

@@ -6,12 +6,12 @@ import { continueSession } from './session-keys.js';
 import { record, share, TabReleasedError } from './sessions.js';
 import { wakeTab } from './sleeping-tabs.js';
 
-// A long tab strip must not crowd out the rest of the reply. A query reaches the tabs past this point.
-const listedTabs = 50;
-// Enough to recognize a page. Some sites put whole messages in the title.
-const titleLength = 160;
+// A long tab strip must not crowd out the rest of the reply. An offset or a query reaches the tabs past this point.
+const listedTabs = 200;
+// Enough for any real title. Some sites put whole messages in it.
+const titleLength = 1_000;
 
-export async function listOpenTabs(context, owner, { query = '' }) {
+export async function listOpenTabs(context, owner, { query = '', offset = 0 }) {
   const words = searchable(query).split(' ');
   const { browser } = context;
   const [open, current] = await Promise.all([browser.openTabs(), browser.activeTab?.().catch(() => undefined)]);
@@ -19,13 +19,19 @@ export async function listOpenTabs(context, owner, { query = '' }) {
   const found = open
     .filter((tab) => webUrl(tab.url) && matches(tab, words))
     .sort((a, b) => Number(active(b)) - Number(active(a)) || lastUsed(b) - lastUsed(a));
-  const omitted = Math.max(0, found.length - listedTabs);
+  const end = offset + listedTabs;
   return {
-    tabs: found.slice(0, listedTabs).map((tab) => describe(context, owner, { ...tab, active: active(tab) })),
-    ...(omitted && { omitted, next: 'Pass a query to search the titles and addresses of every open tab.' }),
+    tabs: found.slice(offset, end).map((tab) => describe(context, owner, { ...tab, active: active(tab) })),
+    ...rest(found.length, end),
     paused: context.paused,
     untrustedPageContent: true,
   };
+}
+
+function rest(total, end) {
+  if (total <= end) return {};
+  const next = 'Pass nextOffset as offset to list more tabs, or a query to search every title and address.';
+  return { omitted: total - end, nextOffset: end, next };
 }
 
 // Any run of white space separates words, so a query also matches across a title's line breaks.
@@ -52,7 +58,7 @@ function describe({ tabs, clients }, owner, { id, title = '', url, windowId, act
   };
 }
 
-// The agent takes the tab directly. Only another agent's work in the same tab stands in the way.
+// The agent takes the tab directly, also from another agent. Only the person's take-over stands in the way.
 export async function takeOpenTab(context, owner, { input: { tabId }, signal }) {
   const claim = await claimOpenTab(context, owner, { tabId, signal });
   const { tab } = claim;
@@ -91,7 +97,7 @@ const takenTab = ({ id, title = '', url }) => ({
 async function claimOpenTab(context, owner, { tabId, signal = undefined }) {
   const { browser, tabs, stopEpoch } = context;
   const held = tabs.get(tabId);
-  assertNoOtherAgent(context, owner, held);
+  assertNotTakenOver(context, owner, held);
   const tab = await findTab(browser, tabId);
   const url = webUrl(tab.url);
   if (!url) throw new Error('That tab does not show a web page that AINSEP can use.');
@@ -113,10 +119,11 @@ async function claimOpenTab(context, owner, { tabId, signal = undefined }) {
   return { tab: shared.tab, state: shared.grant };
 }
 
-function assertNoOtherAgent({ clients }, owner, held) {
-  if (!held?.agent || held.owner === owner) return;
+// Moving an agent's tab ends its handoff, which must not undo the person's Take over.
+function assertNotTakenOver({ clients }, owner, held) {
+  if (!held?.agent || held.owner === owner || !held.handoff?.byPerson) return;
   throw new BrowserToolError(
-    `${clients.get(held.owner)} is using that tab. Choose another tab or open the page with browser_open.`,
+    `The user took over that tab from ${clients.get(held.owner)}. Wait until they click Continue, or choose another tab.`,
     toolFailures.noAccess,
   );
 }

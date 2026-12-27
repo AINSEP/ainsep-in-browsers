@@ -151,7 +151,7 @@ test('a new background restores an opted-in named profile and supports a one-ste
 
 test('Firefox caps recurring backoff and never accepts an invalid protocol version', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
-  const { native, events, ports, alarms } = setup({}, { platform: 'firefox', rejectSession: true });
+  const { native, events, ports, alarms } = setup({}, { platform: 'firefox' });
   t.after(() => native.setEnabled(false));
   const opening = once(events, 'port');
   await native.restore();
@@ -160,8 +160,6 @@ test('Firefox caps recurring backoff and never accepts an invalid protocol versi
   first.receive({ type: 'session-start', owner: 'too-early' });
   sayHello(first);
   first.receive({ type: 'ready-confirmed', version: bridgeVersion });
-  first.receive({ type: 'session-start', owner: 'refused' });
-  assert.equal(first.messages.at(-1).type, 'session-rejected');
 
   first.error = { message: 'The Firefox host closed.' };
   first.disconnect();

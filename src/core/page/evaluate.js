@@ -1,6 +1,5 @@
 // The only page function that runs requested JavaScript from a string. browser_evaluate exists so that an
-// agent can run page JavaScript after the user approves each script, like typing it into the DevTools
-// console. The Semgrep rule ainsep-page-requested-script-scope keeps its definition in this file.
+// agent can run page JavaScript, like typing it into the DevTools console. The Semgrep rule ainsep-page-requested-script-scope keeps its definition in this file.
 // It runs in the page's main world and is serialized into the page, so it must stay self-contained.
 async function evaluateRequestedPageScript(expression, handoff) {
   // Object.prototype.toString returns "[object Tag]". The tag starts at index 8 and ends before the last character.

@@ -44,7 +44,7 @@ async function pagesFixture(t, { read = () => {} } = {}) {
   // A page with an open dialog never answers. Only its own time limit ends the read.
   const neverAnswers = () =>
     new Promise(() => {
-      setImmediate(() => [...timers].filter(({ delay }) => delay === 10_000).forEach(({ callback }) => callback()));
+      setImmediate(() => [...timers].filter(({ delay }) => delay === 45_000).forEach(({ callback }) => callback()));
     });
   return { ...fixture, pages, reads, load, open, neverAnswers };
 }
@@ -70,13 +70,17 @@ test('several addresses are opened and read in one call, and reported in the ord
     text: `Text of ${urls[0]}`,
     untrustedPageContent: true,
   });
-  assert.deepEqual(new Set(reads.map(({ maxChars }) => maxChars)), new Set([3200]), 'share the text between the pages');
+  assert.deepEqual(
+    new Set(reads.map(({ maxChars }) => maxChars)),
+    new Set([12_800]),
+    'share the text between the pages',
+  );
   assert.equal(load.most, 4, 'load a few pages at a time');
 });
 
 test('each page keeps a useful amount of text, and the caller can choose the length', async (t) => {
   const { open, reads } = await pagesFixture(t);
-  await open({ urls: addresses(40), read: 'text' });
+  await open({ urls: addresses(200), read: 'text' });
   assert.equal(reads.at(-1).maxChars, 1000);
   await open({ urls: addresses(2), read: 'text', maxChars: 5000 });
   assert.equal(reads.at(-1).maxChars, 5000);
@@ -96,7 +100,7 @@ test('a page that fails is reported on its own and the others are still read', a
   const access = browser.hasAccess;
   browser.hasAccess = async (url) => url.hostname !== 'denied.test' && access(url);
   const [stuck, denied, good] = [`${site}/stuck`, 'https://denied.test/', `${site}/good`];
-  const { complete, entries } = await open({ urls: [stuck, 'file:///fixture', denied, good], read: 'text' });
+  const { complete, entries } = await open({ urls: [stuck, 'chrome://settings', denied, good], read: 'text' });
   assert.equal(complete, false);
   assert.deepEqual(entries[0], {
     page: 1,
@@ -113,7 +117,7 @@ test('a page that fails is reported on its own and the others are still read', a
     url: '',
     opened: false,
     shared: false,
-    error: 'Open an HTTP(S) web page.',
+    error: 'Open a page the browser allows.',
   });
   assert.equal(entries[2].url, denied);
   assert.equal(entries[2].opened, true);
@@ -150,7 +154,7 @@ test('one address can be opened and read, and is reported at the address it ende
     return lookup(id);
   };
   const reply = await open({ url: `${site}/start`, read: 'text', maxChars: 2000 });
-  assert.equal(reply.url, `${site}/landing`);
+  assert.equal(reply.url, `${site}/landing?private=1`);
   assert.equal(reply.text, `Text of ${site}/landing?private=1`);
   assert.deepEqual(reads, [{ id: 100, maxChars: 2000 }]);
 });

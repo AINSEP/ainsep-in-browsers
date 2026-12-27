@@ -96,8 +96,9 @@ function isCalendarDate(date) {
 
 function checkRecords({ kind, item, within, columns, start }) {
   if (kind !== 'records') {
-    if ([item, within, columns, start].some((value) => value !== undefined))
-      throw new Error('Use item, within, columns and start only with records.');
+    if ([item, within, columns].some((value) => value !== undefined))
+      throw new Error('Use item, within and columns only with records.');
+    if (kind === 'title' && start !== undefined) throw new Error('A title has no later parts. Leave out start.');
     return;
   }
   if (!item || !columns) throw new Error('Records need an item selector and columns.');
@@ -116,7 +117,7 @@ function checkCollection({ fields, scroll, timeoutMs }) {
 }
 
 const consoleActions = {
-  read: { optional: ['pattern', 'onlyErrors', 'limit', 'clear', 'after', 'source'] },
+  read: { optional: ['pattern', 'onlyErrors', 'limit', 'offset', 'clear', 'after', 'source'] },
   subscribe: { optional: ['pattern', 'onlyErrors', 'after', 'source'] },
   unsubscribe: { required: ['subscriptionId'] },
   setLogpoint: { required: ['logpoint'] },
@@ -132,7 +133,7 @@ function checkTabAction(input, actions, fallback) {
 }
 
 const networkActions = {
-  list: { optional: ['urlPattern', 'limit', 'clear', 'detail'] },
+  list: { optional: ['urlPattern', 'limit', 'offset', 'clear', 'detail'] },
   get: { required: ['requestId'], optional: ['output', 'saveAs'] },
   har: { optional: ['urlPattern', 'output', 'saveAs'] },
   route: { required: ['route'] },
@@ -144,24 +145,27 @@ const networkActions = {
 const storageLists = { optional: ['frameId', 'cursor', 'limit'] };
 const cookieEntry = { optional: ['frameId', 'key', 'cookieId'] };
 const webStorageEntry = { optional: ['frameId'], required: ['key'] };
+// A stored value can be longer than one reply, so reading one accepts a text page.
+const storageRead = ({ optional, ...rule }) => ({ ...rule, optional: [...optional, 'offset', 'maxChars'] });
+
 const storageActions = {
   cookies: {
     list: storageLists,
-    get: cookieEntry,
+    get: storageRead(cookieEntry),
     delete: cookieEntry,
     set: { optional: ['frameId'], required: ['cookie'] },
     clear: { optional: ['frameId'] },
   },
   web: {
     list: storageLists,
-    get: webStorageEntry,
+    get: storageRead(webStorageEntry),
     delete: webStorageEntry,
     set: { optional: ['frameId'], required: ['key', 'value'] },
     clear: { optional: ['frameId'] },
   },
   indexedDB: {
     list: { optional: [...storageLists.optional, 'database', 'store', 'index'] },
-    get: { optional: ['frameId'], required: ['database', 'store', 'idbKey'] },
+    get: storageRead({ optional: ['frameId'], required: ['database', 'store', 'idbKey'] }),
     set: { optional: ['frameId', 'idbKey'], required: ['database', 'store', 'json'] },
     delete: { optional: ['frameId'], required: ['database', 'store', 'idbKey'] },
     clear: { optional: ['frameId'], required: ['database', 'store'] },
@@ -207,6 +211,7 @@ const settingsActions = {
   set_language: { required: ['language'] },
   set_appearance: { required: ['appearance'] },
   set_alerts: { required: ['enabled'] },
+  set_model: { optional: ['keyId', 'model', 'effort'] },
   follow: { required: ['enabled'], optional: ['agentId'] },
   set_group_name: { required: ['name'] },
   stop_agent: { required: ['agentId'] },
@@ -284,10 +289,15 @@ export const toolChecks = {
     if (color && highlight !== 'show') throw new Error('Use color only when showing a highlight.');
   },
   browser_hover: requireElementTarget,
+  browser_snapshot(input) {
+    if (input.cursor && Object.hasOwn(input, 'includeText'))
+      throw new Error('Continue a snapshot with only its cursor.');
+  },
   browser_find(input) {
     const modes = [input.query, input.pattern, input.selector].filter((value) => value !== undefined);
     if (modes.length !== 1) throw new Error('Choose one query, pattern or CSS selector.');
     if (input.ref && input.selector) throw new Error('Use ref only to scope a query or pattern.');
+    if (input.selector && input.offset) throw new Error('Use offset only with a query or pattern.');
     if (input.ref && Object.hasOwn(input, 'frameId')) throw new Error('Choose an element or a frame to search.');
     if (input.pattern) validateSearchPattern(input.pattern);
   },
@@ -344,9 +354,6 @@ export const toolChecks = {
   browser_press(input) {
     if (!input.native && (!keys.includes(input.key) || Object.hasOwn(input, 'shift')))
       throw new Error('This key or modifier requires native input.');
-    if (input.shift && !['Tab', 'Home', 'End', ...keys.filter((key) => key.startsWith('Arrow'))].includes(input.key)) {
-      throw new Error('Shift is available with Tab, arrows, Home and End.');
-    }
   },
   browser_upload(input) {
     if (input.chooser && input.drop) throw new Error('Choose chooser or drop.');
@@ -461,6 +468,9 @@ export const toolChecks = {
   browser_settings(input) {
     checkActionFields(input, settingsActions);
     if (input.action === 'set_profile') validateProfileAlias(input.profile);
+    if (input.action === 'set_model' && input.model === undefined && input.effort === undefined) {
+      throw new BrowserToolError('Pass model, effort or both.', toolFailures.invalidCombination);
+    }
   },
   browser_history(input) {
     const { action, startTime, endTime } = input;

@@ -8,10 +8,10 @@ const openMs = 1500;
 const searchMs = 3000;
 // Drawing the next part of a long list needs no request.
 const drawMs = 600;
-// Enough parts for a list of several thousand options.
-const maxScrolls = 200;
-// Options named in a failure, so the agent can choose again without a snapshot.
-const maxNamed = 20;
+// Ends a list that keeps growing as it scrolls. It is enough parts for tens of thousands of options.
+const maxScrolls = 5000;
+// Options named in a failure, so the agent can choose again without a snapshot. This many still fit in one reply.
+const maxNamed = 10_000;
 
 /**
  * Finishes a selection in a scripted dropdown or calendar that the action has opened.

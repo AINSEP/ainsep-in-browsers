@@ -25,7 +25,7 @@ async function dispatchWheel({ send, sendApproved }, { guard, point, delta }) {
   await sendApproved('Input.dispatchMouseEvent', { type: 'mouseWheel', ...position, deltaX: delta.x, deltaY: delta.y });
   return {
     dispatched: true,
-    observed: 'Chrome received the approved wheel scroll. Check the page for its new position.',
+    observed: 'Chrome received the wheel scroll. Check the page for its new position.',
   };
 }
 

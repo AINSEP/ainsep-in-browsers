@@ -3,6 +3,42 @@ import test from 'node:test';
 import { agentGlowCss, renderAgentGlow } from '../../../src/core/page/agent-glow.js';
 import { createWebExtensionBrowser } from '../../../src/webext/browser.js';
 
+test('large upload files are staged on the document in pieces before the action', async () => {
+  const piece = 16 * 1024 * 1024;
+  const requests = [];
+  const executeScript = async (request) => {
+    requests.push(request);
+    return [{ documentId: 'doc', result: { dispatched: true } }];
+  };
+  const adapter = createWebExtensionBrowser({ scripting: { executeScript } });
+  const files = [
+    { name: 'large.bin', mimeType: 'application/octet-stream', data: 'A'.repeat(piece + 4) },
+    { name: 'empty.txt', mimeType: 'text/plain', data: '' },
+  ];
+  assert.deepEqual(await adapter.runInPage(7, 'doc', { kind: 'act', files }), { dispatched: true });
+  assert.deepEqual(
+    requests.slice(0, -1).map(({ args: [{ index, piece: part, data }] }) => [index, part, data.length]),
+    [
+      [0, 0, piece],
+      [0, 1, 4],
+      [1, 0, 0],
+    ],
+  );
+  assert.ok(requests.every(({ target }) => target.documentIds[0] === 'doc'));
+  assert.deepEqual(
+    requests.at(-1).args[0].files,
+    files.map(({ name, mimeType }) => ({ name, mimeType })),
+  );
+});
+
+test('a file named without its bytes goes to the page in one call', async (t) => {
+  const executeScript = t.mock.fn(async () => [{ documentId: 'doc', result: { label: 'Attach' } }]);
+  const adapter = createWebExtensionBrowser({ scripting: { executeScript } });
+  const operation = { kind: 'inspect', files: [{ name: 'notes.txt', mimeType: 'text/plain' }] };
+  assert.deepEqual(await adapter.runInPage(7, 'doc', operation), { label: 'Attach' });
+  assert.equal(executeScript.mock.callCount(), 1);
+});
+
 test('the shared browser adapter returns original frame data when constructed without options', async (t) => {
   const frames = [{ frameId: 0, documentId: 'doc', documentLifecycle: 'active' }];
   const getAllFrames = t.mock.fn(async () => frames);
@@ -117,6 +153,19 @@ test('the shared browser adapter stops early for a file of another kind', async 
   }
 });
 
+test('a file of a private tab is never read with the sign-ins of the normal profile', async (t) => {
+  const executeScript = async () => {
+    throw new Error('This page cannot be scripted');
+  };
+  const api = { tabs: { get: async () => ({ incognito: true }) }, scripting: { executeScript } };
+  const { readFile } = createWebExtensionBrowser(api);
+  const fetchFile = t.mock.method(globalThis, 'fetch', async () => new Response(Uint8Array.of(7)));
+  const accepts = { otherTypes: /^text/, startBytes: 1, start: () => true };
+  const file = await readFile('https://site.test/file', { maxBytes: 9, accepts, tabId: 5 });
+  assert.deepEqual(file, Uint8Array.of(7));
+  assert.equal(fetchFile.mock.calls[0].arguments[1].credentials, 'omit');
+});
+
 test('file access follows the browser setting and open web pages get the context menu listener', async (t) => {
   const contains = t.mock.fn(async () => true);
   const query = t.mock.fn(async () => [{ id: 1 }, { id: 2, discarded: true }, { id: 3 }]);
@@ -130,6 +179,11 @@ test('file access follows the browser setting and open web pages get the context
     scripting: { executeScript },
   });
   assert.equal(await browser.hasAccess(new URL('file:///report.html')), false);
+  assert.equal(
+    await browser.hasAccess(new URL('data:text/plain,fixture')),
+    true,
+    'leave other addresses to the browser',
+  );
   assert.equal(contains.mock.callCount(), 0);
   assert.equal(await browser.hasAccess(new URL('https://fixture.test/')), true);
   await browser.injectContextPointers();

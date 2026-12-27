@@ -32,7 +32,8 @@ function fixture() {
         events.push({ type: 'capture-open', tabId, documentId });
         if (state.onCaptureAbort) signal.addEventListener('abort', state.onCaptureAbort, { once: true });
         return {
-          async frame(currentDocument, readPointer) {
+          async frame(currentDocument, readPointer, currentOrigin) {
+            state.frameOrigin = currentOrigin;
             state.duringFrame?.();
             const pointer = await readPointer?.();
             if (state.failure) throw state.failure;
@@ -129,7 +130,7 @@ test('navigation-following clips resume only after the original grant and new do
     ['start', 'first'], ['read', 'first'], ['start', 'second'], ['read', 'second'],
   ]);
   recorder.navigation(tabId);
-  now += 8_001;
+  now += 300_001;
   await assert.rejects(recorder.frame(panel, id), /did not load in time/);
   assert.deepEqual(events.slice(-2), [{ type: 'pointer', kind: 'stop', tabId, documentId: 'second' }, { type: 'capture-close' }]);
   assert.equal(recorder.active(), false);
@@ -255,15 +256,13 @@ test('a recording releases partial setup on call cancellation and detaches after
   await assert.rejects(recorder.start({ ...configuration, signal: call.signal }), { name: 'AbortError' });
 });
 
-test('recording declines a new origin and retries when either badge update races navigation', async (t) => {
+test('recording retries when either badge update races navigation, and follows the tab to another site', async (t) => {
   t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1_000 });
   const { recorder, state } = fixture();
   t.after(() => recorder.stopAll());
   const { id } = await recorder.start({ ...configuration, followNavigation: true });
   recorder.navigation(tabId);
-  state.origin = 'https://foreign.test';
-  assert.deepEqual(await recorder.frame(panel, id), { skipped: true }, 'reject a different origin on the same grant');
-  state.origin = origin;
+  state.origin = 'https://other.test';
   state.onBadgeColor = () => recorder.navigation(tabId);
   assert.deepEqual(await recorder.frame(panel, id), { skipped: true }, 'skip if navigation races badge color');
   state.onBadgeColor = undefined;
@@ -272,6 +271,7 @@ test('recording declines a new origin and retries when either badge update races
   state.onBadge = undefined;
   state.documentId = 'second';
   assert.equal((await recorder.frame(panel, id)).data, 'second', 'capture resumes once the new scope stays stable');
+  assert.equal(state.frameOrigin, 'https://other.test', 'masking uses the site now in the tab');
 });
 
 test('a new navigation queued after the badge update skips the frame before capture', async (t) => {
@@ -325,7 +325,7 @@ test('a persistent scope mismatch explains why navigation could not resume', asy
   recorder.navigation(tabId);
   state.grant = 'other';
   assert.deepEqual(await recorder.frame(panel, id), { skipped: true });
-  t.mock.timers.tick(8001);
+  t.mock.timers.tick(300_001);
   await assert.rejects(recorder.frame(panel, id), /grant changed/);
   assert.equal(recorder.active(), false);
 });

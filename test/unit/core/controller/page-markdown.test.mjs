@@ -8,7 +8,7 @@ const content = (text, page = {}) => ({ title: 'Fixture', source: 'main', tokens
 
 test('Markdown page text joins the main content and the embedded frames', async (t) => {
   const reads = [];
-  const { root, child, call, panel } = await controllerFixture(t, {
+  const { root, child, call } = await controllerFixture(t, {
     browser: {
       async runInPage(id, documentId, operation) {
         reads.push({ id, documentId, operation });
@@ -36,7 +36,6 @@ test('Markdown page text joins the main content and the embedded frames', async 
       operation: { kind: 'read-content', origin: otherOrigin, embedded: true },
     },
   ]);
-  assert.deepEqual(panel().approvals, [], 'a read asks for no approval');
 });
 
 test('long Markdown continues from the next offset, and a frame without text adds nothing', async (t) => {
@@ -65,9 +64,9 @@ test('frames that fail or stall are counted, and the page is still read', async 
   state.frames.push({ ...child, frameId: 4, documentId: 'stalled' });
   const reading = call('browser_page_text', { format: 'markdown' });
   // The deadline starts once the main document has answered.
-  while (![...timers.keys()].some(({ delay }) => delay === 3000)) await setImmediate();
+  while (![...timers.keys()].some(({ delay }) => delay === 30_000)) await setImmediate();
   await setImmediate();
-  for (const [{ delay }, expire] of timers) if (delay === 3000) expire();
+  for (const [{ delay }, expire] of timers) if (delay === 30_000) expire();
   const { text, skippedFrames } = await reading;
   assert.deepEqual({ text, skippedFrames }, { text: 'Main text', skippedFrames: 2 });
 });

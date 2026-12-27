@@ -109,23 +109,22 @@ test('MCP ignores a matching call ID before the call is assigned to the channel'
   }
 });
 
-test('MCP limits pending calls and cancels a request before it reaches the socket', async (t) => {
+test('MCP accepts every pending call and cancels a request before it reaches the socket', async (t) => {
   const { tool, send, channels, replies } = fixture(t);
-  for (let id = 1; id <= 12; id++) tool(id);
+  for (let id = 1; id <= 13; id++) tool(id);
   tool(13);
   assert.deepEqual(
     replies.get(13)?.result,
-    toolError('Too many pending calls or duplicate request ID.'),
-    'a thirteenth call is refused before connect',
+    toolError('Duplicate request ID.'),
+    'a repeated request ID is refused before connect',
   );
   send({ method: 'notifications/initialized' });
   send({ method: 'notifications/cancelled' });
   send({ method: 'notifications/cancelled', params: { requestId: 1 } });
-  tool(14);
   const [channel] = channels;
   channel.emit('connect');
   await settle();
-  assert.equal(channel.sent.length, 12, 'the cancelled request frees one slot');
+  assert.equal(channel.sent.length, 12, 'the cancelled request is not sent');
   assert.equal(
     channel.sent.every(({ type }) => type === 'call'),
     true,
@@ -315,13 +314,14 @@ test('legacy MCP preserves text and reports oversized results and empty errors',
   assert.deepEqual(await answer(replies, 2), toolError(''));
   channel.receive({ id: channel.sent[2].id });
   assert.equal(replies.get(3).result.content[0].text, '{}');
-  channel.receive({ id: channel.sent[3].id, result: { text: '"'.repeat(90000) } });
+  channel.receive({ id: channel.sent[3].id, result: { text: '"'.repeat(300_000) } });
   assert.equal((await answer(replies, 4)).isError, true);
 });
 
 test('oversized error IDs fall back to null and shutdown suppresses queued input', async (t) => {
   const { send, replies, input, mcp } = fixture(t);
-  send({ id: 'x'.repeat(262080), method: 'unknown' });
+  // The request still fits one 1 MiB message, and its error reply does not.
+  send({ id: 'x'.repeat(1024 * 1024 - 64), method: 'unknown' });
   assert.equal(replies.get(null).error.code, -32601);
   mcp.close();
   input.emit('data', encodeMessage({ jsonrpc: '2.0', id: 5, method: 'ping' }));

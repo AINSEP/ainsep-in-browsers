@@ -15,7 +15,7 @@ import {
 const image = { mimeType: 'image/jpeg', data: 'YXBwcm92ZWQ=' };
 const imageUrl = `data:${image.mimeType};base64,${image.data}`;
 
-test('Chrome binds masked approval previews, screenshots, and recording controls to the panel channel', async (t) => {
+test('Chrome binds approval cards, screenshots, and recording controls to the panel channel', async (t) => {
   const ui = await panelDom(t, 'chrome');
   const clock = panelClock(t);
   const approval = {
@@ -23,16 +23,6 @@ test('Chrome binds masked approval previews, screenshots, and recording controls
     origin: 'https://fixture.test',
     label: 'Sidebar',
     description: 'Review screenshot',
-    preview: imageUrl,
-    points: [
-      { x: -1, y: 0 },
-      { x: 2, y: 0 },
-      { x: 0, y: -1 },
-      { x: 0, y: 2 },
-      { x: 0.25, y: 0.75 },
-      { x: 0, y: 1 },
-      { x: 1, y: 0 },
-    ],
   };
   let state = panelState({ active: undefined });
   let screenshotReply = { result: { image } };
@@ -96,23 +86,7 @@ test('Chrome binds masked approval previews, screenshots, and recording controls
     'Record a masked clip of the shared tab.',
     'The entry renders the visual recording controls',
   );
-  const layer = ui.node('reviews').querySelector('.capture-layer');
-  const preview = layer.querySelector('img');
-  assert.equal(preview.alt, 'Masked screenshot awaiting approval', 'The approval preview describes its pending status');
-  assert.equal(preview.src, imageUrl, 'The approval shows the provided masked image');
-  assert.deepEqual(
-    [...layer.querySelectorAll('.capture-point')].map((point) => [
-      point.style.left,
-      point.style.top,
-      point.getAttribute('aria-hidden'),
-    ]),
-    [
-      ['25%', '75%', 'true'],
-      ['0%', '100%', 'true'],
-      ['100%', '0%', 'true'],
-    ],
-    'Only in-range markers are positioned over the preview and hidden from assistive technology',
-  );
+  assert.equal(ui.node('reviews').querySelector('h2').textContent, 'Review screenshot');
   const [allow, decline] = ui.node('reviews').querySelectorAll('button');
   allow.click();
   decline.click();
@@ -146,7 +120,7 @@ test('Chrome binds masked approval previews, screenshots, and recording controls
   const link = block.querySelector('a');
   assert.equal(ui.node('pane-settings').hidden, false, 'The screenshot stays in Settings');
   assert.equal(ui.node('notice').hidden, true, 'Starting a capture clears the previous notice');
-  assert.equal(screenshot.alt, 'Approved masked screenshot', 'The captured image describes its approved status');
+  assert.equal(screenshot.alt, 'Masked screenshot', 'The captured image says it is masked');
   assert.equal(screenshot.src, imageUrl, 'The captured image is the approved data URL');
   assert.equal(link.href, imageUrl, 'The link downloads the same approved image');
   assert.equal(link.download, 'ainsep-screenshot.jpg', 'The link supplies the download filename');

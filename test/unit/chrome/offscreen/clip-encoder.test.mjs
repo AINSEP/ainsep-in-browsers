@@ -83,8 +83,8 @@ test('the offscreen encoder writes GIF dimensions, markers, and captions', async
   assert.equal(mimeType, 'image/gif');
   const gif = Buffer.from(await blobs.get(url).arrayBuffer());
   assert.equal(gif.length, bytes);
-  assert.equal(gif.readUInt16LE(6), 260);
-  assert.equal(gif.readUInt16LE(8), 130);
+  assert.equal(gif.readUInt16LE(6), 320);
+  assert.equal(gif.readUInt16LE(8), 160);
   await command('discard');
   assert.equal(blobs.size, 0);
   await command('discard');
@@ -116,8 +116,8 @@ test('the offscreen WebM encoder closes tracks and propagates encoder errors', a
   await command('start', { input: { format: 'webm', clicks: true, pointer: true } });
   await command('add', { frame });
   const recorderState = recorder();
-  recorderState.ondataavailable({ data: { size: 12 * 1024 * 1024 } });
-  await assert.rejects(command('add', { frame }), /size limit/);
+  recorderState.ondataavailable({ data: { size: 13 * 1024 * 1024 } });
+  await command('add', { frame });
   recorderState.state = 'inactive';
   recorderState.onerror();
   await assert.rejects(command('discard'), /WebM encoder stopped/);
