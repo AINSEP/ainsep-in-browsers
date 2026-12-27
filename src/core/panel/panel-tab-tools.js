@@ -1,5 +1,6 @@
 import { setPanelText, t } from './panel-copy.js';
 import { maxAttachmentBytes } from '../../protocol/limits.js';
+import { wholeOutline } from '../outline-pages.js';
 
 function bindAttachments({ $, window, send, readView, notice }) {
   $('attach').addEventListener('click', () => $('files').click());
@@ -61,7 +62,9 @@ function bindInspect({ $, document, send, readView, saveSnapshot, notice }) {
     inspecting = true;
     notice();
     try {
-      const { frames, skippedFrames } = await send('call', { name: 'browser_snapshot', args: { tabId } });
+      const { frames, skippedFrames } = await wholeOutline((more) =>
+        send('call', { name: 'browser_snapshot', args: { tabId, ...more } }),
+      );
       const view = readView();
       if (!matchesSnapshot(view?.active, active) || view.active.owner !== view.panel) return;
       const rows = frames.flatMap((frame) => frame.elements);

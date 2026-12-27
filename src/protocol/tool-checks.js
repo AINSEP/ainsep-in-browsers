@@ -284,6 +284,10 @@ export const toolChecks = {
     if (color && highlight !== 'show') throw new Error('Use color only when showing a highlight.');
   },
   browser_hover: requireElementTarget,
+  browser_snapshot(input) {
+    if (input.cursor && Object.hasOwn(input, 'includeText'))
+      throw new Error('Continue a snapshot with only its cursor.');
+  },
   browser_find(input) {
     const modes = [input.query, input.pattern, input.selector].filter((value) => value !== undefined);
     if (modes.length !== 1) throw new Error('Choose one query, pattern or CSS selector.');

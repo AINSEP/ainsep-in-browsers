@@ -504,20 +504,22 @@ export function operateOnDocument(operation) {
     return [...range.getClientRects()].some((rect) => rect.width > 0 && rect.height > 0);
   }
 
-  function excerpt() {
+  // A snapshot asks for more than the default, so the walk and the text of each node grow with it.
+  function excerpt(limit = 2400, nodeChars = 280) {
+    const scale = Math.ceil(limit / 2400);
     let result = '';
     let visited = 0;
     let textNodes = 0;
     for (const node of readableNodes(documentRoot)) {
       // Bound the work on pages with sparse text as well as the bytes returned in a snapshot.
-      if (++visited > 8000 || result.length >= 2400) break;
+      if (++visited > 8000 * scale || result.length >= limit) break;
       if (node.nodeType !== 3) continue;
-      if (++textNodes > 1000) break;
+      if (++textNodes > 1000 * scale) break;
       if (!readableText(node)) continue;
-      const value = clean(node.nodeValue, 280);
+      const value = clean(node.nodeValue, nodeChars);
       result = appendExcerpt(result, value);
     }
-    return clean(result, 2400);
+    return clean(result, limit);
   }
 
   function appendExcerpt(result, value) {
@@ -2736,12 +2738,12 @@ export function operateOnDocument(operation) {
   function snapshot() {
     const nodes = new Map();
     const elements = [];
-    let visited = 0;
+    let found = 0;
     let omitted = false;
     for (const el of readableNodes(documentRoot)) {
-      // A sparse page may never reach the element budget, so bound the traversal itself.
-      if (++visited > 20_000) { omitted = true; break; }
       if (!matchesControl(el, controlSelector) || !visible(el)) continue;
+      // The elements before the offset were in the earlier replies.
+      if (++found <= (operation.offset ?? 0)) continue;
       if (elements.length >= operation.maxElements) { omitted = true; break; }
       const info = description(el);
       const ref = `${operation.snapshotId}:${elements.length + 1}`;
@@ -2754,13 +2756,15 @@ export function operateOnDocument(operation) {
     return {
       title: clean(document.title), elements,
       omitted,
-      ...(operation.includeText ? { text: excerpt() } : {}),
+      ...(operation.includeText ? { text: excerpt(operation.textChars, operation.textChars) } : {}),
     };
   }
 
   function keepStableNodes(nodes) {
+    // A continued snapshot keeps the references that its earlier replies named.
+    const continued = operation.offset !== undefined;
     for (const [ref, entry] of globalThis.__ainsepDocumentNodes ?? []) {
-      if (entry.stable && entry.el.isConnected) nodes.set(ref, entry);
+      if ((continued || entry.stable) && entry.el.isConnected) nodes.set(ref, entry);
     }
     globalThis.__ainsepDocumentNodes = nodes;
   }
@@ -2771,7 +2775,7 @@ export function operateOnDocument(operation) {
       ref, role: info.role, label: info.sensitive && el.type !== 'file' ? 'Sensitive field' : label(el, labelPreviewChars, true),
       disabled: info.disabled, manual: info.sensitive && el.type !== 'file',
       ...(requiredField(el) && { required: true }),
-      ...(!info.sensitive && info.choices ? { options: info.choices.slice(0, 12).map(([label]) => label) } : {}),
+      ...(!info.sensitive && info.choices ? { options: info.choices.map(([label]) => label) } : {}),
       ...(!info.sensitive && info.checked !== undefined ? { checked: info.checked } : {}),
     };
   }

@@ -2,6 +2,7 @@ import { workflowPeriods } from '../protocol/tool-schemas.js';
 import { checkMessage } from './sidebar-check-copy.js';
 import { bindShortcuts } from './shortcuts.js';
 import { alertSidebar } from './alerts.js';
+import { wholeOutline } from './outline-pages.js';
 import { webUrl } from './urls.js';
 
 const storageKey = 'ainsepWorkflows';
@@ -478,11 +479,12 @@ async function replayNavigation({ controller, documentAt }, /** @type {ReplaySte
 async function replayAction({ controller, documentAt }, /** @type {ReplayStepOptions} */ { tabId, panel, item, step, currentSignal, values, index }) {
   const page = await documentAt(tabId, { origin: item.origin, signal: currentSignal, expectedPath: step.path });
   if (page.url.search || page.url.hash) throw new Error('The tab is outside the recorded page.');
-  const snapshot = await controller.call(panel, 'browser_snapshot', { args: { tabId }, signal: currentSignal });
+  const snapshot = await wholeOutline((more) =>
+    controller.call(panel, 'browser_snapshot', { args: { tabId, ...more }, signal: currentSignal }));
   const roots = snapshot.frames.filter(({ frameId }) => frameId === 0);
   const matches = roots.flatMap(({ elements }) => elements)
     .filter(({ role, label }) => role === step.role && label === step.label);
-  if (matches.length !== 1 || roots.some(({ omitted }) => omitted)) {
+  if (matches.length !== 1 || roots.at(-1)?.omitted) {
     throw new Error(`A unique target could not be verified for “${step.label}”.`);
   }
   const args = { tabId, ref: matches[0].ref };

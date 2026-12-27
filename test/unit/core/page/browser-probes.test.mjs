@@ -1658,12 +1658,19 @@ test('snapshot and extraction cap node traversal and the number of returned refe
   const limited = snapshot();
   assert.equal(limited.elements.length, 1, 'reports at most the requested number of elements');
   assert.equal(limited.omitted, true, 'a second eligible element marks the snapshot incomplete');
+  const rest = operate('snapshot', { snapshotId: 'next', maxElements: 1, offset: 1 });
+  assert.deepEqual(
+    [rest.elements.map(({ label }) => label), rest.omitted],
+    [['Second'], false],
+    'an offset continues after the earlier elements',
+  );
+  assert.equal(operate('read-ref', { ref: limited.elements[0].ref }).label, 'First', 'earlier references stay usable');
   const comment = { nodeType: 8 };
   document.body.childNodes = [...Array(20_000).fill(comment), ...document.body.childNodes];
   assert.deepEqual(
-    snapshot(),
-    { title: 'Fixture [masked]', elements: [], omitted: true, text: '' },
-    'ends the snapshot before reaching controls beyond the node budget',
+    snapshot().elements.map(({ label }) => label),
+    ['First'],
+    'reaches controls after any number of other nodes',
   );
   const fields = [
     { name: 'prose', kind: 'text' },
@@ -1693,6 +1700,8 @@ test('snapshot text stops before prose beyond the excerpt node and length budget
     Array(9).fill('a'.repeat(280)).join(' ').slice(0, 2400),
     'stops collecting runs once enough characters have been read',
   );
+  const longer = operate('snapshot', { snapshotId: 'long-text', maxElements: 1, includeText: true, textChars: 6000 });
+  assert.ok(longer.text.endsWith('Past the character budget'), 'a snapshot can ask for more text');
 });
 
 test('workflow checks match a masked title, rendered body, or a visible reference', (t) => {
