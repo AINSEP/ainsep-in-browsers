@@ -230,6 +230,29 @@ test('a screenshot point is clicked once its payment card is accepted, however l
   assert.equal((await clicked).dispatched, true);
 });
 
+test('only a picture gesture that presses something is checked for deleting', async (t) => {
+  const capture = { screenshot: async () => masked };
+  const pointer = async ({ start }) => {
+    await start();
+    return { dispatched: true };
+  };
+  const env = await controllerFixture(t, { capture, nativeInput: { pointer } });
+  const { browser, call } = env;
+  nativePage(browser);
+  const page = browser.runInPage;
+  const checked = [];
+  browser.runInPage = async (tab, documentId, input) => {
+    if (input.kind === 'picture-point') checked.push(input.passive);
+    return page(tab, documentId, input);
+  };
+  const { screenshotId } = await takePicture(env);
+  await call('browser_pointer', { screenshotId, point, gesture: 'hover' });
+  const hovered = checked.splice(0);
+  await call('browser_pointer', { screenshotId, point, gesture: 'click' });
+  assert.ok(hovered.length > 0 && hovered.every((passive) => passive === true));
+  assert.ok(checked.length > 0 && checked.every((passive) => passive === undefined));
+});
+
 test('a screenshot omits the pointer ID without pointer readiness and is withheld after cancellation', async (t) => {
   let duringCapture = () => {};
   const capture = {

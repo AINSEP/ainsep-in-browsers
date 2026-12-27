@@ -14,8 +14,9 @@ export function operateOnDocument(operation) {
   const cardPattern = /(?:card.number|(?:^|[^a-z0-9])cc-(?:num(?:ber)?|exp(?:iry|iration|-month|-year)?|csc|cvv|cvc|type|name|given-name|additional-name|family-name)(?![a-z])|cvv|cvc|credit.card)/i;
   const otherSecretPattern = /(?:password|passcode|one.time.code|verification.code|security.code|api.key|access.token|private.key|seed.phrase|routing.number|secret|(?:^|[\s_-])(?:otp|ssn)(?:$|[\s_-]))/i;
   const fieldPattern = new RegExp(`${cardPattern.source}|${otherSecretPattern.source}`, 'i');
-  // The controller knows a payment or permission target by this prefix (core/controller/approvals.js).
+  // The controller knows a payment, delete or permission target by this prefix (core/controller/approvals.js).
   const approvalMarker = 'approval-needed:';
+  const pressableControls = 'a[href], area[href], button, input[type=button], input[type=submit], input[type=image], input[type=reset], [role~=button], [role~=link], [role~=menuitem]';
   // PIN also names ordinary actions such as pinning a tab. Treat it as a credential on value controls.
   const pinPattern = /(?:^|[\s_-])pin(?:$|[\s_-])/i;
   const privateText = 'script, style, noscript, input, textarea, select, [contenteditable]';
@@ -497,7 +498,25 @@ export function operateOnDocument(operation) {
     return [...range.getClientRects()].some(hasArea) ? node.nodeValue : '';
   }
 
-  function manualCaption(el) {
+  // A delete control's caption starts with the word, at most after a lead such as "Yes," or "Permanently". Text that
+  // only mentions deleting, and names such as delete.js, do not count.
+  function saysDelete(label) {
+    return /^\W*(?:(?:yes|ok|okay|confirm|permanently|bulk)\W+)*(?:delete(?![-./_]?\w)|empty (?:the )?(?:recycle )?(?:trash|bin)\b)/i
+      .test(label.replace(/[\u200B-\u200D\u2060\uFEFF]/g, ''));
+  }
+
+  // Hovering, scrolling and keys other than Enter and Space leave a delete control unpressed.
+  function pressesTarget() {
+    return !operation.passive && (!operation.key || ['Enter', 'Space'].includes(operation.key));
+  }
+
+  // Only a button or link deletes. The control around the target decides, so a press on its icon counts too.
+  function deletes(el) {
+    const control = pressesTarget() && closestComposed(el, pressableControls);
+    return Boolean(control) && (saysDelete(label(control)) || captionSays(control, saysDelete));
+  }
+
+  function captionSays(el, says) {
     const parts = [];
     let length = 0;
     let visited = 0;
@@ -511,17 +530,17 @@ export function operateOnDocument(operation) {
       length += part.length + 1;
     }
     // Text runs can split either words or their separators.
-    return needsManualAction(clean(parts.join(' '), 240)) || needsManualAction(clean(parts.join(''), 240));
+    return says(clean(parts.join(' '), 240)) || says(clean(parts.join(''), 240));
   }
 
-  // manualAction marks a payment or permission target: the person approves it on a card first. Only a secret field is sensitive here.
+  // manualAction marks a payment, delete or permission target: the person approves it on a card first. Only a secret field is sensitive here.
   function actionTarget(el, info = description(el)) {
     // Submitting a form that holds a card field pays, whatever the button says.
     const paysCard = submitControl(el) && holdsCard(el.form ?? el.closest('form'));
     return {
       ...info,
       sensitive: info.sensitive && el.matches(valueFields),
-      manualAction: needsManualAction(info.label) || manualCaption(el) || paysCard,
+      manualAction: needsManualAction(info.label) || captionSays(el, needsManualAction) || paysCard || deletes(el),
     };
   }
 
@@ -2148,7 +2167,7 @@ export function operateOnDocument(operation) {
   }
 
   function coordinateTargetError(hit) {
-    // Inside another site's frame only a payment stops a click; see core/controller/embedded-frames.js.
+    // Inside another site's frame only a payment or delete stops a click; see core/controller/embedded-frames.js.
     const check = (el) => actionError(actionTarget(el), operation.framed);
     for (let el = hit; el; el = composedParent(el)) {
       if (el !== hit && !el.matches(pointerControls)) continue;

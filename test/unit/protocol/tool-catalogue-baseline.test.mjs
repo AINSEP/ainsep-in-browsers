@@ -12,6 +12,16 @@ test('the Chrome and Firefox tool catalogues match the Phase 1 baseline', async 
   assert.deepEqual(current, baseline);
 });
 
+test('only tools whose own actions delete stored data are destructive', () => {
+  const destructive = (platform) =>
+    platformTools(platform)
+      .filter((tool) => tool.annotations.destructiveHint)
+      .map((tool) => tool.name);
+  const firefox = ['browser_shortcuts', 'browser_fetch', 'browser_storage'];
+  assert.deepEqual(destructive('firefox'), firefox);
+  assert.deepEqual(destructive('chrome'), [...firefox, 'browser_webauthn']);
+});
+
 for (const platform of ['chrome', 'firefox']) {
   test(`${platform} scales compound deadlines with all validated steps and fields`, () => {
     const tabId = 7;

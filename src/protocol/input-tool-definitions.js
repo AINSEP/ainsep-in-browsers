@@ -22,7 +22,7 @@ export const inputTools = {
   browser_click: {
     name: 'browser_click',
     description:
-      'Click one element by current ref or CSS selector. Set gesture to click, double, right or middle, or supply modifiers for a pointer click. Set holdMs to press the control and keep the button down for that many milliseconds, for a control that asks for a long press. Use the downloadWatchId with browser_wait download_started for files that begin later. A download that starts promptly after the click is reported with its completed path and size, or with one or more download IDs for browser_wait when the outcome is uncertain. The receipt lists what changed on the page, with refs for new or changed controls, and says None when nothing did. A pay, buy or grant-access action shows the person an approval card in the AINSEP sidebar and runs after they approve it.',
+      'Click one element by current ref or CSS selector. Set gesture to click, double, right or middle, or supply modifiers for a pointer click. Set holdMs to press the control and keep the button down for that many milliseconds, for a control that asks for a long press. Use the downloadWatchId with browser_wait download_started for files that begin later. A download that starts promptly after the click is reported with its completed path and size, or with one or more download IDs for browser_wait when the outcome is uncertain. The receipt lists what changed on the page, with refs for new or changed controls, and says None when nothing did. A pay, buy, delete or grant-access action shows the person an approval card in the AINSEP sidebar and runs after they approve it.',
     inputSchema: body({ tabId, ref, selector, gesture: clickGesture, modifiers, holdMs }, ['tabId']),
     annotations: annotations(false),
   },
@@ -63,7 +63,7 @@ export const inputTools = {
   browser_press: {
     name: 'browser_press',
     description:
-      'Press a key on a referenced control. On Chrome, set native to true for trusted input on a control in the page or a frame. Tab, Backspace, Delete and Shift are available with native input. Take a fresh snapshot afterward. A pay, buy or grant-access action shows the person an approval card in the AINSEP sidebar and runs after they approve it.',
+      'Press a key on a referenced control. On Chrome, set native to true for trusted input on a control in the page or a frame. Tab, Backspace, Delete and Shift are available with native input. Take a fresh snapshot afterward. A pay, buy, delete or grant-access action shows the person an approval card in the AINSEP sidebar and runs after they approve it.',
 
     inputSchema: body(
       {
@@ -111,7 +111,7 @@ export const inputTools = {
   browser_fill_form: {
     name: 'browser_fill_form',
     description:
-      'Preflight and update different form controls using the latest snapshot. A select field takes label, or labels for a multiple-choice list. Stops on failure and returns which fields ran. A pay, buy or grant-access action shows the person an approval card in the AINSEP sidebar and runs after they approve it.',
+      'Preflight and update different form controls using the latest snapshot. A select field takes label, or labels for a multiple-choice list. Stops on failure and returns which fields ran. A pay, buy, delete or grant-access action shows the person an approval card in the AINSEP sidebar and runs after they approve it.',
     inputSchema: body({ tabId, fields: { type: 'array', items: formField, minItems: 1 } }, ['tabId', 'fields']),
     annotations: annotations(false),
   },
@@ -158,7 +158,7 @@ export const inputTools = {
   browser_pointer: {
     name: 'browser_pointer',
     description:
-      'Click, double-click, right-click, middle-click, hover or drag using the latest masked screenshot. Modifiers are shift, ctrl, meta and alt. Use viewport CSS coordinates inside its returned region. A screenshot serves further gestures until the document, viewport or scroll position changes. A pay, buy or grant-access action shows the person an approval card in the AINSEP sidebar and runs after they approve it.',
+      'Click, double-click, right-click, middle-click, hover or drag using the latest masked screenshot. Modifiers are shift, ctrl, meta and alt. Use viewport CSS coordinates inside its returned region. A screenshot serves further gestures until the document, viewport or scroll position changes. A pay, buy, delete or grant-access action shows the person an approval card in the AINSEP sidebar and runs after they approve it.',
     inputSchema: body(
       {
         tabId,
@@ -193,7 +193,7 @@ export const inputTools = {
   browser_keyboard: {
     name: 'browser_keyboard',
     description:
-      'Send Chrome keyboard input to the focused element in the shared tab. Use keys for space-separated presses with optional ctrl, alt, shift or meta modifiers joined by +, such as "ctrl+a Backspace" or "Tab Tab Enter", optionally repeated. Use text to type characters without pressing Enter; pacing sends it as individual key events with that many milliseconds between characters. A pay, buy or grant-access action shows the person an approval card in the AINSEP sidebar and runs after they approve it.',
+      'Send Chrome keyboard input to the focused element in the shared tab. Use keys for space-separated presses with optional ctrl, alt, shift or meta modifiers joined by +, such as "ctrl+a Backspace" or "Tab Tab Enter", optionally repeated. Use text to type characters without pressing Enter; pacing sends it as individual key events with that many milliseconds between characters. A pay, buy, delete or grant-access action shows the person an approval card in the AINSEP sidebar and runs after they approve it.',
     inputSchema: body(
       {
         tabId,
@@ -209,7 +209,7 @@ export const inputTools = {
   browser_mouse: {
     name: 'browser_mouse',
     description:
-      'Send trusted input at viewport CSS coordinates. Use click, double, right, middle, hover, drag or scroll. Use press, move and release to keep a button held across calls. Release defaults to the last point. Modifiers are shift, ctrl, meta and alt. A drag needs end. A scroll needs direction and optional pixels. Set holdMs with a click to keep the button down for that many milliseconds. A pay, buy or grant-access action shows the person an approval card in the AINSEP sidebar and runs after they approve it.',
+      'Send trusted input at viewport CSS coordinates. Use click, double, right, middle, hover, drag or scroll. Use press, move and release to keep a button held across calls. Release defaults to the last point. Modifiers are shift, ctrl, meta and alt. A drag needs end. A scroll needs direction and optional pixels. Set holdMs with a click to keep the button down for that many milliseconds. A pay, buy, delete or grant-access action shows the person an approval card in the AINSEP sidebar and runs after they approve it.',
     inputSchema: body(
       {
         tabId,

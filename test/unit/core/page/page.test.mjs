@@ -226,6 +226,66 @@ test('Space asks before it presses a payment button and types freely in a field'
   assert.deepEqual(run('focus-sensitive', { key: 'Space' }), { sensitive: false, editable: true });
 });
 
+const deleteControls = [
+  '<button>Delete</button>',
+  '<button>Delete account</button>',
+  '<button>Yes, delete</button>',
+  '<button>Permanently delete 3 files</button>',
+  '<button>Empty trash</button>',
+  '<button>Empty the Recycle Bin</button>',
+  '<a href="/item/1">Delete forever</a>',
+  '<div role="button">Delete</div>',
+  '<div role="menuitem">Delete</div>',
+  '<input type="submit" value="Delete">',
+  '<button aria-label="Delete"><svg></svg></button>',
+  '<button aria-label="Item 3"><span>Delete</span></button>',
+  '<button title="Delete"></button>',
+  '<button><span>De\u200Blete</span></button>',
+];
+const otherControls = [
+  '<button>Remove</button>',
+  '<button>Clear</button>',
+  '<button>Cancel</button>',
+  '<button>Close</button>',
+  '<button>Undelete</button>',
+  '<button>Empty cart</button>',
+  '<a href="/deleted">Deleted items</a>',
+  '<a href="/file">delete.js</a>',
+  '<a href="/help">How to delete a file</a>',
+  '<div>Delete</div>',
+  '<input type="text" value="Delete">',
+];
+
+test('a button or link that says delete or empties the trash asks before it is pressed', (t) => {
+  const boxes = [...deleteControls, ...otherControls].map((markup, index) => `<div id="box${index}">${markup}</div>`);
+  const { document, get, run } = domPage(t, boxes.join(''));
+  const point = { x: 1, y: 1 };
+  const press = (markup) => {
+    const box = get(`box${[...deleteControls, ...otherControls].indexOf(markup)}`);
+    const hit = box.querySelector('span') ?? box.firstElementChild;
+    document.elementFromPoint = () => hit;
+    return run('coordinate-point', { point });
+  };
+  for (const markup of deleteControls) assert.match(press(markup).error ?? '', /^approval-needed:/, markup);
+  for (const markup of otherControls) assert.deepEqual(press(markup), point, markup);
+});
+
+test('hovering, scrolling and keys that press nothing ask nothing of a delete button', (t) => {
+  const { document, get, run, snapshot } = domPage(t, '<button id="remove">Delete</button>');
+  const point = { x: 1, y: 1 };
+  document.elementFromPoint = () => get('remove');
+  const card = JSON.stringify(['Delete', '']);
+  assert.deepEqual(run('coordinate-point', { point }), { error: approvalMarker + card });
+  assert.deepEqual(run('coordinate-point', { point, approved: [card] }), point);
+  assert.deepEqual(run('coordinate-point', { point, passive: true }), point);
+  const [button] = snapshot().elements;
+  const press = (key) => run('inspect', { ref: button.ref, action: 'press', key }).error;
+  assert.equal(press('Tab'), undefined);
+  assert.equal(press('Enter'), approvalMarker + card);
+  get('remove').focus();
+  assert.deepEqual(run('focus-sensitive', { key: 'Space' }), { error: approvalMarker + card });
+});
+
 test('coordinate input checks sensitive hits, actionable ancestors and forwarded labels', (t) => {
   const { document, get, run } = domPage(
     t,

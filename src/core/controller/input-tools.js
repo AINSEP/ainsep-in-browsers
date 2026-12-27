@@ -113,11 +113,11 @@ export async function mouseInput(context, owner, { input, signal, onPointerHold 
   const cancelSignal = cancellation(signal);
   signal = documentLifetime(scope, signal);
   const { origin, documentId, check } = scope;
-  const resolve = pointThroughFrames(
-    context,
-    // Scrolling and hovering press nothing, so only the other actions are followed into frames.
-    { owner, scope, signal, clicks: !['scroll', 'hover', 'move'].includes(action) },
-    (point) => browser.runInPage(tabId, documentId, { kind: 'coordinate-point', origin, point }),
+  // Scrolling and hovering press nothing, so only the other actions are followed into frames or ask before a delete.
+  const passive = ['scroll', 'hover', 'move'].includes(action);
+  const operation = { kind: 'coordinate-point', origin, ...(passive && { passive }) };
+  const resolve = pointThroughFrames(context, { owner, scope, signal, clicks: !passive }, (point) =>
+    browser.runInPage(tabId, documentId, { ...operation, point }),
   );
   const held = await heldPointerAction(context, scope, { input, signal, cancelSignal, resolve, onPointerHold });
   if (held) return held;

@@ -1,6 +1,6 @@
 import { alertSidebar } from '../alerts.js';
 
-// page.js refuses a payment or permission target with this prefix until the operation carries its key in
+// page.js refuses a payment, delete or permission target with this prefix until the operation carries its key in
 // `approved`. The page function is injected and cannot import it.
 export const approvalMarker = 'approval-needed:';
 
@@ -102,12 +102,12 @@ function approvingBrowser(context, request, browser) {
   return Object.assign(Object.create(browser), {
     runInPage: (tabId, documentId, operation) => run(operation, (next) => browser.runInPage(tabId, documentId, next)),
     fillField: (tabId, documentId, operation) => run(operation, (next) => browser.fillField(tabId, documentId, next)),
-    // One approval covers one payment, so input that presses again drops it and the person is asked anew.
+    // One approval covers one payment or delete, so input that presses again drops it and the person is asked anew.
     spendApproval: () => approved.splice(0),
   });
 }
 
-/** Scopes approvals to one tool action. Each step of a batch asks for itself, because each step can pay again. */
+/** Scopes approvals to one tool action. Each step of a batch asks for itself, because each step can pay or delete again. */
 export function approvalScope(context, owner, { input, signal }) {
   const unscopedBrowser = context.unscopedBrowser ?? context.browser;
   const request = { owner, tabId: input.tabId, signal };

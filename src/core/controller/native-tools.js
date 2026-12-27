@@ -184,8 +184,11 @@ function rememberPicture(state, { details, image }) {
   state.picture = { ...details, bounds: image.region ?? { x: 0, y: 0, ...image.viewport } };
 }
 
-function pictureHit(browser, { tabId, documentId, origin }, pictureId) {
-  return (point) => browser.runInPage(tabId, documentId, { kind: 'picture-point', origin, pictureId, point });
+// A hover presses nothing, so it asks before no delete.
+function pictureHit(browser, { scope, clicks }, pictureId) {
+  const { tabId, documentId, origin } = scope;
+  const operation = { kind: 'picture-point', origin, pictureId, ...(!clicks && { passive: true }) };
+  return (point) => browser.runInPage(tabId, documentId, { ...operation, point });
 }
 
 export function pointerDialogOpening(dialogs, tabId) {
@@ -231,7 +234,7 @@ export async function pointAtPicture(
 }
 
 function pictureTargets(context, request, { screenshotId, point, end }) {
-  const hit = pointThroughFrames(context, request, pictureHit(context.browser, request.scope, screenshotId));
+  const hit = pointThroughFrames(context, request, pictureHit(context.browser, request, screenshotId));
   const start = () => hit(point);
   return { start, end: end && (() => hit(end)), checkMotion: end && start };
 }

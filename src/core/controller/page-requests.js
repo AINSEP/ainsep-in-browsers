@@ -152,12 +152,14 @@ function plainTokens(tokens) {
 
 // Requests with these methods only read.
 const readingMethods = new Set(['GET', 'HEAD', 'OPTIONS']);
-// Address words that name a payment. A request which can change something there waits for the person's approval.
+// Address words that name a payment. A request which can change something there, and any DELETE, waits for the
+// person's approval.
 const paymentAddress =
   /(?:^|[/?&=_.-])(?:pay|payments?|checkout|purchases?|charges?|payouts?|place[-_]?order)(?=$|[/?&=_.-])/i;
 
-async function confirmPayment(context, owner, { tabId, method, destination, signal }) {
-  if (readingMethods.has(method) || !paymentAddress.test(destination.pathname + destination.search)) return;
+async function confirmRequest(context, owner, { tabId, method, destination, signal }) {
+  const pays = !readingMethods.has(method) && paymentAddress.test(destination.pathname + destination.search);
+  if (method !== 'DELETE' && !pays) return;
   const description = `${method} ${safeUrl(destination.href)}`;
   await confirmAction(context, { owner, tabId, origin: destination.origin, description, signal });
 }
@@ -169,7 +171,7 @@ export async function fetchPage(context, owner, { input, signal }) {
   const destination = URL.canParse(url, main.href) && webUrl(new URL(url, main.href).href);
   if (!destination) throw new Error('Fetch requires a URL the browser allows.');
   const active = documentLifetime(main, signal);
-  await confirmPayment(context, owner, { tabId, method, destination, signal: active });
+  await confirmRequest(context, owner, { tabId, method, destination, signal: active });
   const result = await context.browser.pageOperation(
     { ...main, signal: active },
     {

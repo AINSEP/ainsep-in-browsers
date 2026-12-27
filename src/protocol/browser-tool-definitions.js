@@ -92,7 +92,7 @@ export const browserTools = {
       },
       ['tabId', 'action'],
     ),
-    annotations: annotations(false),
+    annotations: annotations(false, { destructiveHint: true }),
   },
   browser_storage: {
     name: 'browser_storage',
@@ -120,7 +120,7 @@ export const browserTools = {
       },
       ['tabId', 'area', 'action'],
     ),
-    annotations: annotations(false),
+    annotations: annotations(false, { destructiveHint: true }),
   },
   browser_emulate: {
     name: 'browser_emulate',
@@ -270,7 +270,7 @@ export const browserTools = {
   browser_fetch: {
     name: 'browser_fetch',
     description:
-      'Send an HTTP request from the shared page with its browser-managed sign-in. The method defaults to GET; set headers and a text body as needed. Relative URLs resolve in the page. A request that changes something at a payment address waits for the user’s approval. Returns masked text, JSON or Markdown with HTTP status, or an artifact for binary responses.',
+      'Send an HTTP request from the shared page with its browser-managed sign-in. The method defaults to GET; set headers and a text body as needed. Relative URLs resolve in the page. A DELETE request, or one that changes something at a payment address, waits for the user’s approval. Returns masked text, JSON or Markdown with HTTP status, or an artifact for binary responses.',
     inputSchema: body(
       {
         tabId,
@@ -284,7 +284,7 @@ export const browserTools = {
       },
       ['tabId', 'url'],
     ),
-    annotations: annotations(false),
+    annotations: annotations(false, { destructiveHint: true }),
   },
 
   browser_resize: {
