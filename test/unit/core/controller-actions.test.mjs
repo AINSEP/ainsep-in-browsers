@@ -271,7 +271,7 @@ test('a child tab is left unshared after a failed lookup or expired polling wind
   const lookups = [
     async () => { throw new Error('Tab disappeared'); },
     async () => {
-      state.clock += 4500;
+      state.clock += 30_000;
       return { id: childId, url: 'about:blank', status: 'loading' };
     },
   ];

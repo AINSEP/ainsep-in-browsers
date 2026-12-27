@@ -6,17 +6,18 @@ import { childTarget } from './scopes.js';
 import { getShared } from './sessions.js';
 
 // The companion repeats the reply as text and structured content in one 1 MiB MCP message.
-const snapshotBudget = 64 * 1024;
+const snapshotBudget = 256 * 1024;
 // The frames one reply reads at once. The cursor continues with the rest.
 const snapshotFrames = 50;
 // A reference ends in a number of at most three digits, so one read of a frame cannot pass 999.
 const mainElements = 500;
 const childElements = 200;
-// Page text beside the elements. browser_page_text pages through all of a longer page.
-const mainTextChars = 16_000;
-const childTextChars = 2_400;
+// Page text beside the elements. A longer text is marked as cut, and browser_page_text pages through all of it.
+const mainTextChars = 64_000;
+const childTextChars = 8_000;
+const textLimit = (frame) => (frame.frameId === 0 ? mainTextChars : childTextChars);
 // One frame that is stalled or still loading must not hold up the outline of the rest of the page.
-const frameReadMs = 1000;
+const frameReadMs = 10_000;
 
 export async function snapshot(context, owner, { input }) {
   const { tabId, cursor } = input;
@@ -61,7 +62,8 @@ async function readFrames(context, batch, { tabId, read, identity }) {
       snapshotId: context.newId(),
       includeText: read.includeText && !sent,
       maxElements: frame.frameId === 0 ? mainElements : childElements,
-      textChars: frame.frameId === 0 ? mainTextChars : childTextChars,
+      // One character past the limit shows that the text was cut.
+      textChars: textLimit(frame) + 1,
       // The page keeps the references of the earlier replies when it is given an offset.
       ...(read.continued && { offset }),
     });
@@ -136,7 +138,7 @@ function packSnapshotFrame(page, read, { frame, offset = 0, optionFrom: from = 0
     elements: [],
     omitted: read.omitted,
   };
-  if (includeText && !sent) result.text = read.text.slice(0, frame.frameId === 0 ? mainTextChars : childTextChars);
+  if (includeText && !sent) Object.assign(result, frameText(frame, read.text));
   const size = encodedSize(result) + 1;
   if (size > page.remaining && page.frames.length) return { frame, offset, sent };
   page.remaining -= size;
@@ -144,6 +146,11 @@ function packSnapshotFrame(page, read, { frame, offset = 0, optionFrom: from = 0
   const { taken, optionFrom } = packElements(page, read.elements, { frame, refs, result, optionFrom: from });
   result.omitted = read.omitted || taken < read.elements.length;
   return result.omitted ? { frame, offset: offset + taken, optionFrom, sent: true } : undefined;
+}
+
+function frameText(frame, text) {
+  const limit = textLimit(frame);
+  return { text: text.slice(0, limit), ...(text.length > limit && { textTruncated: true }) };
 }
 
 // Adds elements until the reply is full. A long dropdown that is cut stays first for the next reply.

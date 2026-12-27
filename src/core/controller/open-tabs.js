@@ -6,12 +6,12 @@ import { continueSession } from './session-keys.js';
 import { record, share, TabReleasedError } from './sessions.js';
 import { wakeTab } from './sleeping-tabs.js';
 
-// A long tab strip must not crowd out the rest of the reply. A query reaches the tabs past this point.
-const listedTabs = 50;
-// Enough to recognize a page. Some sites put whole messages in the title.
-const titleLength = 160;
+// A long tab strip must not crowd out the rest of the reply. An offset or a query reaches the tabs past this point.
+const listedTabs = 200;
+// Enough for any real title. Some sites put whole messages in it.
+const titleLength = 1_000;
 
-export async function listOpenTabs(context, owner, { query = '' }) {
+export async function listOpenTabs(context, owner, { query = '', offset = 0 }) {
   const words = searchable(query).split(' ');
   const { browser } = context;
   const [open, current] = await Promise.all([browser.openTabs(), browser.activeTab?.().catch(() => undefined)]);
@@ -19,13 +19,19 @@ export async function listOpenTabs(context, owner, { query = '' }) {
   const found = open
     .filter((tab) => webUrl(tab.url) && matches(tab, words))
     .sort((a, b) => Number(active(b)) - Number(active(a)) || lastUsed(b) - lastUsed(a));
-  const omitted = Math.max(0, found.length - listedTabs);
+  const end = offset + listedTabs;
   return {
-    tabs: found.slice(0, listedTabs).map((tab) => describe(context, owner, { ...tab, active: active(tab) })),
-    ...(omitted && { omitted, next: 'Pass a query to search the titles and addresses of every open tab.' }),
+    tabs: found.slice(offset, end).map((tab) => describe(context, owner, { ...tab, active: active(tab) })),
+    ...rest(found.length, end),
     paused: context.paused,
     untrustedPageContent: true,
   };
+}
+
+function rest(total, end) {
+  if (total <= end) return {};
+  const next = 'Pass nextOffset as offset to list more tabs, or a query to search every title and address.';
+  return { omitted: total - end, nextOffset: end, next };
 }
 
 // Any run of white space separates words, so a query also matches across a title's line breaks.

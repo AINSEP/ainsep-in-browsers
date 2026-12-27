@@ -3,7 +3,7 @@ import { attributeStartedDownload } from '../started-download.js';
 import { requireSharedTab } from './sessions.js';
 
 // Keep enough recent receipts for delayed batches without retaining every click in a long-lived share.
-const retainedWatches = 64;
+const retainedWatches = 1_000;
 
 export function createDownloadObservation({ files, tabs, now, newId }, { tabId, origin, destination }) {
   if (!files.findStartedDownloads || !files.onStartedDownload) return undefined;
