@@ -52,7 +52,7 @@ function describe({ tabs, clients }, owner, { id, title = '', url, windowId, act
   };
 }
 
-// The agent takes the tab directly. Only another agent's work in the same tab stands in the way.
+// The agent takes the tab directly, also from another agent. Only the person's take-over stands in the way.
 export async function takeOpenTab(context, owner, { input: { tabId }, signal }) {
   const claim = await claimOpenTab(context, owner, { tabId, signal });
   const { tab } = claim;
@@ -91,7 +91,7 @@ const takenTab = ({ id, title = '', url }) => ({
 async function claimOpenTab(context, owner, { tabId, signal = undefined }) {
   const { browser, tabs, stopEpoch } = context;
   const held = tabs.get(tabId);
-  assertNoOtherAgent(context, owner, held);
+  assertNotTakenOver(context, owner, held);
   const tab = await findTab(browser, tabId);
   const url = webUrl(tab.url);
   if (!url) throw new Error('That tab does not show a web page that AINSEP can use.');
@@ -113,10 +113,11 @@ async function claimOpenTab(context, owner, { tabId, signal = undefined }) {
   return { tab: shared.tab, state: shared.grant };
 }
 
-function assertNoOtherAgent({ clients }, owner, held) {
-  if (!held?.agent || held.owner === owner) return;
+// Moving an agent's tab ends its handoff, which must not undo the person's Take over.
+function assertNotTakenOver({ clients }, owner, held) {
+  if (!held?.agent || held.owner === owner || !held.handoff?.byPerson) return;
   throw new BrowserToolError(
-    `${clients.get(held.owner)} is using that tab. Choose another tab or open the page with browser_open.`,
+    `The user took over that tab from ${clients.get(held.owner)}. Wait until they click Continue, or choose another tab.`,
     toolFailures.noAccess,
   );
 }

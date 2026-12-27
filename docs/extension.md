@@ -73,7 +73,7 @@ Sharing a tab covers the frames embedded in it, including payment, sign-in and s
 
 ### Continue a session after a client restarts
 
-A client that restarts or loses its connection starts a new session, and its tabs are released. They stay open. Replies from `browser_open`, `browser_request_tab` and `browser_list_tabs` include a random `sessionKey` while the session has a tab. A new connection that passes this key to `browser_request_tab` takes back those tabs and the session's name. Each tab is reported separately, so one that was closed or is in use by another agent does not hold up the others. The key keeps working after the next restart.
+A client that restarts or loses its connection starts a new session, and its tabs are released. They stay open. Replies from `browser_open`, `browser_request_tab` and `browser_list_tabs` include a random `sessionKey` while the session has a tab. A new connection that passes this key to `browser_request_tab` takes back those tabs and the session's name. Each tab is reported separately, so one that was closed or that the user took over does not hold up the others. A tab that another agent holds moves to the caller. The key keeps working after the next restart.
 
 Only the session that had the tabs is told the key. A client with the same name does not get them. A session that is still connected cannot be continued by another client. **Stop** on a session or **Stop all** ends it for good. Keys last until the browser or extension restarts, and AINSEP remembers the 24 most recent sessions. Element references, attachments and a pending handoff do not carry over.
 
