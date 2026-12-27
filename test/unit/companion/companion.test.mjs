@@ -442,6 +442,24 @@ test('handoff wait uses no tool deadline and remains cancellable', async (t) => 
   assert.deepEqual(client.sent, []);
 });
 
+test('a batch streams the files of its upload steps and waits for a person without a deadline', async (t) => {
+  const disk = fakeDisk({ '/files/notes.txt': 'fixture' });
+  const { server, messages, ready, timers } = await fixture(t, { open: disk.open });
+  ready();
+  const client = server.connect();
+  const steps = [
+    { name: 'browser_handoff', arguments: { tabId: 7, action: 'wait' } },
+    { name: 'browser_upload', arguments: { tabId: 7, ref: uploadRef, paths: ['/files/notes.txt'] } },
+  ];
+  client.receive({ type: 'call', id: 'batch', name: 'browser_batch', args: { steps } });
+  await settle(() => messages.some(({ type }) => type === 'call'));
+  assert.deepEqual(
+    messages.slice(-3).map(({ type }) => type),
+    ['upload-file', 'upload-chunk', 'call'],
+  );
+  assert.equal(timers.size, 0);
+});
+
 test('a sidebar stop ends only the named MCP connection', async (t) => {
   const { server, native, messages, ready, timers } = await fixture(t);
   ready();

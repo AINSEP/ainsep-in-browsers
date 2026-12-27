@@ -295,3 +295,22 @@ test('a screenshot upload needs a capture port', async (t) => {
   });
   assert.deepEqual(operations, []);
 });
+
+test('each upload step of a batch takes its own local files from the staged list', async (t) => {
+  const { controller, approve, operations } = await uploadFixture(t);
+  const staged = [
+    { name: 'notes.txt', mimeType: 'text/plain', data: 'Zml4dHVyZQ==' },
+    { name: 'photo.png', mimeType: 'image/png', data: '' },
+  ];
+  const step = (path) => ({ name: 'browser_upload', arguments: { tabId, ref, paths: [path] } });
+  const steps = [step('/files/notes.txt'), step('/files/photo.png')];
+  const running = controller.call(owner, 'browser_batch', { args: { steps }, upload: staged });
+  await approve();
+  await approve();
+  assert.equal((await running).complete, true);
+  const sent = operations.filter(({ files }) => files?.[0].data !== undefined);
+  assert.deepEqual(
+    sent.map(({ files }) => files),
+    staged.map((file) => [file]),
+  );
+});

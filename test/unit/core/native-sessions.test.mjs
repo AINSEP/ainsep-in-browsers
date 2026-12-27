@@ -54,3 +54,29 @@ test('native console event posters are tied to both the owner and the active bro
   emit({ sequence: 4 });
   assert.equal(messages.at(-1).sequence, 1);
 });
+
+test('a console subscription inside a batch gets an event poster', async () => {
+  const messages = [];
+  const emitters = [];
+  const controller = {
+    connect() {},
+    disconnect() {},
+    async call(_owner, _name, options) {
+      emitters.push(options.emitDeveloper);
+      return { complete: true };
+    },
+  };
+  const channel = { post: (message) => messages.push(message) };
+  const sessions = createNativeSessions({
+    capabilities: capabilityProfile('chrome'),
+    controller,
+    isCurrent: () => true,
+    lost: () => assert.fail('the channel stays open'),
+  });
+  const owner = 'fixture-owner';
+  sessions.receive(channel, { type: 'session-start', owner });
+  const steps = [{ name: 'browser_console', arguments: { tabId: 7, action: 'subscribe' } }];
+  await sessions.receive(channel, { type: 'call', id: 'batch-call', owner, name: 'browser_batch', args: { steps } });
+  emitters[0]({ tabId: 7, sequence: 1 });
+  assert.deepEqual(messages.at(-1), { type: 'developer-event', tabId: 7, sequence: 1, owner });
+});

@@ -102,21 +102,30 @@ function acceptCall({ requestId, name, args }, client, bridge) {
   const call = { requestId, client, name, args, deadline: now() + budget, entries: [] };
   pending.set(id, call);
   client.requests.set(requestId, id);
+  const steps = callSteps(name, args);
   // A human handoff may take longer than the ordinary browser tool deadline.
-  if (name === 'browser_handoff' && args.action === 'wait') call.deadline = Infinity;
+  if (steps.some(waitsForPerson)) call.deadline = Infinity;
   else armDeadline(id, budget, bridge);
-  if (name === 'browser_upload' && args.paths) void forwardUpload(message, call, bridge);
+  const paths = steps.flatMap(uploadPaths);
+  if (paths.length) void forwardUpload(message, { paths, call }, bridge);
   else post(message);
 }
 
+const callSteps = (name, args) =>
+  name === 'browser_batch' ? args.steps.map((step) => ({ name: step.name, args: step.arguments })) : [{ name, args }];
+
+const waitsForPerson = ({ name, args }) => name === 'browser_handoff' && args.action === 'wait';
+
+const uploadPaths = ({ name, args }) => (name === 'browser_upload' && args.paths) || [];
+
 // Local files travel ahead of the call in chunks, and the extension reassembles them by call ID.
-async function forwardUpload(message, call, bridge) {
-  const { id, owner, args } = message;
+async function forwardUpload(message, { paths, call }, bridge) {
+  const { id, owner } = message;
   call.upload = new AbortController();
   const isLive = () => bridge.pending.get(id) === call;
   try {
     const send = (part) => bridge.send({ ...part, owner, id }, call.upload.signal);
-    if ((await sendFiles(args.paths, { isLive, send, open: bridge.open })) && isLive()) bridge.post(message);
+    if ((await sendFiles(paths, { isLive, send, open: bridge.open })) && isLive()) bridge.post(message);
   } catch (error) {
     if (!isLive()) return;
     cancelCall(id, bridge);

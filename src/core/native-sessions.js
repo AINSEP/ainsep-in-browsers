@@ -159,6 +159,11 @@ function developerPoster(channel, { owner: nativeOwner }, { owner, owners, isCur
   };
 }
 
+function subscribesConsole(name, args) {
+  if (name === 'browser_batch') return args.steps.some((step) => subscribesConsole(step.name, step.arguments));
+  return name === 'browser_console' && args.action === 'subscribe';
+}
+
 async function runCall(channel, message, context) {
   const { owner, isCurrent, uploads, calls, controller, capabilities, channelLost, transitions } = context;
   const call = new AbortController();
@@ -171,10 +176,9 @@ async function runCall(channel, message, context) {
   try {
     const upload = uploads.take(message.id, message.owner);
     const args = capabilities.validateCall(message.name, message.args);
-    const emitDeveloper =
-      message.name === 'browser_console' && args.action === 'subscribe'
-        ? developerPoster(channel, message, context)
-        : undefined;
+    const emitDeveloper = subscribesConsole(message.name, args)
+      ? developerPoster(channel, message, context)
+      : undefined;
     const options = { args, signal, checkpoint, upload, afterReply, ...(emitDeveloper && { emitDeveloper }) };
     reply = { result: await controller.call(owner, message.name, options) };
   } catch (error) {
