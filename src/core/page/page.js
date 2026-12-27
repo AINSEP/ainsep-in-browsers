@@ -13,7 +13,7 @@ export function operateOnDocument(operation) {
   const fieldPattern = /(?:password|passcode|one.time.code|verification.code|security.code|card.number|(?:^|[^a-z0-9])cc-\w|cvv|cvc|credit.card|api.key|access.token|private.key|seed.phrase|routing.number|secret|(?:^|[\s_-])(?:otp|ssn)(?:$|[\s_-]))/i;
   // The card words of fieldPattern. A form that holds one of these pays when it is submitted.
   const cardPattern = /(?:card.number|(?:^|[^a-z0-9])cc-\w|cvv|cvc|credit.card)/i;
-  // The controller knows a payment target by this prefix (core/controller/approvals.js).
+  // The controller knows a payment or permission target by this prefix (core/controller/approvals.js).
   const approvalMarker = 'approval-needed:';
   const pushButtons = 'button, input[type=button], input[type=submit], input[type=reset], input[type=image]';
   // PIN also names ordinary actions such as pinning a tab. Treat it as a credential on value controls.
@@ -472,7 +472,7 @@ export function operateOnDocument(operation) {
   function needsManualAction(label) {
     // Zero-width characters could otherwise split a phrase that still reads as one.
     label = label.replace(/[\u200B-\u200D\u2060\uFEFF]/g, '');
-    return /\b(pay now|buy now|place order|send money|(?:confirm|make|submit) (?:a )?payment|(?:confirm|complete) (?:purchase|checkout))\b/i.test(label);
+    return /\b(pay now|buy now|place order|send money|(?:confirm|make|submit) (?:a )?payment|(?:confirm|complete) (?:purchase|checkout)|grant access|authorize app)\b/i.test(label);
   }
 
   function captionDisplayed(el) {
@@ -514,7 +514,7 @@ export function operateOnDocument(operation) {
     return needsManualAction(clean(parts.join(' '), 240)) || needsManualAction(clean(parts.join(''), 240));
   }
 
-  // manualAction marks a payment target: the person approves it on a card first. Only a secret field is sensitive here.
+  // manualAction marks a payment or permission target: the person approves it on a card first. Only a secret field is sensitive here.
   function actionTarget(el, info = description(el)) {
     // Submitting a form that holds a card field pays, whatever the button says.
     const paysCard = submitControl(el) && holdsCard(el.form ?? el.closest('form'));

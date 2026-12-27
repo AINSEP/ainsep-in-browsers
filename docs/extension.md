@@ -1,6 +1,6 @@
 # AINSEP in Browsers
 
-AINSEP connects external MCP agents to your signed-in Chrome or Firefox browser. The sidebar shows what connected agents are doing. AINSEP acts on shared tabs without site or action approval prompts, except pay and buy actions.
+AINSEP connects external MCP agents to your signed-in Chrome or Firefox browser. The sidebar shows what connected agents are doing. AINSEP acts on shared tabs without site or action approval prompts, except pay, buy and grant-access actions.
 
 ## Load the extension
 
@@ -142,7 +142,7 @@ Oversized batch steps return `result.omitted: true` and a file receipt with `fil
 
 Read the file with `browser_artifact` using `{ "action": "read", "fileId": "…" }`. Continue text reads by passing `nextOffset` as `offset`. Small generated images arrive as MCP image content with their MIME type. For images with `encoding: "base64"`, concatenate the `text` from each MCP text result in offset order before decoding.
 
-Tree and find references stay valid for live elements through DOM updates and expire on navigation. The extension checks the target's identity and whether it is covered before dispatch. History receipts report when the browser accepts the request. Take a fresh snapshot to confirm the destination. If the browser shows its own error page instead, page tools and the `navigation_committed` and `url_matches` waits say that the page could not be loaded and give the browser's reason, such as `net::ERR_NAME_NOT_RESOLVED` in Chrome or `dnsNotFound` in Firefox. `browser_navigate` and `browser_history` still work from there. Receipts report the dispatch and observed page change separately. The in-page guards require user handoff for password fields and detected payment or credential actions.
+Tree and find references stay valid for live elements through DOM updates and expire on navigation. The extension checks the target's identity and whether it is covered before dispatch. History receipts report when the browser accepts the request. Take a fresh snapshot to confirm the destination. If the browser shows its own error page instead, page tools and the `navigation_committed` and `url_matches` waits say that the page could not be loaded and give the browser's reason, such as `net::ERR_NAME_NOT_RESOLVED` in Chrome or `dnsNotFound` in Firefox. `browser_navigate` and `browser_history` still work from there. Receipts report the dispatch and observed page change separately. The in-page guards require user handoff for password fields, and an approval card for detected payment and permission actions.
 
 Browsers unload tabs that have not been used for a while. When a tool needs the page of such a tab, the extension loads the page again, waits up to 30 seconds for it and then runs the tool. The reply's `pageReloaded` field says so. References from before the reload no longer work, and input that was not saved may be gone.
 
@@ -150,7 +150,7 @@ Before filling a form whose field handlers may open a JavaScript dialog, start `
 
 Chrome blocks the debugger while another extension has a frame in the page, such as a password manager's inline menu. Tools that need the debugger then return an error that says how to clear it. Snapshots and clicks by ref keep working, and the other tools recover once the frame is gone.
 
-Pay and buy actions, and submitting a form with card details, show an approval card in the sidebar. **Approve** runs the action once. **Decline**, **Stop**, pausing or releasing the tab returns a declined error to the agent. The call waits for the answer without a time limit, and with desktop alerts on an alert tells you a card is waiting. Sign-in buttons and sign-in forms run without a card. Recorded workflows leave out card and sign-in submit steps.
+Pay, buy and grant-access actions, and submitting a form with card details, show an approval card in the sidebar. **Approve** runs the action once. **Decline**, **Stop**, pausing or releasing the tab returns a declined error to the agent. The call waits for the answer without a time limit, and with desktop alerts on an alert tells you a card is waiting. Sign-in buttons and sign-in forms run without a card. Recorded workflows leave out card and sign-in submit steps.
 
 Console entries show logged objects and arrays as JSON text. A map or set shows its type and size there, and `browser_evaluate` lists the items of a map, set or typed array as well. Chrome reads a logged object just after the call, so a page that changes the object at once can show the newer values. It keeps its own short description for objects nested more than five levels deep.
 

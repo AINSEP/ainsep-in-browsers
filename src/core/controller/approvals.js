@@ -1,6 +1,6 @@
 import { alertSidebar } from '../alerts.js';
 
-// page.js refuses a payment target with this prefix until the operation carries its key in
+// page.js refuses a payment or permission target with this prefix until the operation carries its key in
 // `approved`. The page function is injected and cannot import it.
 export const approvalMarker = 'approval-needed:';
 

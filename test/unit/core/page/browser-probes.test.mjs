@@ -312,7 +312,7 @@ function pageFixture(t, children, extra = {}) {
   return (kind, values) => pageEntry(kind)({ kind, origin, ...values });
 }
 
-/** The page refuses a payment target until the person approves it on a card. */
+/** The page refuses a payment or permission target until the person approves it on a card. */
 function asksFirst(result) {
   assert.ok(result.error?.startsWith(approvalMarker), result.error);
 }
@@ -335,7 +335,8 @@ test('the manual guard checks names, rendered captions, and slotted text indepen
   slot.assignedNodes = () => [assigned];
   slot.parentNode = slotted.shadowRoot = { mode: 'open', host: slotted, childNodes: [slot] };
   const controls = [
-    actionButton('Review', [split]), actionButton('Buy now', ['Continue']), slotted,
+    actionButton('Review', [split]), actionButton('Grant access', ['Continue']), actionButton('Authorize app', ['Continue']),
+    actionButton('Buy now', ['Continue']), slotted,
     actionButton('Details', [new PageElement('span', { children: ['Pa'] }), 'y now']),
     ...['submit', 'button', 'reset'].map((type) => new PageInput(type, { 'aria-label': type }, 'Confirm purchase')),
   ];
