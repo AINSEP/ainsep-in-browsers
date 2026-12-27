@@ -28,7 +28,7 @@ const problemTexts = {
 export async function pdfPage(context, scope, { offset, maxChars = defaultChars, signal }) {
   let read = lastRead.get(context.browser);
   if (read?.documentId !== scope.documentId) {
-    const source = await fetchPdf(context, scope.href, signal);
+    const source = await fetchPdf(context, scope, signal);
     if (!source) return undefined;
     read = { documentId: scope.documentId, ...(await pdfContent(context, source, { href: scope.href, signal })) };
     signal?.throwIfAborted();
@@ -40,11 +40,11 @@ export async function pdfPage(context, scope, { offset, maxChars = defaultChars,
   return { title, source: 'pdf', pages, incomplete, ...page, totalChars: text.length, truncated };
 }
 
-async function fetchPdf({ browser, setTimer, clearTimer }, href, signal) {
+async function fetchPdf({ browser, setTimer, clearTimer }, { href, tabId }, signal) {
   let bytes;
   try {
     const accepts = { otherTypes, startBytes, start: hasPdfMark };
-    const file = browser.readFile(href, { maxBytes: pdfLimits.fileBytes, accepts, signal });
+    const file = browser.readFile(href, { maxBytes: pdfLimits.fileBytes, accepts, signal, tabId });
     const timing = { milliseconds: pdfFetchMs, setTimeout: setTimer, clearTimeout: clearTimer };
     bytes = await withBrowserDeadline(file, 'The file did not arrive.', timing);
   } catch {

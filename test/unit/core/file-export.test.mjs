@@ -817,3 +817,28 @@ test('session-only generated files check the session before creating and saving 
   assert.equal(env.downloads.save.mock.callCount(), 1);
   assert.equal(env.revoke.mock.callCount(), 2);
 });
+
+test('a private tab fetches and saves its own download without the normal profile', async (t) => {
+  const url = origin + '/file';
+  const start = t.mock.fn(async () => ({ downloadId: 42, revoke: async () => {} }));
+  const request = t.mock.fn(async () => reply(url));
+  const env = fixture(t);
+  const downloads = {
+    ...env.downloads,
+    readState: (_id, listen) => listen('complete'),
+    onStateChanged: () => {},
+    readCompletedFile: async () => ({ path: '/fixture/ainsep-file', filename: 'ainsep-file', bytes: 2 }),
+  };
+  const exports = createFileExports(
+    { downloads, verify: env.verify, prepareUrl: env.prepareUrl, findPrivateTab: async () => ({ fetch: request, start }) },
+    { fetcher: env.fetcher },
+  );
+  const receipt = await exports.download({ origin, url, tabId: 7 });
+  assert.equal(receipt.downloadId, 42);
+  assert.equal(receipt.signIns, undefined);
+  assert.equal(env.fetcher.mock.callCount() + env.downloads.save.mock.callCount(), 0);
+  assert.equal(env.prepareUrl.mock.callCount(), 0);
+  request.mock.mockImplementation(async () => Object.assign(reply(url), { anonymous: true }));
+  const { signal } = new AbortController();
+  assert.equal((await exports.download({ origin, url, tabId: 7, signal })).signIns, 'none');
+});

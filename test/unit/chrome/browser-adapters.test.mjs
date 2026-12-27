@@ -531,7 +531,7 @@ test('downloads fetch the exact URL across origins at any size', async () => {
   assert.deepEqual(result, { downloadId: 1, path: '/downloads/ainsep-report name.csv', filename: 'ainsep-report name.csv', bytes: 7 });
   assert.equal(requests[0].address, url);
   assert.equal(requests[0].init.method, 'GET');
-  assert.equal(requests[0].init.redirect, 'error');
+  assert.equal(requests[0].init.redirect, 'follow');
   assert.equal(transferredBytes(messages), 'one,two');
   assert.equal(downloads[0].url, 'blob:chrome-extension://fixture/temporary');
   await exporter.download({ ...scope, url: origin + '/large' });

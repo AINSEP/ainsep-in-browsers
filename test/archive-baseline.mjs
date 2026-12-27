@@ -51,6 +51,9 @@ const sharedAdditions = [
   'core/native-rollback.js',
   'core/page-sharing.js',
   'core/page/context-pointer.js',
+  // Added so a private tab reads and saves files with its own session.
+  'core/page/tab-file.js',
+  'webext/private-tabs.js',
   'core/bounded-text.js',
   'core/network-details.js',
   'core/network-records.js',
