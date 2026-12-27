@@ -1,5 +1,6 @@
 import { approvalScope } from './approvals.js';
 import { assertNoPointerHold } from './pointer-session.js';
+import { claimTurn, untilTurn } from './tab-turns.js';
 import { fetchPage, siteTools } from './page-requests.js';
 import { dismiss } from './dismiss.js';
 import { browserSelectionError, chatTools, companionTools } from '../../protocol/capabilities.js';
@@ -287,14 +288,18 @@ async function listTabs(context, owner) {
   return { tabs: shared, paused: context.paused };
 }
 
+function assertNoHandoff(state) {
+  if (state?.handoff)
+    throw new Error(
+      'The tab is waiting for you to resume it in the sidebar. Use browser_handoff wait to continue after takeover, or resume to end a handoff you requested.',
+    );
+}
+
 async function callOnTab(context, owner, request) {
   const { input } = request;
   const state = context.tabs.get(input.tabId);
   const ownedState = state?.owner === owner ? state : undefined;
-  if (ownedState?.handoff)
-    throw new Error(
-      'The tab is waiting for you to resume it in the sidebar. Use browser_handoff wait to continue after takeover, or resume to end a handoff you requested.',
-    );
+  assertNoHandoff(ownedState);
   try {
     return await withDeveloperInterruption(ownedState, request.name, () => invokeOnTab(context, owner, request));
   } catch (error) {
@@ -309,12 +314,27 @@ async function invokeOnTab(context, owner, request) {
   if (Object.hasOwn(unclaimedTabTools, name)) {
     return withAgentGlowActivity(context, scope, () => unclaimedTabTools[name](context, owner, request));
   }
-  claimTab(context, input);
+  const turn = claimTab(context, input);
   try {
+    if (turn.previous) await queuedTurn(context, owner, { turn, input, signal: request.signal });
     return await withAgentGlowActivity(context, scope, () => dispatchClaimed(context, owner, request));
   } finally {
-    context.busy.delete(input.tabId);
+    turn.release();
   }
+}
+
+// A queued call starts only if nothing that happened while it waited holds it back.
+async function queuedTurn(context, owner, { turn, input, signal }) {
+  const { stopEpoch, tabs } = context;
+  const lifetime = tabs.get(input.tabId)?.lifetime.signal;
+  await untilTurn(turn, signal);
+  // Releasing the tab also ends a wait for the task to resume, so the next agent is not held up.
+  if (context.taskPauses.has(owner))
+    await waitForTask(context, owner, AbortSignal.any([signal, lifetime].filter(Boolean)));
+  if (stopEpoch !== context.stopEpoch) throw new Error('The task stopped.');
+  assertNoObservedDialog(context.dialogs, input.tabId);
+  const state = tabs.get(input.tabId);
+  if (state?.owner === owner) assertNoHandoff(state);
 }
 
 function dispatchClaimed(context, owner, request) {
@@ -399,8 +419,7 @@ function batchArguments(name, args) {
 
 function claimTab({ dialogs, busy }, input) {
   assertNoObservedDialog(dialogs, input.tabId);
-  if (busy.has(input.tabId)) throw new Error('This tab already has a tool call in progress.');
-  busy.add(input.tabId);
+  return claimTurn(busy, input.tabId);
 }
 
 function dispatchTabTool(context, owner, request) {

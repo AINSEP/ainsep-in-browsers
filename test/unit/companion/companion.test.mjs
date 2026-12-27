@@ -130,20 +130,26 @@ test('the host validates request IDs, deduplicates calls and releases pending sl
   client.receive(null);
   client.receive({ type: 'call', id: 1, name: 'browser_list_tabs' });
   client.receive({ type: 'cancel', id: 'never-sent' });
-  for (let index = 0; index < 12; index++) call(client, String(index));
+  for (let index = 0; index < 40; index++) call(client, String(index));
   call(client, '0');
-  call(client, 'overflow');
-  assert.deepEqual(
-    client.sent,
-    [{ id: 'overflow', error: 'Too many pending browser tool calls.' }],
-    'only a new call past the limit receives the pending-limit error',
-  );
-  assert.equal(messages.filter(({ type }) => type === 'call').length, 12, 'only unique string IDs reach the browser');
+  assert.deepEqual(client.sent, [], 'no number of pending calls is refused');
+  assert.equal(messages.filter(({ type }) => type === 'call').length, 40, 'only unique string IDs reach the browser');
   client.receive({ type: 'cancel', id: '0' });
   assert.equal(messages.at(-1).type, 'cancel', 'cancelling a known call is forwarded');
-  assert.equal(timers.size, 11, 'cancellation clears the timer');
-  call(client, 'overflow');
-  assert.equal(timers.size, 12, 'the freed slot admits a new call');
+  assert.equal(timers.size, 39, 'cancellation clears the timer');
+});
+
+test('a call behind another on the same tab also gets the time of the calls ahead of it', async (t) => {
+  const { server, ready, delays } = await fixture(t);
+  ready();
+  const client = server.connect();
+  const read = (id, tabId) => client.receive({ type: 'call', id, name: 'browser_snapshot', args: { tabId } });
+  read('first', 7);
+  read('second', 7);
+  read('other', 8);
+  const [own, queued, other] = delays.slice(-3);
+  assert.equal(queued, own * 2);
+  assert.equal(other, own);
 });
 
 test('the host retires a reply without writing to a destroyed socket', async (t) => {

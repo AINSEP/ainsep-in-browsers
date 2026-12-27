@@ -22,7 +22,6 @@ import {
   pdfFetchMs,
   pdfReadMs,
   maxCompoundReceiptBytes,
-  maxPendingCalls,
   maxTimerDelayMs,
 } from '../protocol/limits.js';
 import { targetPlatform } from './registration/targets.mjs';
@@ -58,7 +57,6 @@ function receiveClientRequest(request, client, bridge) {
   if (request?.type !== 'call' || typeof request.id !== 'string' || client.requests.has(request.id)) return;
   let args;
   try {
-    if (client.requests.size >= maxPendingCalls) throw new Error('Too many pending browser tool calls.');
     if (companionTools.has(request.name)) throw new Error(browserSelectionError);
     args = validatePlatformCall(bridge.platform, request.name, request.args);
   } catch (error) {
@@ -120,6 +118,14 @@ function holdDeadlines({ waiting }, bridge) {
   }
 }
 
+// Calls on one tab take turns, so a later call also has the time of those ahead of it.
+function queuedMs({ tabId }, client, { pending }) {
+  if (tabId === undefined) return 0;
+  const ahead = [...client.requests.values()].map((id) => pending.get(id));
+  const sameTab = ahead.filter((call) => call.args.tabId === tabId && call.budget !== Infinity);
+  return Math.max(0, ...sameTab.map(({ budget }) => budget));
+}
+
 function acceptCall({ requestId, name, args }, client, bridge) {
   const { now, pending, post } = bridge;
   const id = randomUUID();
@@ -129,7 +135,7 @@ function acceptCall({ requestId, name, args }, client, bridge) {
     response(client.connection, { id: requestId, error: 'The browser request exceeds the companion message size limit.' });
     return;
   }
-  const budget = callBudget(name, args);
+  const budget = callBudget(name, args) + queuedMs(args, client, bridge);
   const call = { requestId, client, name, args, budget, deadline: now() + budget, entries: [] };
   pending.set(id, call);
   client.requests.set(requestId, id);

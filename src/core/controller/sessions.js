@@ -8,6 +8,7 @@ import { noticeClickNavigation } from './click-navigation.js';
 import { cancelOwnerApprovals, cancelTabApprovals } from './approvals.js';
 import { createTabFeatures, pointerHoldDisposer } from './tab-features.js';
 import { endSession } from './session-keys.js';
+import { claimTurn, untilTurn } from './tab-turns.js';
 
 const siteInActivitySentence = new Set([
   'activityTabShared',
@@ -497,17 +498,35 @@ const handoffActions = {
   resume: endOwnHandoff,
 };
 
-export async function handoff(context, owner, { tabId, action, reason, instructions, signal, interrupt }) {
-  const { busy, newId, clients } = context;
-  const { state, url } = await getShared(context, owner, tabId);
+// The turn is held until the handoff is set, so calls behind the request see it.
+async function queuedHandoff(context, owner, request) {
+  const turn = claimTurn(context.busy, request.tabId);
+  try {
+    await untilTurn(turn, request.signal);
+    return await startHandoff(context, await getShared(context, owner, request.tabId), request);
+  } finally {
+    turn.release();
+  }
+}
+
+export async function handoff(context, owner, request) {
+  const { tabId, action, signal, interrupt } = request;
+  const shared = await getShared(context, owner, tabId);
+  const { state } = shared;
   if (Object.hasOwn(handoffActions, action)) return handoffActions[action](context, { tabId, state, signal });
-  if (!interrupt && busy.has(tabId)) throw new Error('Finish the current tool call before handing over the tab.');
+  // The person's take-over starts at once. An agent's request takes its turn behind the calls already running.
+  if (!interrupt && context.busy.has(tabId)) return queuedHandoff(context, owner, request);
+  return startHandoff(context, shared, request);
+}
+
+async function startHandoff(context, { state, url }, { tabId, reason, instructions, interrupt }) {
+  const { newId, clients } = context;
   if (state.handoff) return { tabId, status: 'waiting_for_user' };
   const stopHold = pointerHoldDisposer(state);
   if (interrupt) invalidateDocument(state);
   clearPicture(state);
   state.refs = new Map();
-  const card = { id: newId(), tabId, origin: url.origin, label: clients.get(owner), reason, instructions };
+  const card = { id: newId(), tabId, origin: url.origin, label: clients.get(state.owner), reason, instructions };
   state.handoff = interrupt ? { ...card, byPerson: true } : card;
   state.handoffWait = Promise.withResolvers();
   await stopHold?.();

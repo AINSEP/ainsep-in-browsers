@@ -15,6 +15,3 @@ export const minNativeDragDistance = 10;
 
 // Allow a quiet inbox to sleep between requests while staying within typical MCP client call deadlines.
 export const defaultInboxWaitMs = 15_000;
-
-// Cap in-flight calls per endpoint so a stalled browser cannot grow pending maps and timers without bound.
-export const maxPendingCalls = 12;

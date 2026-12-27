@@ -75,7 +75,6 @@ test('dialog handling bypasses a busy action', async () => {
   const click = call('browser_click', { ref });
   await actionStarted.promise;
   assert.equal(timers.size, 0);
-  await assert.rejects(call('browser_snapshot'), { message: 'This tab already has a tool call in progress.' });
 
   dialogs.observed = dialog;
   await assert.rejects(call('browser_snapshot'), {
