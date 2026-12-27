@@ -136,8 +136,8 @@ export const chatTools = new Set(['browser_chat_inbox', 'browser_chat_reply']);
 // Connection routing belongs to the MCP process, which sees all local companions.
 export const companionTools = new Set(['list_connected_browsers', 'select_browser', 'switch_browser']);
 
-// The sidebar model already works in the user's tab and chat, so it has no use for sharing, chat relay or routing.
-export const mcpOnlyTools = new Set([...companionTools, ...chatTools, 'browser_request_tab', 'browser_release_tab']);
+// The sidebar model is the chat and runs in this browser, so it has no use for chat relay or routing.
+export const mcpOnlyTools = new Set([...companionTools, ...chatTools]);
 
 export const browserSelectionError = 'Browser selection belongs to the MCP session.';
 

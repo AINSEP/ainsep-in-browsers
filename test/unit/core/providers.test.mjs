@@ -84,6 +84,7 @@ test('the messages adapter delivers scoped tools and separates approved images f
   const names = new Set(tools.map(({ name }) => name));
   assert.equal(names.size, tools.length, 'advertise each tool once');
   for (const name of mcpOnlyTools) assert.equal(names.has(name), false, name);
+  for (const name of ['browser_request_tab', 'browser_release_tab']) assert.equal(names.has(name), true, name);
   assert.deepEqual(tools, expectedModelTools('chrome', 'input_schema'));
   const results = requests[1].messages.at(-1).content;
   assert.deepEqual(results[0], {
