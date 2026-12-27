@@ -43,6 +43,9 @@ function toolArgs(value) {
   try { return JSON.parse(value || '{}'); } catch { return null; }
 }
 
+// Used only when a model reports no ceiling: the smallest one among current Claude models.
+const unreportedMaxTokens = 64_000;
+
 const adapters = {
   openai: {
     headers: (key) => key ? { Authorization: `Bearer ${key}` } : {},
@@ -73,9 +76,15 @@ const adapters = {
   },
   anthropic: {
     headers: (key) => ({ 'x-api-key': key, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' }),
+    // The Messages API requires max_tokens, and thinking counts toward it, so ask for all the model can write.
+    async limits({ request, url }, { config, signal }) {
+      const info = await request(new URL(`/v1/models/${encodeURIComponent(config.model)}`, url), {
+        headers: this.headers(config.key), signal, redirect: 'error', credentials: 'omit',
+      });
+      return { max_tokens: info.max_tokens ?? unreportedMaxTokens };
+    },
     body: (model, messages, browserTools) => ({
-      // Thinking counts toward this cap, so a small one can cut a reply off before it names its action.
-      model, system, messages, max_tokens: 8192,
+      model, system, messages,
       tools: browserTools.map((tool) => ({ ...description(tool), input_schema: tool.inputSchema })),
     }),
     reply: (data) => {
@@ -141,11 +150,11 @@ function effortOption({ effort, provider }) {
   }[provider];
 }
 
-function modelRequest({ request, url, adapter, browserTools }, { config, signal }, messages) {
+function modelRequest({ request, url, adapter, browserTools, limits }, { config, signal }, messages) {
   return request(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...adapter.headers(config.key) },
-    body: JSON.stringify({ ...adapter.body(config.model, messages, browserTools), ...effortOption(config) }),
+    body: JSON.stringify({ ...adapter.body(config.model, messages, browserTools), ...limits, ...effortOption(config) }),
     signal,
     redirect: 'error',
     credentials: 'omit',
@@ -236,6 +245,7 @@ function assistantCursor(adapter, options) {
 async function askModel(context, { config, signal, onText, save }, cursor) {
   const { adapter, checkpoint } = context;
   await checkpoint();
+  context.limits ??= await adapter.limits?.(context, { config, signal });
   const reply = await modelRequest(context, { config, signal }, cursor.messages);
   const step = adapter.reply(reply);
   await checkpoint();
