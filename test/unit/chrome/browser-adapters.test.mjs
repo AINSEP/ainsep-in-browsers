@@ -10,16 +10,12 @@ const origin = 'https://fixture.test';
 const tabId = 7;
 const scope = { tabId, origin, documentId: 'doc' };
 
-test('site display drops credentials and private URL components, and extension stores are refused', () => {
+test('site display drops credentials and private URL components', () => {
   const page = webUrl('https://fixture.test:1234/path?token=private#private');
   assert.equal(permissionOrigin(page), 'https://fixture.test/*');
   assert.equal(safeUrl(page.href), 'https://fixture.test:1234/path');
   assert.equal(safeUrl(`http://fixture.test/${'a'.repeat(400)}`).length, 300);
-  for (const blocked of [
-    'not a URL', 'chrome://settings', 'about:config',
-    'https://chromewebstore.google.com/detail/fixture', 'https://chrome.google.com/webstore/detail/fixture',
-    'https://addons.mozilla.org/en-US/firefox/addon/fixture/',
-  ]) {
+  for (const blocked of ['not a URL', 'chrome://settings', 'about:config']) {
     assert.equal(webUrl(blocked), null, blocked);
     assert.equal(safeUrl(blocked), '', blocked);
   }
@@ -47,6 +43,8 @@ test('Chrome adapter uses explicit window, tab and site targets', async () => {
     permissions: { contains: async (request) => { assert.deepEqual(request, { origins: [origin + '/*'] }); return true; } },
   });
   const { browser, capture, diagnostics, files } = ports;
+  assert.equal(webUrl('https://chromewebstore.google.com/detail/fixture'), null, 'Chrome keeps extensions off its store');
+  assert.ok(webUrl('https://addons.mozilla.org/en-US/firefox/addon/fixture/'), "another browser's store is a site");
   assert.deepEqual(await browser.tab(tabId), { id: tabId });
   assert.equal(await browser.activeTab(3), activeTab);
   assert.equal(await browser.activeTab(), undefined);

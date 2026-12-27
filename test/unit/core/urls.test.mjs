@@ -1,6 +1,15 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { addressPrefix, matchesUrl, permissionOrigin, safeUrl, siteOf, webUrl } from '../../../src/core/urls.js';
+import {
+  addressPrefix,
+  matchesUrl,
+  permissionOrigin,
+  safeUrl,
+  setStorePages,
+  siteOf,
+  webUrl,
+} from '../../../src/core/urls.js';
+import { capabilityProfile } from '../../../src/protocol/capabilities.js';
 
 test('URL patterns match exactly unless * stands for a part that varies', () => {
   const site = 'https://fixture.test';
@@ -32,9 +41,6 @@ test('only the pages a browser keeps extensions out of are refused', () => {
     'chrome-extension://fixture/panel.html',
     'moz-extension://fixture/panel.html',
     'about:config',
-    'https://chromewebstore.google.com/detail/fixture',
-    'https://chrome.google.com/webstore/detail/fixture',
-    'https://addons.mozilla.org/en-US/firefox/addon/fixture/',
   ];
   const allowed = [
     'about:blank',
@@ -48,6 +54,25 @@ test('only the pages a browser keeps extensions out of are refused', () => {
   ];
   for (const url of refused) assert.equal(webUrl(url), null, url);
   for (const url of allowed) assert.ok(webUrl(url), url);
+});
+
+test('each browser refuses only its own add-on store', (t) => {
+  t.after(() => setStorePages());
+  const chrome = [
+    'https://chromewebstore.google.com/detail/fixture',
+    'https://chrome.google.com/webstore/detail/fixture',
+  ];
+  const firefox = ['https://addons.mozilla.org/en-US/firefox/addon/fixture/'];
+  for (const [platform, own, other] of [
+    ['chrome', chrome, firefox],
+    ['firefox', firefox, chrome],
+  ]) {
+    setStorePages(capabilityProfile(platform).storePages);
+    for (const url of own) assert.equal(webUrl(url), null, `${platform} refuses ${url}`);
+    for (const url of other) assert.ok(webUrl(url), `${platform} allows ${url}`);
+  }
+  setStorePages();
+  for (const url of [...chrome, ...firefox]) assert.ok(webUrl(url), url);
 });
 
 test('reported addresses drop credentials, queries and fragments', () => {

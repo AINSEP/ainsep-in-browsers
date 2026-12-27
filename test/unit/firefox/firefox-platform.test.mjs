@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createFirefoxPorts } from '../../../src/firefox/ports.js';
 import { createFirefoxExports } from '../../../src/firefox/exports.js';
+import { webUrl } from '../../../src/core/urls.js';
 import { profileNativeHostName } from '../../../src/protocol/profile.js';
 import { browserPlatform, platformTools, validatePlatformCall } from '../../../src/protocol/capabilities.js';
 import { socketPath } from '../../../src/companion/companion.mjs';
@@ -186,6 +187,12 @@ test('Firefox forwards reported frame lifecycles and tolerates a rejected sideba
   assert.equal(open.mock.callCount(), 1, 'the user gesture is used for the sidebar attempt');
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(unhandled.mock.callCount(), 0, 'the vendor rejection is handled within the same turn');
+});
+
+test("Firefox keeps extensions off Mozilla's add-on store and leaves Chrome's to agents", () => {
+  createFirefoxPorts({});
+  assert.equal(webUrl('https://addons.mozilla.org/en-US/firefox/addon/fixture/'), null);
+  assert.ok(webUrl('https://chromewebstore.google.com/detail/fixture'));
 });
 
 test('Firefox reads and writes the clipboard of its background page', async (t) => {

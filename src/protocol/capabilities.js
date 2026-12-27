@@ -2,11 +2,13 @@ import { nativeHostName } from './tools.js';
 import { compileToolProfile } from './tool-profiles.js';
 import { toolFailures } from './errors.js';
 
-/** @type {Record<string, import('./tool-profiles.js').ToolProfile & { nativeHostName: string }>} */
+/** @type {Record<string, import('./tool-profiles.js').ToolProfile & { nativeHostName: string, storePages: string[] }>} */
 const capabilities = {
-  chrome: { nativeHostName },
+  // Each browser refuses extensions on its own add-on store. storePages lists those addresses as host and path.
+  chrome: { nativeHostName, storePages: ['chromewebstore.google.com/', 'chrome.google.com/webstore'] },
   firefox: {
     nativeHostName: 'com.ainsep.firefox',
+    storePages: ['addons.mozilla.org/'],
     unavailableTools: {
       // WebExtensions have no interface for observing or responding to native page dialogs.
       browser_dialog: 'This tool is unavailable in Firefox. Handle native JavaScript dialogs in the browser.',

@@ -13,14 +13,19 @@ const browserSchemes = new Set([
   'chrome-extension:',
   'moz-extension:',
 ]);
-const storeHosts = new Set(['chromewebstore.google.com', 'addons.mozilla.org']);
+
+// Each browser keeps extensions out of its own add-on store only, so the running browser's ports name those pages.
+let storePages = [];
+export function setStorePages(pages = []) {
+  storePages = pages;
+}
 
 // Extensions can never read or act on these pages. Every other address is left for the browser to allow or refuse.
 function browserRefuses(url) {
-  if (browserSchemes.has(url.protocol) || storeHosts.has(url.hostname)) return true;
+  if (browserSchemes.has(url.protocol)) return true;
   // Only the blank documents are open to extensions. The browser's settings pages use about: too.
   if (url.protocol === 'about:') return !['blank', 'srcdoc'].includes(url.pathname);
-  return url.hostname === 'chrome.google.com' && url.pathname.startsWith('/webstore');
+  return storePages.some((page) => `${url.hostname}${url.pathname}`.startsWith(page));
 }
 
 export function webUrl(value) {

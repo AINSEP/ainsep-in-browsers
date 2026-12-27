@@ -1,3 +1,4 @@
+import { setStorePages } from '../core/urls.js';
 import { capabilityProfile } from '../protocol/capabilities.js';
 import { createWebExtensionPorts } from '../webext/ports.js';
 import { collectDiagnostics } from './diagnostics.js';
@@ -64,6 +65,8 @@ function createDevtools(api, { frames: getFrames, evaluateElement }) {
 }
 
 export function createFirefoxPorts(api, options = {}) {
+  const capabilities = capabilityProfile('firefox');
+  setStorePages(capabilities.storePages);
   const { captureDiff, ...shared } = createWebExtensionPorts(api, {
     panelPath: 'platform/panel.html',
     mapFrames: firefoxFrames,
@@ -77,7 +80,7 @@ export function createFirefoxPorts(api, options = {}) {
     ...shared,
     browser: { ...shared.browser, tabIcon: firefoxTabIcon, watchDeparture: (tabId) => watchDeparture(api, tabId) },
     label: 'AINSEP in Firefox',
-    capabilities: capabilityProfile('firefox'),
+    capabilities,
     ui: {
       ...shared.ui,
       openSidebar: () => api.sidebarAction.open().catch(() => {}),
