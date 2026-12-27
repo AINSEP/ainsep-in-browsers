@@ -34,7 +34,7 @@ test('fetch resolves against the shared document and paginates a complete redact
   assert.equal(decoded.message.length, 2000);
   assert.equal(decoded.accessToken, '[redacted]');
   assert.equal(decoded.display, '[masked]');
-  await assert.rejects(call('browser_fetch', { url: 'about:blank' }), /HTTP\(S\)/u);
+  await assert.rejects(call('browser_fetch', { url: 'chrome://settings' }), /URL the browser allows/u);
   assert.equal(pageOperation.mock.callCount(), 1);
 });
 

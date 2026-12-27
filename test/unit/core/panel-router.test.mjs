@@ -129,8 +129,8 @@ test('panel state includes the active tab and recovers independently from read f
     },
     'fall back only for unavailable services',
   );
-  browser.activeTab.mock.mockImplementation(async () => ({ ...tab, url: 'about:blank' }));
-  assert.equal((await port.request('state')).result.hasSiteAccess, false, 'skip site permission on non-web tabs');
+  browser.activeTab.mock.mockImplementation(async () => ({ ...tab, url: 'chrome://newtab/' }));
+  assert.equal((await port.request('state')).result.hasSiteAccess, false, 'skip site permission on browser pages');
   browser.activeTab.mock.mockImplementation(async () => undefined);
   assert.equal(
     (await port.request('state')).result.hasSiteAccess,

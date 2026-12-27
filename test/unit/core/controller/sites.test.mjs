@@ -80,7 +80,9 @@ test('browser_open shares new sites without a review and preserves pending manua
     [...pages.keys()],
     'give the agent only its own tabs',
   );
-  await assert.rejects(open(controller, { url: 'file:///fixture' }), { message: 'Open an HTTP(S) web page.' });
+  await assert.rejects(open(controller, { url: 'chrome://settings' }), {
+    message: 'Open a page the browser allows.',
+  });
   await assert.rejects(open(controller, { signal: AbortSignal.abort() }), {
     name: 'AbortError',
     message: 'This operation was aborted',

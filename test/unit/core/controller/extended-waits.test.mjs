@@ -18,7 +18,7 @@ test('navigation waits only match an active top-level document at the intended d
   const env = await controllerFixture(t);
   const { call, root, child, state, tab, controller } = env;
   const until = 'navigation_committed';
-  await assert.rejects(call('browser_wait', { until, url: 'file:///fixture' }), /HTTP\(S\) destination/);
+  await assert.rejects(call('browser_wait', { until, url: 'chrome://settings' }), /destination URL the browser allows/);
   const destination = origin + '/next?private=value';
   state.frames = null;
   const waiting = call('browser_wait', { until, url: destination });
@@ -230,7 +230,7 @@ test('URL match waits resolve only at the exact destination and honor timeout an
   const { call, tab, timers } = env;
   const until = 'url_matches';
   const destination = origin + '/destination';
-  await assert.rejects(call('browser_wait', { until, url: 'file:///fixture' }), /HTTP\(S\) destination/);
+  await assert.rejects(call('browser_wait', { until, url: 'chrome://settings' }), /destination URL the browser allows/);
   tab.url = origin + '/redirect-start';
   const waiting = call('browser_wait', { until, url: destination, timeoutMs: 850 });
   await setImmediate();

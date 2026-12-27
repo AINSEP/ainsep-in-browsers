@@ -10,13 +10,13 @@ const origin = 'https://fixture.test';
 const tabId = 7;
 const scope = { tabId, origin, documentId: 'doc' };
 
-test('site display and permission scope exclude credentials, extension stores and private URL components', () => {
+test('site display drops credentials and private URL components, and extension stores are refused', () => {
   const page = webUrl('https://fixture.test:1234/path?token=private#private');
   assert.equal(permissionOrigin(page), 'https://fixture.test/*');
   assert.equal(safeUrl(page.href), 'https://fixture.test:1234/path');
   assert.equal(safeUrl(`http://fixture.test/${'a'.repeat(400)}`).length, 300);
   for (const blocked of [
-    'not a URL', 'file:///tmp/fixture', 'https://user@fixture.test', 'https://:secret@fixture.test',
+    'not a URL', 'chrome://settings', 'about:config',
     'https://chromewebstore.google.com/detail/fixture', 'https://chrome.google.com/webstore/detail/fixture',
     'https://addons.mozilla.org/en-US/firefox/addon/fixture/',
   ]) {
@@ -24,6 +24,7 @@ test('site display and permission scope exclude credentials, extension stores an
     assert.equal(safeUrl(blocked), '', blocked);
   }
   assert.ok(webUrl('https://chrome.google.com/other'));
+  assert.equal(safeUrl('https://user:secret@fixture.test/'), 'https://fixture.test/');
 });
 
 test('Chrome adapter uses explicit window, tab and site targets', async () => {

@@ -428,7 +428,7 @@ test('ref reads suppress unsupported link destinations and submit controls honor
   }
   assert.equal(run('inspect', { ref: external.ref, action: 'click' }).label, 'External');
   assert.equal(run('inspect', { ref: save.ref, action: 'click' }).label, 'Save');
-  assert.equal(run('inspect', { ref: blob.ref, action: 'click' }).error, 'This action needs an HTTP(S) destination.');
+  assert.equal(run('inspect', { ref: blob.ref, action: 'click' }).label, 'Local blob', 'allow a non-web link');
   assert.deepEqual(
     run('inspect', { ref: login.ref, action: 'click' }),
     { error: 'Complete this sensitive action manually.' },

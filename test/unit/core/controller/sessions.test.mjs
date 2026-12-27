@@ -315,11 +315,11 @@ test('the browser history tool can read persisted sidebar summaries without a ta
   await assert.rejects(unconfigured.controller.call(owner, 'browser_history', { args }), /task history is unavailable/);
 });
 
-test('a non-web update releases the grant and attachments cannot cross origins', async (t) => {
+test('a browser-page update releases the grant and attachments cannot cross origins', async (t) => {
   const { controller, tab, panel } = await controllerFixture(t);
   tab.url = 'https://elsewhere.test/';
   await assert.rejects(controller.attachFiles(tabId, origin, []), /released/);
-  controller.tabChanged(tabId, { url: 'file:///fixture' });
+  controller.tabChanged(tabId, { url: 'chrome://settings' });
   assert.equal(panel().active.owner, undefined);
 });
 

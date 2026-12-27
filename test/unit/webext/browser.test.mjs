@@ -158,6 +158,11 @@ test('file access follows the browser setting and open web pages get the context
     scripting: { executeScript },
   });
   assert.equal(await browser.hasAccess(new URL('file:///report.html')), false);
+  assert.equal(
+    await browser.hasAccess(new URL('data:text/plain,fixture')),
+    true,
+    'leave other addresses to the browser',
+  );
   assert.equal(contains.mock.callCount(), 0);
   assert.equal(await browser.hasAccess(new URL('https://fixture.test/')), true);
   await browser.injectContextPointers();

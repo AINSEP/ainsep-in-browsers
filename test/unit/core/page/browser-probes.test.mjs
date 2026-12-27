@@ -519,7 +519,7 @@ test('native Enter rechecks the default submit caption before sending any key', 
   assert.deepEqual(operate('inspect', request), { error: manualAction });
 });
 
-test('native Enter guards sensitive, oversized, and non-web forms without a submit control', (t) => {
+test('native Enter guards sensitive forms without a submit control, whatever their size or action', (t) => {
   const field = new PageInput('text', { 'aria-label': 'Note' });
   const password = new PageInput('password', {});
   const form = { elements: [field, password], action: `${origin}/notes` };
@@ -533,12 +533,12 @@ test('native Enter guards sensitive, oversized, and non-web forms without a subm
   form.elements = [field, ...Array.from({ length: 159 }, () => new PageInput('text', {}))];
   assert.equal(inspect().label, 'Note', 'a same-origin form with exactly 160 ordinary controls passes inspection');
   form.elements.push(new PageInput('text', {}));
-  assert.equal(inspect().error, manualSubmit, 'a form with 161 ordinary controls requires manual submission');
+  assert.equal(inspect().label, 'Note', 'a large form passes inspection');
   form.elements = [field];
   form.action = 'https://other.test/notes';
   assert.equal(inspect().label, 'Note', 'allow a cross-origin web form');
   form.action = 'mailto:notes@example.test';
-  assert.equal(inspect().error, manualSubmit, 'a non-web form requires manual submission');
+  assert.equal(inspect().label, 'Note', 'allow a non-web form action');
 });
 
 test('native Enter follows the submit control guard', (t) => {

@@ -106,6 +106,7 @@ test('blank and srcdoc frames are read through the page that owns them', async (
       ['root', origin],
       ['frame-4', 'null'],
       ['frame-5', 'null'],
+      ['frame-6', 'null'],
     ],
   );
 });
