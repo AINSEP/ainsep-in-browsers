@@ -48,7 +48,7 @@ src/
     ports.js              JSDoc typedefs for the ports
     background.js         createBackground(ports, options); binds listeners synchronously
     panel-router.js       command table (was the background.js port switch)
-    controller/           sessions, approvals, reads, actions, native-tools, dispatch
+    controller/           sessions, reads, actions, native-tools, dispatch
     browser.js, urls.js
     file-export.js        fetch/verify/save core (prepareUrl injected)
     workflows.js, native-companion.js, providers.js, tabs.js, scoped-document.js, browser-deadline.js
@@ -173,7 +173,6 @@ Make each fix its own commit with its own tests, separate from the structural mo
 
 - Code-review finding 3: a dialog watch holds the debugger lease and blocks key, pointer and capture. Share the lease or session per tab.
 - Code-review finding 1: the manual-action guard checks visible text as well as the accessible name.
-- Code-review finding 2: multi-approval tools extend the companion timeout and return partial results.
 
 ### Phase 2: hands-on testing
 
@@ -181,13 +180,13 @@ Drive the dev builds in Playwright Chromium or Chrome for Testing, and in a sepa
 
 ### Phase 3: fixes and gaps
 
-- Code-review findings 4–6: approval cards name their tab; stale socket recovery; the MCP client name shown in requests.
-- MCP progress notifications during approval waits; `outputSchema` and `title` on tools.
+- Code-review findings 4–6: stale socket recovery; the MCP client name shown in requests.
+- `outputSchema` and `title` on tools.
 - Firefox adapters:
   - Screenshot through `tabs.captureTab` with the existing masks. Use `el.openOrClosedShadowRoot` on Firefox, where `page.js:17,779` currently checks only `chrome.dom`, or every custom element gets over-masked. Then the screenshot-bound pointer.
   - PDF through `tabs.saveAsPDF`, which is not supported on macOS Firefox. Gate it by OS or skip it.
   - Diagnostics through `webRequest`, which needs a new manifest permission and a user-visible permission change.
-- Shared additions: computed-style read, list and count assertions, element highlight, user-approved window resize.
+- Shared additions: computed-style read, list and count assertions, element highlight, window resize.
 - A richer accessibility snapshot with interactive-only and subtree scope.
 
 ## Conventions (to add to AGENTS.md)
