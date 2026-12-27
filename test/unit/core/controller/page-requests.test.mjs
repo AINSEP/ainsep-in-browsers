@@ -311,3 +311,17 @@ test('a fetch sends its method, headers and body, and a payment request waits fo
   await assert.rejects(declined, /declined this action/u);
   assert.equal(pageOperation.mock.callCount(), 3);
 });
+
+test('every DELETE request waits for approval, one card for each', async (t) => {
+  const answer = { format: 'text', text: 'gone', contentType: 'text/plain', status: 200, ok: true };
+  const pageOperation = t.mock.fn(async () => answer);
+  const { call, controller, panel } = await controllerFixture(t, { browser: { pageOperation } });
+  for (const sent of [0, 1]) {
+    const deleting = call('browser_fetch', { url: '/notes/1', method: 'delete' });
+    const [card] = await approvals(panel);
+    assert.equal(card.description, `DELETE ${origin}/notes/1`);
+    assert.equal(pageOperation.mock.callCount(), sent, 'send nothing before the answer');
+    controller.finishApproval(card.id, true);
+    assert.equal((await deleting).text, 'gone');
+  }
+});

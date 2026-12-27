@@ -259,10 +259,11 @@ test('guarded pointer targets prevent dispatch for clicks, scrolls and drag dest
   assert.equal(wheel.mock.callCount(), 0);
   assert.deepEqual(
     runInPage.mock.calls.map(({ arguments: args }) => args),
-    [end, end, point, end].map((target) => [
+    [end, end, point, end].map((target, index) => [
       tabId,
       root.documentId,
-      { kind: 'coordinate-point', origin, point: target },
+      // Only the scroll, the second check, tells the page that it presses nothing.
+      { kind: 'coordinate-point', origin, ...(index === 1 && { passive: true }), point: target },
     ]),
   );
 });
