@@ -106,9 +106,10 @@ function approvingBrowser(context, request) {
 export function approvalScope(context, owner, { input, signal }) {
   if (context.approvalScoped) return context;
   const request = { owner, tabId: input.tabId, signal };
-  // Inheriting, not copying, keeps fields such as `paused` current.
-  return Object.create(context, {
-    browser: { value: approvingBrowser(context, request) },
-    approvalScoped: { value: true },
+  const scoped = { browser: approvingBrowser(context, request), approvalScoped: true };
+  // A Proxy reads fields such as `paused` live, and unlike a child object it lets a tool's writes, such as the next
+  // group number, reach the controller.
+  return new Proxy(context, {
+    get: (target, name) => (Object.hasOwn(scoped, name) ? scoped[name] : Reflect.get(target, name)),
   });
 }

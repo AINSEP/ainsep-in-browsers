@@ -60,6 +60,8 @@ const sharedAdditions = [
   'core/frame-site.js',
   'core/page/console-hook.js',
   'core/page/evaluate.js',
+  // Added for large uploads, which reach the page in pieces.
+  'core/page/file-pieces.js',
   'core/background.js',
   'core/controller/action-changes.js',
   'core/controller/actions.js',

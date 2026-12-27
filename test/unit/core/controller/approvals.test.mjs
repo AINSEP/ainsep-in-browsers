@@ -86,12 +86,21 @@ test('a tool waits on a card without a time limit, and Approve performs the acti
 test('a batch step that raises a card waits for the answer, then the batch goes on', async (t) => {
   const { controller, call, panel, keys, state } = await keyboardFixture(t);
   const step = { name: 'browser_keyboard', arguments: { tabId, keys: 'Enter' } };
-  const running = call('browser_batch', { steps: [step] });
+  const running = controller.call(owner, 'browser_batch', { args: { steps: [step] } });
   const [card] = await approvals(panel);
   state.now = 3_600_000;
   controller.finishApproval(card.id, true);
   assert.equal((await running).complete, true);
   assert.equal(keys.mock.callCount(), 1);
+});
+
+test('a tool action reads and writes the shared fields of the controller itself', () => {
+  const context = { browser: {}, nextGroupOrdinal: 1 };
+  const scoped = approvalScope(context, owner, { input: { tabId }, signal: undefined });
+  scoped.nextGroupOrdinal++;
+  context.paused = true;
+  assert.deepEqual([context.nextGroupOrdinal, scoped.paused], [2, true]);
+  assert.equal(approvalScope(scoped, owner, { input: { tabId }, signal: undefined }), scoped);
 });
 
 test('the test-side helper answers every card a test raises', async (t) => {

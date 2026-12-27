@@ -24,7 +24,8 @@ export function record(context, key, details = {}) {
   const { origin, ...fields } = details;
   const { now, activity, onChange } = context;
   const site = webUrl(origin)?.hostname;
-  const values = siteInActivitySentence.has(key) ? { ...fields, origin: site ?? origin ?? '' } : fields;
+  // Addresses such as file: and about:blank have an empty hostname, so the sentence shows the address instead.
+  const values = siteInActivitySentence.has(key) ? { ...fields, origin: site || origin || '' } : fields;
   activity.unshift({ at: now(), ...(site && { site }), copy: { key, values } });
   // Keep recent events short enough to scan alongside the task history.
   activity.splice(12);

@@ -148,6 +148,8 @@ for (const browser of browsers) {
     }
     // Added after the Phase 1 baseline: Chrome's extensions page uses a 48 px icon.
     baseline.icons = { ...baseline.icons, 48: 'icons/48.png' };
+    // The browser's own "allow in private windows" switch decides, so the manifests no longer refuse them.
+    delete baseline.incognito;
     // AINSEP uses manifest host access for agent-opened tabs and cross-site navigation.
     delete baseline.optional_host_permissions;
     baseline.host_permissions = ['<all_urls>'];

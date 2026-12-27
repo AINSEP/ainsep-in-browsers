@@ -152,13 +152,14 @@ test('visual scope survives refreshed refs but rejects replacement, location and
 
 test('observation can synthesize the shared root when the browser returns no frame list', async () => {
   const browser = { frames: async () => null };
-  const main = { tabId: 7, documentId: 'root', origin: 'https://fixture.test', href: 'https://fixture.test/start' };
+  const origin = 'https://fixture.test';
+  const main = { tabId: 7, documentId: 'root', origin, site: origin, href: 'https://fixture.test/start' };
   assert.deepEqual(await observationTargets(browser, main), [
     {
       documentId: 'root',
       frameId: 0,
       origin: main.origin,
-      site: main.origin,
+      site: main.site,
       url: main.href,
       embedded: false,
     },

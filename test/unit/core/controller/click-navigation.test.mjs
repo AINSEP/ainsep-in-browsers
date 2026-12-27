@@ -30,7 +30,7 @@ test('a click watch catches only web commits for that tab and finishes the click
   const pending = clickReceipt(original, navigation);
   assert.equal(context.setTimer.mock.calls[0].arguments[1], 500, 'wait briefly after dispatch for the commit');
   noticeClickNavigation(context.clickNavigations, 6, 'https://fixture.test/other-tab');
-  noticeClickNavigation(context.clickNavigations, 5, 'about:blank');
+  noticeClickNavigation(context.clickNavigations, 5, 'chrome://newtab/');
   assert.equal(context.clickNavigations.size, 1);
   noticeClickNavigation(context.clickNavigations, 5, 'https://fixture.test/new');
   assert.deepEqual(await pending, {
