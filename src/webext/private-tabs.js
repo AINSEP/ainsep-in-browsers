@@ -36,14 +36,14 @@ async function readInTab(run, url, signal) {
 
 /** A fetch that uses the private tab's sign-ins, and never those of the normal profile. */
 export function privateFetch(api, tabId, fetcher = fetch) {
-  return async (url, { signal } = {}) => {
+  return async (url, /** @type {{signal?: AbortSignal}} */ { signal } = {}) => {
     const run = tabSteps(api, tabId);
     try {
       return await readInTab(run, url, signal);
     } catch {
       signal?.throwIfAborted();
       // The tab cannot read it, for example across sites. A request without any sign-ins is still private.
-      const options = { credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer', signal };
+      const options = /** @type {RequestInit} */ ({ credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer', signal });
       return Object.assign(await fetcher(url, options), { anonymous: true });
     } finally {
       await release(run);

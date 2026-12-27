@@ -488,6 +488,7 @@ async function replayAction({ controller, documentAt }, /** @type {ReplayStepOpt
 }
 
 // A step recorded inside a frame looks in the page's frames, and any other step looks in the page itself.
+/** @param {any[]} frames @param {{role?: string, label?: string, framed?: boolean}} step */
 function replayTarget(frames, { role, label, framed = false }) {
   const parts = frames.filter(({ frameId }) => (frameId !== 0) === framed);
   const matches = parts.flatMap(({ elements }) => elements)

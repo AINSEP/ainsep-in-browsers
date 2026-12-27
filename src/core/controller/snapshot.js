@@ -179,6 +179,7 @@ function packElements(page, elements, { frame, refs, result, optionFrom }) {
 }
 
 // A dropdown with thousands of choices would not fit in one reply, so it is read in parts of half a reply.
+/** @returns {{element: any, next?: number}} */
 function optionPage(element, from, bytes) {
   if (!element.options) return { element };
   let count = element.options.length - from;
