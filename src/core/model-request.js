@@ -52,6 +52,7 @@ const tooLongReason =
 async function refusal(response, touch) {
   const error = new Error(`Model request failed (HTTP ${response.status}). Check the model and credentials.`);
   const reason = response.status === 400 ? await readBody(response, touch).catch(() => '') : '';
+  // A 413 always means too large, and a 400 says so in its words.
   return Object.assign(error, { tooLarge: response.status === 413 || tooLongReason.test(reason) });
 }
 
