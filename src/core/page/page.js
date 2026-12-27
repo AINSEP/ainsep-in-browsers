@@ -2684,9 +2684,14 @@ export function operateOnDocument(operation) {
     return result;
   }
 
-  function shouldMaskElement(node, labelsOf) {
+  // Content that cannot be read at all, so no secret in it can be picked out.
+  function unreadable(node) {
     const opaque = !('openOrClosedShadowRoot' in node) && !globalThis.chrome?.dom?.openOrClosedShadowRoot && node.localName?.includes('-') && !node.shadowRoot;
-    if (opaque || (node.matches(sealedSelector) && !shownImage(node))) return true;
+    return opaque || (node.matches(sealedSelector) && !shownImage(node));
+  }
+
+  function shouldMaskElement(node, labelsOf) {
+    if (unreadable(node)) return true;
     // A form named for its password also holds ordinary fields, so each field is judged on its own.
     return holdsSecretValue(node) || (!node.matches('form, fieldset') && sensitive(node, labelsOf));
   }

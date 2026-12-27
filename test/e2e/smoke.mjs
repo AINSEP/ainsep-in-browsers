@@ -527,6 +527,8 @@ try {
   assert.equal(readings.entries.length, 2);
 
   assert.equal((await run('browser_dialog', { action: 'watch' })).result.watching, true);
+  // Earlier steps scrolled the page, and only the password at the top is covered.
+  await page('window.scrollTo(0, 0); true');
   const watchedCapture = await toolResult(run('browser_screenshot'));
   assert.ok(watchedCapture.regionsMasked >= 1);
   assert.ok(watchedCapture.image.data.length > 100);

@@ -1047,7 +1047,7 @@ const manyBoxes = () =>
 test('viewport masking accepts exactly 10,000 disjoint private boxes', (t) => {
   const { operate } = capturePage(t);
   const rects = manyBoxes();
-  const input = captureInput('text');
+  const input = captureInput('password');
   input.getClientRects = () => rects;
   document.body.append(input);
   assert.equal(operate('mask').rects.length, 10_000, 'all disjoint private boxes are retained');
@@ -1144,7 +1144,7 @@ test('boxes added by joining the last line count against the budget', (t) => {
 
 test('full-page masking keeps the capture watch through stable resizes and closes it on finish', (t) => {
   const { operate, window, observers, timers } = capturePage(t);
-  const input = captureInput('text', 'Notes');
+  const input = captureInput('password');
   input.getClientRects = () => [box(10, 150, 25, 170)];
   const host = captureElement('div');
   host.attachShadow({ mode: 'open' });
@@ -1173,7 +1173,7 @@ test('full-page masking keeps the capture watch through stable resizes and close
 
 test('full-page masking captures shifting layouts and covers the column of sticky content', (t) => {
   const { operate, viewport } = capturePage(t);
-  const node = captureInput('text', 'Notes');
+  const node = captureInput('password');
   node.getClientRects = () => [box(10, 10, 15, 15)];
   document.body.append(node);
   const phase = (phase) => operate('mask', { fullPage: { phase, id: 'unstable' } });

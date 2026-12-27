@@ -291,7 +291,11 @@ test('a frame says that it takes a payment by its label or its address', (t) => 
   const pays = (attributes) => {
     for (const name of ['title', 'aria-label', 'name', 'src']) frame.removeAttribute(name);
     for (const [name, value] of Object.entries(attributes)) frame.setAttribute(name, value);
-    return run('coordinate-point', { point: { x: 1, y: 1 } }).frame.pays;
+    const reach = (extra) => run('coordinate-point', { point: { x: 1, y: 1 }, ...extra });
+    let reached = reach();
+    // A payment label on the frame itself asks first; the frame is looked into once the person approves.
+    if (reached.error) reached = reach({ approved: [reached.error.slice(reached.error.indexOf('['))] });
+    return reached.frame.pays;
   };
   const payments = [
     { title: 'Secure payment input frame' },
@@ -1400,7 +1404,8 @@ test('a mask covers secret fields and values, and leaves other fields and images
   `,
   );
   get('key').value = 'sk-abcdefghijklmnop';
-  Object.defineProperty(get('detached'), 'contentWindow', { value: null });
+  // Removed again before the page closes, which closes every frame's window.
+  Object.defineProperty(get('detached'), 'contentWindow', { value: null, configurable: true });
   const ids = [
     'form',
     'email',
@@ -1425,6 +1430,7 @@ test('a mask covers secret fields and values, and leaves other fields and images
     run('mask').rects.map(([x]) => ids[x / 5]),
     ['password', 'card', 'key', 'tokens', 'report', 'movie', 'ad', 'detached'],
   );
+  delete get('detached').contentWindow;
 });
 
 function framePage(t, styles = {}) {

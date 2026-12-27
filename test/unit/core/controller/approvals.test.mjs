@@ -212,7 +212,8 @@ test('one action asks once per target, and the agent cannot approve itself', asy
   };
   const context = scopeContext(t, { browser: { fillField } });
   const scope = approvalScope(context, owner, request);
-  assert.equal(approvalScope(scope, owner, request), scope, 'inner tools share the scope');
+  const inner = approvalScope(scope, owner, request).browser;
+  assert.equal(Object.getPrototypeOf(inner), context.browser, 'an inner tool gets its own approvals, not stacked ones');
   const filled = scope.browser.fillField(tabId, 'root', { origin, approved: [] });
   finishApproval(context, await cardId(context), true);
   const id = await cardId(context);
