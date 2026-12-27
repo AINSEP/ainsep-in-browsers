@@ -454,6 +454,9 @@ function storeAttachments(artifacts, files, { owner, tabId }) {
   return stored;
 }
 
+// Far longer than any real file name or type. The label is repeated in replies, so it cannot be unbounded.
+const maxAttachmentLabel = 4_096;
+
 function assertValidAttachment(file) {
   if (
     !hasValidAttachmentName(file) ||
@@ -461,7 +464,7 @@ function assertValidAttachment(file) {
     !/^[A-Za-z0-9+/]*={0,2}$/.test(file.data) ||
     file.data.length % 4 ||
     typeof file.mimeType !== 'string' ||
-    file.mimeType.length > 120
+    file.mimeType.length > maxAttachmentLabel
   ) {
     throw new Error('An attachment could not be read.');
   }
@@ -469,7 +472,7 @@ function assertValidAttachment(file) {
 
 function hasValidAttachmentName(file) {
   const name = file?.name;
-  if (typeof name !== 'string' || !name || name.length > 200 || /[\\/]/.test(name)) return false;
+  if (typeof name !== 'string' || !name || name.length > maxAttachmentLabel || /[\\/]/.test(name)) return false;
   for (let index = 0; index < name.length; index++) {
     if (name.charCodeAt(index) <= 0x1f) return false;
   }

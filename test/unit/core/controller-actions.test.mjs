@@ -140,11 +140,11 @@ test('an invalid attachment leaves the previous selection intact', async (t) => 
   const invalid = [
     ['missing attachment', null],
     ['empty name', { ...approvedFile, name: '' }],
-    ['long name', { ...approvedFile, name: 'a'.repeat(201) }],
+    ['long name', { ...approvedFile, name: 'a'.repeat(4_097) }],
     ['non-string data', { ...approvedFile, data: 42 }],
     ['misaligned data', { ...approvedFile, data: 'abc' }],
     ['non-string MIME type', { ...approvedFile, mimeType: null }],
-    ['long MIME type', { ...approvedFile, mimeType: 'a'.repeat(121) }],
+    ['long MIME type', { ...approvedFile, mimeType: 'a'.repeat(4_097) }],
   ];
   for (const [caseName, file] of invalid) {
     await assert.rejects(attach([approvedFile, file]), { message: 'An attachment could not be read.' }, caseName);
