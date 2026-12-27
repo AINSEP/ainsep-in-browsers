@@ -1,6 +1,7 @@
 import { manageLogpoints } from './logpoint-tools.js';
 import { ask } from './approvals.js';
 import { presentEvaluation } from './evaluation-results.js';
+import { presentLog } from './generated-files.js';
 import { documentLifetime } from './native-tools.js';
 import { documentScope, grantScope, referenceScope } from './scopes.js';
 import { record } from './sessions.js';
@@ -114,7 +115,8 @@ async function readConsoleEntries(context, owner, { input, signal }) {
   if (input.action || after !== undefined || source) Object.assign(query, { cursor: true, after, source });
   const activity = await devtools.readLog(tabId, query);
   scope.grantSignal.throwIfAborted();
-  return { tabId, ...activity, ...workers, untrustedPageContent: true };
+  const result = { tabId, ...activity, ...workers, untrustedPageContent: true };
+  return presentLog(context, owner, { result, filename: 'console' });
 }
 
 function workerCoverage(devtools, { tabId, source }) {
