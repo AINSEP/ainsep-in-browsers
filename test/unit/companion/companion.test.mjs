@@ -521,6 +521,14 @@ test('the companion budgets scrolling extraction and Unicode typing in standalon
     [{ ...keyboard, arguments: { tabId: 7, keys: 'Enter' } }, 0],
     [{ ...keyboard, arguments: { tabId: 7, text: 'abc' } }, 0],
     [{ ...keyboard, arguments: { tabId: 7, text: '🪴', pacing: 75_000 } }, 0],
+    // A tab can show a very large PDF, so reading a page leaves time for one.
+    [{ name: 'browser_page_text', arguments: { tabId: 7 } }, 600_000],
+    [{ name: 'browser_open', arguments: { url: 'https://fixture.test', read: 'text' } }, 600_000],
+    [
+      { name: 'browser_open', arguments: { urls: ['https://fixture.test', 'https://fixture.test'], read: 'text' } },
+      1_200_000,
+    ],
+    [{ name: 'browser_open', arguments: { url: 'https://fixture.test' } }, 0],
   ];
   for (const [index, [{ name, arguments: args }]] of steps.entries()) {
     client.receive({ type: 'call', id: String(index), name, args });

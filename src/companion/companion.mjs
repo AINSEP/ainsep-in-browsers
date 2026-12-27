@@ -19,6 +19,8 @@ import {
 import {
   callWorkUnitMs,
   defaultInboxWaitMs,
+  pdfFetchMs,
+  pdfReadMs,
   maxCompoundReceiptBytes,
   maxPendingCalls,
   maxTimerDelayMs,
@@ -76,7 +78,14 @@ function requestedDuration(name, args) {
   if (name === 'browser_batch') {
     return args.steps.reduce((total, step) => total + requestedDuration(step.name, step.arguments), 0);
   }
-  return 0;
+  return pdfDuration(name, args);
+}
+
+// A tab can show a very large PDF, which takes minutes to fetch and read.
+function pdfDuration(name, args) {
+  const pdfMs = pdfFetchMs + pdfReadMs;
+  if (name === 'browser_page_text') return pdfMs;
+  return name === 'browser_open' && args.read ? (args.urls?.length ?? 1) * pdfMs : 0;
 }
 
 function armDeadline(id, remaining, bridge) {
