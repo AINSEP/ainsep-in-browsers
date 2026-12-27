@@ -3,7 +3,7 @@ import test from 'node:test';
 import { agentGlowCss, renderAgentGlow } from '../../../src/core/page/agent-glow.js';
 import { createWebExtensionBrowser } from '../../../src/webext/browser.js';
 
-test('large upload files are staged on the document in pieces before the action', async (t) => {
+test('large upload files are staged on the document in pieces before the action', async () => {
   const piece = 16 * 1024 * 1024;
   const requests = [];
   const executeScript = async (request) => {

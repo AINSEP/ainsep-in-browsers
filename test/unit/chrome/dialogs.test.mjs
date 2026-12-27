@@ -271,6 +271,8 @@ for (const invalidate of ['lost grant', 'release', 'Stop all']) {
   });
 }
 
+const attached = (calls) => calls.filter(([method]) => method === 'attach').length;
+
 test('a replacement dialog watch waits for the old grant to detach', async (t) => {
   const { api, controller, tracker, calls, call, share } = await sharedController();
   t.after(() => controller.stop());

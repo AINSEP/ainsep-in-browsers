@@ -64,7 +64,8 @@ function ask(context, { owner, tabId, origin, description, signal }) {
 }
 
 /** @param {{key: string, owner: string, tabId: number, origin: string, signal?: AbortSignal}} approval */
-async function requireApproval(context, { key, ...request }) {
+async function requireApproval(context, approval) {
+  const { key, ...request } = approval;
   const [label, destination] = JSON.parse(key);
   if (!(await ask(context, { ...request, description: label || destination }))) {
     request.signal?.throwIfAborted();
