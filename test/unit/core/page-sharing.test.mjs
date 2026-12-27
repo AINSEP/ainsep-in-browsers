@@ -105,6 +105,18 @@ test('an accessible blank frame keeps its ID and text and reports its blank addr
   });
 });
 
+test('a frame with no web page behind it is left out of the send', async (t) => {
+  const { state, service, runInFrames } = fixture(t);
+  const other = { ...child, frameId: 2, documentId: 'other', url: 'chrome-extension://fixture/frame.html' };
+  state.frames = [main, other];
+  state.results = [{ documentId: 'main', result: { text: 'Selected text' } }];
+  await service.send({ owner, mode: 'selection', windowId: 2 });
+  assert.deepEqual(
+    runInFrames.mock.calls[0].arguments[1].map(({ documentId }) => documentId),
+    ['main'],
+  );
+});
+
 test('pick stops other documents, sends current refs, and discards changes and cancellation', async (t) => {
   const { state, service, sendPage, runInPage } = fixture(t);
   const send = (signal) => service.send({ owner, mode: 'pick', tab, signal });

@@ -217,7 +217,7 @@ async function resolveGrant(context, owner, { tabId, allowBlank = false, latest 
   if (tabs.get(tabId) !== state || context.paused) throw new TabReleasedError();
   state.tab = latest(tab);
   if (!provisional && url && url.origin !== state.origin) tabChanged(context, tabId, { url: url.href });
-  return { state, url: url ?? new URL(tab.url), tab };
+  return { state, url: /** @type {URL} */ (url), tab };
 }
 
 async function readSharedTab(context, tabId, { state, allowBlank }) {
