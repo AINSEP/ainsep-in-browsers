@@ -6,6 +6,7 @@ import { pdfReadMs } from '../../protocol/limits.js';
  */
 export const pdfLimits = {
   fileBytes: 500_000_000,
+  // High enough for any real document; they only stop a damaged file from using all the memory.
   pages: 100_000,
   // Unpacked content is several times the size of the file that holds it.
   contentBytes: 4_000_000_000,

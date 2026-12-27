@@ -57,7 +57,7 @@ export function createGifEncoder(width, height) {
 
   return {
     add(pixels, delay = 100) {
-      // Each pixel is four bytes: red, green, blue and alpha.
+      // Frames are RGBA, 4 bytes per pixel, and play for 100 ms unless the capture says how long each was on screen.
       if (pixels.length !== width * height * 4) return;
       const duration = Math.max(1, Math.min(500, Math.round(delay)));
       parts.push(Uint8Array.of(33, 249, 4, 4, ...word(duration), 0, 0));

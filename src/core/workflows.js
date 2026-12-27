@@ -404,6 +404,7 @@ async function saveRecording({ state, replaceItems }, { newId, disarm }, name) {
 async function createCheck({ replaceItems }, { activeShared, newId, installAlarm }, { tabId, panel, name, phrase, minutes = 0, own = false }) {
   const { url } = await activeShared(tabId, { panel, own });
   const item = {
+    // 0 minutes means no interval of its own.
     id: newId(), kind: 'check', name: requiredText(name, 'a check name'),
     phrase: requiredText(phrase, 'a phrase to look for'), origin: url.origin, path: localPath(savedPath(url)),
     ...(minutes && { minutes }),
