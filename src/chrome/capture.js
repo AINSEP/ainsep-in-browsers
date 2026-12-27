@@ -1,6 +1,6 @@
 import { maxImageBytes } from '../protocol/tools.js';
 import {
-  bindCaptureFrame, captureImage, captureOnce, captureViewport, fullPageClip, hasExplicitEncoding, maskCapture, renderCapture,
+  bindCaptureFrame, captureImage, captureOnce, captureViewport, closingOnFailure, fullPageClip, hasExplicitEncoding, maskCapture, renderCapture,
   maxViewportImageDimension, stitchCapture, validateRegion, verifyCaptureGeometry, visibleRegion,
 } from '../webext/capture.js';
 import { acquireDebugger } from './debugger-lease.js';
@@ -75,16 +75,6 @@ function screenshotClip(before, viewport, { fullPage, clipped, settings }) {
 function screenshotOptions(format, clip, fullPage) {
   return { format, ...(format === 'jpeg' && { quality: 68 }),
     fromSurface: true, captureBeyondViewport: Boolean(fullPage), clip };
-}
-
-// A bitmap holds graphics memory until it is closed, so a check that fails after the capture must release it.
-async function closingOnFailure(bitmap, work) {
-  try {
-    return await work();
-  } catch (error) {
-    bitmap.close();
-    throw error;
-  }
 }
 
 // A full page can be larger than one render, so it arrives as tiles. A viewport is one screenshot.

@@ -4,6 +4,7 @@ import {
   captureImage,
   captureOnce,
   captureViewport,
+  closingOnFailure,
   fullPageClip,
   maskCapture,
   renderCapture,
@@ -46,9 +47,12 @@ async function captureFrame(api, target, frame) {
     return decodeDataUrl(dataUrl);
   };
   const bitmap = await (fullPage ? stitchCapture(clip, options.scale, capture) : capture(clip));
-  const { picture: finalPicture, ...after } = await mask('finish');
-  verify();
-  verifyCaptureGeometry(before, after);
+  const finalPicture = await closingOnFailure(bitmap, async () => {
+    const { picture, ...after } = await mask('finish');
+    verify();
+    verifyCaptureGeometry(before, after);
+    return picture;
+  });
   const rendered = await renderCapture(bitmap, { fullPage, before, clip, clipped, imageBytes, verify, settings });
   return captureImage({ ...rendered, viewport, clipped }, { fullPage, before, initialPicture, finalPicture });
 }

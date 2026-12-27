@@ -4,7 +4,6 @@ import { appliedRoute, canReplaceBody, responseHeaders as amendedHeaders } from 
 import { requestMetadata, trackRequest } from '../core/network-records.js';
 import { requestHeaders, responseHeaders, watchRequestDetails } from './network-details.js';
 
-// Data and tracking URLs can be very long. Their start identifies them.
 // Firefox reports a load stopped by navigation, a stop or a page script as aborted.
 const abortedError = 'NS_BINDING_ABORTED';
 // Firefox resource types under the names the DevTools network panel and the Chrome build use.
@@ -49,8 +48,8 @@ function contentType(headers = []) {
 }
 
 function started(state, details) {
-  const origin = documentOrigin(details);
-  if (!origin) return;
+  // A request whose document has no readable URL still belongs to this tab, under the opaque origin.
+  const origin = documentOrigin(details) ?? 'null';
   const { requestId, timeStamp } = details;
   const previous = state.redirects.get(requestId);
   state.redirects.delete(requestId);
@@ -143,7 +142,6 @@ function requestRoute(state, details, entry) {
 
 function beforeRequest(webRequest, state, details) {
   const entry = started(state, details);
-  if (!entry) return;
   const rule = requestRoute(state, details, entry);
   if (rule?.cancel) return rule;
   watchRequestDetails(webRequest, state, { ...details, entry });

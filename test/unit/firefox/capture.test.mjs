@@ -145,7 +145,7 @@ test('a capture fails when the shared document is replaced or the page shifts me
   let phase = 0;
   const shifting = fixture({ onMask: () => ({ ...geometry, y: geometry.y + phase++ }) });
   await assert.rejects(shifting.capture.screenshot(scope), /page shifted during capture/);
-  assert.deepEqual(decoded, [], 'no pixels are decoded from a rejected capture');
+  assert.deepEqual(decoded, [{ type: 'image/png', text: pixels }, 'close'], 'release the pixels of a rejected capture');
 });
 
 test('Firefox re-encodes lossless source pixels at one output pixel per CSS pixel', async (t) => {

@@ -18,7 +18,6 @@ import { acquireDebugger } from './debugger-lease.js';
 import { verifyDocument } from '../core/scoped-document.js';
 import { describeRequest, describeResponse, readResponseBody } from './network-details.js';
 
-// Data and tracking URLs can be very long. Their start identifies them.
 // Chrome reports network times in seconds.
 const millisecondsPerSecond = 1000;
 const consoleLevels = new Map([

@@ -299,6 +299,16 @@ async function encodeMaskedCapture(drawn, options) {
 }
 
 // Masks, scales and encodes a captured bitmap whose pixels cover clip. The bitmap is closed afterwards.
+// A bitmap holds graphics memory until it is closed, so a check that fails after the capture must release it.
+export async function closingOnFailure(bitmap, work) {
+  try {
+    return await work();
+  } catch (error) {
+    bitmap.close();
+    throw error;
+  }
+}
+
 export async function renderCapture(bitmap, options) {
   try {
     const drawn = drawMaskedCapture(bitmap, options);

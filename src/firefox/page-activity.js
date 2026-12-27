@@ -9,7 +9,6 @@ import { watchRequests } from './request-log.js';
 // The page dispatches each console entry under this event name, and the relay forwards it with this type.
 const eventName = 'ainsep-console-entry';
 const messageType = 'ainsep-console-entry';
-// Script URLs can be very long. Their start identifies them.
 const levels = new Set(['error', 'warning', 'log', 'info', 'debug', 'other']);
 
 function originOf(value) {
