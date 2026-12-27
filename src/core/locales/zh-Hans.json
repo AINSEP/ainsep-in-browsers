@@ -108,7 +108,7 @@
   "pageOutline": "页面大纲",
   "visualRecording": "画面录制",
   "visualShareFirst": "共享标签页即可录制本地视频片段。",
-  "continueAcrossPagesOnThisSite": "在此站点的页面间继续录制",
+  "continueAcrossPages": "在页面间继续录制",
   "showPointerAndClickTimes": "显示指针和点击时间",
   "clipCaptionOptional": "片段说明（可选）",
   "recordClip": "录制片段",

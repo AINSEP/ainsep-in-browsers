@@ -1,3 +1,6 @@
+// Large enough to read page text. A wider clip grows the GIF several times over, since its frames are not compressed.
+export const gifEdge = 1280;
+
 const ascii = (text) => new TextEncoder().encode(text);
 const word = (integer) => [integer & 255, (integer >> 8) & 255];
 
@@ -42,7 +45,7 @@ function blocks(pixels) {
 
 export function createGifEncoder(width, height) {
   const size = [...word(width), ...word(height)];
-  if (!Number.isInteger(width) || !Number.isInteger(height) || width < 1 || height < 1 || width > 260 || height > 260) {
+  if (!Number.isInteger(width) || !Number.isInteger(height) || width < 1 || height < 1 || width > gifEdge || height > gifEdge) {
     throw new Error('GIF size is out of range.');
   }
   const parts = [
@@ -56,7 +59,8 @@ export function createGifEncoder(width, height) {
       if (pixels.length !== width * height * 4) return;
       const duration = Math.max(1, Math.min(500, Math.round(delay)));
       parts.push(Uint8Array.of(33, 249, 4, 4, ...word(duration), 0, 0));
-      parts.push(Uint8Array.of(44, 0, 0, 0, 0, ...size, 0, 8), ...blocks(pixels));
+      // A blob per frame lets the browser move long clips out of the script heap.
+      parts.push(Uint8Array.of(44, 0, 0, 0, 0, ...size, 0, 8), new Blob(blocks(pixels)));
       frames++;
     },
     finish() {

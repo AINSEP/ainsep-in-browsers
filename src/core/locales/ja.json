@@ -108,7 +108,7 @@
   "pageOutline": "ページ構成",
   "visualRecording": "画面録画",
   "visualShareFirst": "ローカルクリップを録画するにはタブを共有してください。",
-  "continueAcrossPagesOnThisSite": "このサイト内のページ移動でも続行",
+  "continueAcrossPages": "ページ移動でも続行",
   "showPointerAndClickTimes": "ポインターとクリック時刻を表示",
   "clipCaptionOptional": "クリップのキャプション（任意）",
   "recordClip": "クリップを録画",

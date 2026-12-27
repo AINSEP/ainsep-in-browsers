@@ -215,7 +215,7 @@ test('recording uses the shared tab, samples the returned frames, and exports th
   assert.equal(nodes.options.hidden, true);
   await nodes.start.onclick();
   await setImmediate();
-  assert.equal(nodes.status.textContent, 'Recording https://fixture.test locally · up to 240 minutes');
+  assert.equal(nodes.status.textContent, 'Recording https://fixture.test locally · up to 1440 minutes');
   assert.deepEqual(requests[0].args, { tabId: tab.id, followNavigation: true, pointerOverlay: true });
   assert.equal(state.images.length, 0);
 
@@ -228,7 +228,7 @@ test('recording uses the shared tab, samples the returned frames, and exports th
   await tick();
   await tick();
   assert.deepEqual(state.frames, [500, 1000, 1500]);
-  assert.deepEqual(state.samples, [[500, 0, 0, 260, 130], [1500, 0, 0, 260, 130]]);
+  assert.deepEqual(state.samples, [[500, 0, 0, 400, 200], [1500, 0, 0, 400, 200]]);
   assert.deepEqual(context.drawImage.mock.calls[1].arguments.slice(1), [150, 0, 100, 200]);
   assert.deepEqual(context.fillText.mock.calls.map(({ arguments: [value] }) => value),
     ['00:00.4', 'Fixture caption', 'Fixture', 'caption', 'Fixture caption']);

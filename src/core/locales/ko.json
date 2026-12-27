@@ -108,7 +108,7 @@
   "pageOutline": "페이지 개요",
   "visualRecording": "화면 녹화",
   "visualShareFirst": "로컬 클립을 녹화하려면 먼저 탭을 공유하세요.",
-  "continueAcrossPagesOnThisSite": "이 사이트의 다른 페이지에서도 계속 녹화",
+  "continueAcrossPages": "다른 페이지에서도 계속 녹화",
   "showPointerAndClickTimes": "포인터 및 클릭 시간 표시",
   "clipCaptionOptional": "클립 설명 (선택)",
   "recordClip": "클립 녹화",

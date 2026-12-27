@@ -108,7 +108,7 @@
   "pageOutline": "โครงสร้างหน้าเว็บ",
   "visualRecording": "การบันทึกวิดีโอ",
   "visualShareFirst": "แชร์แท็บก่อนเพื่อบันทึกคลิปลงในเครื่อง",
-  "continueAcrossPagesOnThisSite": "บันทึกต่อเนื่องข้ามหน้าบนเว็บไซต์นี้",
+  "continueAcrossPages": "บันทึกต่อเนื่องข้ามหน้า",
   "showPointerAndClickTimes": "แสดงเคอร์เซอร์และเวลาที่คลิก",
   "clipCaptionOptional": "คำบรรยายคลิป (ไม่บังคับ)",
   "recordClip": "บันทึกคลิป",

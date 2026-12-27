@@ -83,8 +83,8 @@ test('the offscreen encoder writes GIF dimensions, markers, and captions', async
   assert.equal(mimeType, 'image/gif');
   const gif = Buffer.from(await blobs.get(url).arrayBuffer());
   assert.equal(gif.length, bytes);
-  assert.equal(gif.readUInt16LE(6), 260);
-  assert.equal(gif.readUInt16LE(8), 130);
+  assert.equal(gif.readUInt16LE(6), 320);
+  assert.equal(gif.readUInt16LE(8), 160);
   await command('discard');
   assert.equal(blobs.size, 0);
   await command('discard');
