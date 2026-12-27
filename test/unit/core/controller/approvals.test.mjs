@@ -84,7 +84,7 @@ test('a tool waits on a card without a time limit, and Approve performs the acti
 });
 
 test('a batch step that raises a card waits for the answer, then the batch goes on', async (t) => {
-  const { controller, call, panel, keys, state } = await keyboardFixture(t);
+  const { controller, panel, keys, state } = await keyboardFixture(t);
   const step = { name: 'browser_keyboard', arguments: { tabId, keys: 'Enter' } };
   const running = controller.call(owner, 'browser_batch', { args: { steps: [step] } });
   const [card] = await approvals(panel);
