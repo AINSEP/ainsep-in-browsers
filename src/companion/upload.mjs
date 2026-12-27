@@ -1,8 +1,9 @@
+import { constants } from 'node:fs';
 import { open as openFile } from 'node:fs/promises';
 import path from 'node:path';
 
 // A multiple of 3 encodes to base64 without padding, so the pieces join into one valid string.
-// Its 192 KiB encoding leaves room for the envelope under the 256 KiB message limit.
+// Its 192 KiB encoding leaves room for the envelope under the 1 MiB message limit.
 export const chunkBytes = 144 * 1024;
 
 // The page's accept filter compares MIME types, so common upload formats get theirs from the extension.
@@ -68,7 +69,7 @@ async function openRegularFile(file, open) {
   let handle;
   try {
     if (!path.isAbsolute(file)) throw Object.assign(new Error('Relative path'), { code: 'RELATIVE' });
-    handle = await open(file, 'r');
+    handle = await open(file, constants.O_RDONLY | constants.O_NONBLOCK);
     if (!(await handle.stat()).isFile()) throw Object.assign(new Error('Not a file'), { code: 'ENOTFILE' });
     return handle;
   } catch (error) {

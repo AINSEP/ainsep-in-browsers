@@ -8,17 +8,27 @@ import architecture from './scripts/eslint/architecture.mjs';
 // may exceed the function-size limit; its inner functions obey every rule.
 const injectedPageFunctions = [
   'src/core/page/page.js',
+  'src/core/page/file-pieces.js',
+  'src/core/page/page-metrics.js',
   'src/core/page/frame-geometry.js',
-  'src/core/page/page-text.js',
+  'src/core/page/performance.js',
+  'src/core/page/site-storage.js',
+  'src/core/page/service-worker.js',
+  'src/core/page/page-request.js',
+  'src/core/page/tab-file.js',
   'src/core/page/evaluate.js',
   'src/core/page/console-hook.js',
   'src/core/page/synthetic-input.js',
   'src/core/page/agent-glow.js',
+  'src/core/page/context-pointer.js',
+  'src/core/page/visibility.js',
+  'src/core/page/user-activation.js',
   'src/chrome/visual/visual-pointer.js',
 ];
 // The outer wrappers exempt from the size limit, by name. Keep in step with AGENTS.md.
 const injectedWrappers = [
   'operateOnDocument',
+  'pageMetricsEntry',
   'frameGeometry',
   'observeVisualPointer',
   'evaluateRequestedPageScript',
@@ -30,7 +40,7 @@ const tests = ['**/*.test.{js,mjs}', 'test/unit/**', 'test/contract/**', 'test/f
 const consoleArgument = 'CallExpression[callee.type="MemberExpression"][callee.object.name="console"] > .arguments';
 const errorIdentifier = 'Identifier[name=/^(err|error|e|reason|cause|exception)$/]';
 const stackAccess =
-  'MemberExpression:matches([computed=false][property.name="stack"], [computed=true][property.value="stack"])';
+  'MemberExpression:matches([computed=false][property.name=/^(stack|cause)$/], [computed=true][property.value=/^(stack|cause)$/])';
 const embeddedErrors = [
   `:matches(TemplateLiteral, BinaryExpression[operator="+"]) > ${errorIdentifier}`,
   `:matches(CallExpression, NewExpression) > ${errorIdentifier}.arguments`,
@@ -105,7 +115,7 @@ export default [
   {
     files: [
       'src/{chrome,firefox}/{background,panel}.js',
-      'src/chrome/offscreen/*.js',
+      'src/chrome/offscreen/downloads.js',
       'src/companion/ainsep.mjs',
       ...injectedPageFunctions,
     ],

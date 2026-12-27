@@ -12,7 +12,7 @@ export function inputGuard(signal, check) {
   };
 }
 
-export function dialogBeforeInput(input) {
+function dialogBeforeInput(input) {
   const unsent = unsentInput[input] ?? 'any pointer input was sent';
   return new Error(`A JavaScript dialog opened before ${unsent}. Handle it before continuing.`);
 }
@@ -32,16 +32,16 @@ export function raceNativeInput(
   /** @type {InputRaceOptions} */ { opening, input, beforeClose },
 ) {
   if (!opening) return perform(send, send);
-  let approvedSent = false;
+  let committedSent = false;
   function sendApproved(method, params) {
     const reply = send(method, params);
-    approvedSent = true;
+    committedSent = true;
     return reply;
   }
   const dialog = opening.result.then(() => {
     beforeClose?.({ send });
     void close();
-    if (!approvedSent) throw dialogBeforeInput(input);
+    if (!committedSent) throw dialogBeforeInput(input);
     return {
       dispatched: 'queued',
       requiresDialog: true,

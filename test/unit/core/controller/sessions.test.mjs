@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { clearPicture, listAttachments } from '../../../../src/core/controller/sessions.js';
+import { clearPicture, listAttachments, record } from '../../../../src/core/controller/sessions.js';
 import { setImmediate } from 'node:timers/promises';
-import { controllerFixture, origin, owner, ref, tabId } from './fixture.mjs';
+import { childRef, controllerFixture, origin, owner, ref, tabId } from './fixture.mjs';
 
 test('session requests and grant lookup expose only the owning live session', async (t) => {
   const { controller, tab, share, panel } = await controllerFixture(t);
@@ -11,8 +11,8 @@ test('session requests and grant lookup expose only the owning live session', as
   assert.equal(waiting.status, 'waiting_for_user', 'request a sidebar share');
   assert.deepEqual(panel().requests, [{ id: 'other', label: 'Waiting agent' }], 'show the waiting owner');
   assert.equal(panel().active.title, 'fixture.test', 'use the host for an untitled tab');
-  tab.title = 'x'.repeat(200);
-  assert.equal(panel().active.title.length, 160, 'bound the displayed title');
+  tab.title = 'x'.repeat(1_200);
+  assert.equal(panel().active.title.length, 1_000, 'bound the displayed title');
   await share({ transfer: true, owner: 'other' });
   assert.deepEqual(panel().requests, [], 'remove a request once its grant is committed');
   assert.deepEqual(
@@ -26,23 +26,14 @@ test('session requests and grant lookup expose only the owning live session', as
   assert.equal(panel().active.owner, undefined, 'disconnect releases owned grants');
 });
 
-test('session limits reserve space only for new clients', async (t) => {
+test('any number of sessions connect and an existing client can rename itself', async (t) => {
   const { controller } = await controllerFixture(t);
-  for (let index = 1; index < 24; index++) controller.connect(`session-${index}`, 'Agent');
-  assert.throws(
-    () => controller.connect('overflow', 'Agent'),
-    /too many connected sessions/,
-    'enforce the session cap',
-  );
+  for (let index = 1; index <= 30; index++) controller.connect(`session-${index}`, 'Agent');
   controller.connect(owner, 'Renamed sidebar');
-  assert.equal(
-    controller.stateFor(owner, { id: tabId, url: origin }).active.ownerLabel,
-    'Renamed sidebar',
-    'allow an existing client to update its label at capacity',
-  );
+  assert.equal(controller.stateFor(owner, { id: tabId, url: origin }).active.ownerLabel, 'Renamed sidebar');
 });
 
-test('sharing interrupted by Stop preserves the paused state and refuses the old approval', async (t) => {
+test('sharing interrupted by Stop preserves the paused state and refuses the pending share', async (t) => {
   const { controller, browser, panel, share } = await controllerFixture(t);
   const read = browser.hasAccess;
   browser.hasAccess = async (url) => {
@@ -67,7 +58,7 @@ test('session grant rechecks distinguish URL changes, revocation and an in-fligh
   await assert.rejects(share(), /selected tab changed/, 'reject a changed location before committing a manual share');
   await assert.rejects(call('browser_element', { ref }), /Stale/, 'invalidate old refs even before the URL event');
   assert.equal(panel().active.owner, owner, 'keep the existing share at its new origin');
-  tab.url = 'about:blank';
+  tab.url = 'about:preferences';
   await assert.rejects(call('browser_list_attachments'), /access was revoked/, 'invalidate a non-web grant');
   assert.equal(panel().active, null);
   tab.url = before;
@@ -122,7 +113,7 @@ test('a provisional non-web URL leaves navigation free to finish without droppin
   const { controller, tab, root, call, panel } = await controllerFixture(t);
   await call('browser_snapshot');
   controller.tabChanged(tabId, { status: 'loading' });
-  tab.url = 'about:blank';
+  tab.url = 'about:neterror';
   tab.status = 'loading';
   assert.deepEqual((await controller.call(owner, 'browser_list_tabs')).tabs, []);
   await assert.rejects(call('browser_snapshot'), /page is still changing/);
@@ -136,17 +127,39 @@ test('a provisional non-web URL leaves navigation free to finish without droppin
   assert.equal((await call('browser_snapshot')).frames[0].title, 'root');
 });
 
-test('frame changes preserve grants for the same documents and skip released tabs', async (t) => {
-  const onChange = t.mock.fn();
-  const { controller, root, child } = await controllerFixture(t, {}, { onChange });
-  const [frame] = await controller.embeddedFrames(tabId);
-  await controller.shareEmbedded({ ...frame, tabId, owner, enabled: true });
+test('a complete provisional about:blank preserves the share until the real page appears', async (t) => {
+  const { controller, tab, root, call } = await controllerFixture(t);
+  const file = { name: 'notes.txt', mimeType: 'text/plain', data: 'YQ==' };
+  await controller.attachFiles(tabId, origin, [file]);
+  const attached = await call('browser_list_attachments');
+  const href = tab.url;
+  Object.assign(tab, { url: 'about:blank', status: 'complete' });
+  controller.tabChanged(tabId, { url: tab.url });
+  await assert.rejects(call('browser_snapshot'), {
+    message: 'The page is still changing. Try again once it loads.',
+    failure: { code: 'NAVIGATION_CHANGED', retryable: false },
+  });
+  root.url = tab.url = href;
+  assert.equal((await call('browser_snapshot')).frames[0].title, 'root');
+  assert.deepEqual(await call('browser_list_attachments'), attached);
+});
 
-  for (const { frameId, documentId } of [root, child]) {
-    controller.frameChanged({ tabId, frameId, documentId });
-    const [current] = await controller.embeddedFrames(tabId);
-    assert.equal(current.shared, true, `keep the frame grant for the same ${documentId} document`);
-  }
+test('browser_navigate can leave a shared tab that stays blank', async (t) => {
+  const navigate = t.mock.fn(async () => {});
+  const { tab, call } = await controllerFixture(t, { browser: { navigate } });
+  Object.assign(tab, { url: 'about:blank', status: 'complete' });
+  const url = origin + '/next';
+  assert.equal((await call('browser_navigate', { url })).dispatched, true);
+  assert.deepEqual(navigate.mock.calls[0].arguments, [tabId, url]);
+});
+
+test('frame changes keep references to the same documents and skip released tabs', async (t) => {
+  const onChange = t.mock.fn();
+  const { browser, controller, call, child } = await controllerFixture(t, {}, { onChange });
+  await call('browser_snapshot');
+  browser.runInPage = async (_id, documentId) => ({ role: 'button', label: documentId });
+  controller.frameChanged({ tabId, frameId: child.frameId, documentId: child.documentId });
+  assert.equal((await call('browser_element', { ref: childRef })).element.label, child.documentId);
 
   controller.release(tabId);
   const changeCount = onChange.mock.callCount();
@@ -201,54 +214,46 @@ test('tab changes and concurrent sidebar resumes preserve the handoff rules', as
   assert.deepEqual((await controller.call(owner, 'browser_list_tabs')).tabs, [{ tabId, url: tab.url }]);
   tab.url = 'about:blank';
   controller.tabChanged(tabId, { url: 'about:blank' });
-  assert.deepEqual(
-    (await controller.call(owner, 'browser_list_tabs')).tabs,
-    [],
-    'release the grant after non-web navigation',
-  );
+  assert.deepEqual((await controller.call(owner, 'browser_list_tabs')).tabs, []);
+  tab.url = 'https://other.test/settled';
+  root.url = tab.url;
+  assert.deepEqual((await controller.call(owner, 'browser_list_tabs')).tabs, [{ tabId, url: tab.url }]);
 });
 
-test('attachment access is blocked during handoff and empty picture cleanup is safe', (t) => {
+test('attachment access is blocked during handoff and empty picture cleanup is safe', () => {
   assert.throws(
     () => listAttachments({ handoff: {} }),
     /waiting for you to resume/,
     'reject attachments during handoff',
   );
-  const clearTimer = t.mock.fn();
-  clearPicture({ clearTimer }, undefined);
-  clearPicture({ clearTimer }, {});
-  const state = { picture: { timer: 'timer' } };
-  clearPicture({ clearTimer }, state);
-  assert.deepEqual(
-    clearTimer.mock.calls.map(({ arguments: args }) => args),
-    [[undefined], [undefined], ['timer']],
-    'clear the known timer and tolerate missing picture state',
-  );
-  assert.equal(state.picture, undefined, 'forget the current picture');
+  clearPicture(undefined);
+  const state = { picture: {} };
+  clearPicture(state);
+  assert.equal(state.picture, undefined);
 });
 
-test('handoff cannot start during a pending tool, and attachments require an array of files', async (t) => {
-  const { controller, browser, call, approve } = await controllerFixture(t);
+test('a handoff takes its turn after a pending tool, and attachments require an array of files', async (t) => {
+  const { controller, browser, call, finishReceipt } = await controllerFixture(t);
   await assert.rejects(
     controller.attachFiles(tabId, origin, {}),
     /Provide a list of attachments/,
     'require an actual file selection array',
   );
   const original = browser.runInPage;
+  const inspection = Promise.withResolvers();
   browser.runInPage = (id, document, input) => {
-    if (input.kind === 'inspect') return { role: 'button', label: 'Fixture' };
+    if (input.kind === 'inspect') return inspection.promise;
+    if (input.kind === 'act') return { dispatched: true };
     return original(id, document, input);
   };
   await call('browser_snapshot');
-  const pending = assert.rejects(call('browser_click', { ref }), /declined/, 'decline the staged action');
+  const pending = call('browser_click', { ref });
   await setImmediate();
-  await assert.rejects(
-    call('browser_handoff', { action: 'request', reason: 'manual' }),
-    /Finish the current tool call/,
-    'keep the tool slot exclusive until its approval finishes',
-  );
-  await approve(false);
-  await pending;
+  const request = call('browser_handoff', { action: 'request', reason: 'manual' });
+  inspection.resolve({ role: 'button', label: 'Fixture' });
+  await finishReceipt();
+  assert.equal((await pending).dispatched, true);
+  assert.equal((await request).status, 'waiting_for_user', 'the handoff starts when the call finishes');
 });
 
 test('pause and resume gate all new work for an owner and survive repeated control calls', async (t) => {
@@ -298,4 +303,56 @@ test('the browser history tool can read persisted sidebar summaries without a ta
   });
   const unconfigured = await controllerFixture(t);
   await assert.rejects(unconfigured.controller.call(owner, 'browser_history', { args }), /task history is unavailable/);
+});
+
+test('a browser-page update releases the grant and attachments cannot cross origins', async (t) => {
+  const { controller, tab, panel } = await controllerFixture(t);
+  tab.url = 'https://elsewhere.test/';
+  await assert.rejects(controller.attachFiles(tabId, origin, []), /released/);
+  controller.tabChanged(tabId, { url: 'chrome://settings' });
+  assert.equal(panel().active.owner, undefined);
+});
+
+test('panel document revisions change on navigation and reload but not on title updates', async (t) => {
+  const { controller, panel, root } = await controllerFixture(t);
+  const revision = () => panel().active.documentRevision;
+  const first = revision();
+  controller.tabChanged(tabId, { title: 'Same page' });
+  assert.equal(revision(), first);
+  controller.tabChanged(tabId, { url: origin + '/another' });
+  const next = revision();
+  assert.notEqual(first, next);
+  controller.frameChanged({ tabId, ...root });
+  assert.notEqual(revision(), next);
+});
+
+test('Activity records keep the hostname without retaining the tab URL', () => {
+  const activity = [];
+  const context = { activity, now: () => 1, onChange() {} };
+  record(context, 'activityClick', { origin: 'https://fixture.test:8080/report?filter=private' });
+  assert.deepEqual(activity[0], { at: 1, site: 'fixture.test', copy: { key: 'activityClick', values: {} } });
+  record(context, 'activityReadClipboard');
+  assert.equal(activity[0].site, undefined);
+});
+
+test('releasing a shared tab records its site as the object of the Activity sentence', async (t) => {
+  const { call, panel } = await controllerFixture(t);
+  assert.deepEqual(await call('browser_release_tab', { tabId }), { released: true });
+  const [released, shared] = panel().activity;
+  assert.equal(released.site, 'fixture.test');
+  assert.deepEqual(released.copy, { key: 'activityTabReleased', values: { origin: 'fixture.test' } });
+  assert.equal(shared.site, 'fixture.test');
+  assert.equal(shared.copy.values.origin, shared.site);
+});
+
+test('an Activity sentence uses the supplied origin when it has no web hostname', () => {
+  const activity = [];
+  const context = { activity, now: () => 1, onChange() {} };
+  for (const origin of ['file:', 'about:blank', 'fixture.test', undefined]) {
+    record(context, 'activityTabReleased', { origin });
+    assert.deepEqual(activity[0], {
+      at: 1,
+      copy: { key: 'activityTabReleased', values: { origin: origin ?? '' } },
+    });
+  }
 });

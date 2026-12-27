@@ -1,8 +1,10 @@
 {
   "name": "AINSEP in Chrome",
-  "minimum_chrome_version": "120",
+  "minimum_chrome_version": "123",
   "permissions": [
     "sidePanel",
+    "activeTab",
+    "favicon",
     "tabs",
     "scripting",
     "webNavigation",

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { acquireDebugger, bindDebuggerDetach } from '../../../src/chrome/debugger-lease.js';
+import { acquireDebugger, bindDebuggerDetach, withDebugger } from '../../../src/chrome/debugger-lease.js';
 
 const tabId = 7;
 const target = { tabId };
@@ -200,7 +200,11 @@ test('an aborted operation cleans up once while the watch stays attached', async
   const abort = new AbortController();
   const operation = await acquire('operation', {
     signal: abort.signal,
-    cleanup: ({ send }) => send('Input.cancelDragging'),
+    cleanup: ({ send, hasActiveLease }) => {
+      assert.equal(hasActiveLease('watch'), true);
+      assert.equal(hasActiveLease('operation'), false);
+      return send('Input.cancelDragging');
+    },
   });
   abort.abort(new Error('Cancelled'));
   assert.throws(() => operation.send('Input.dispatchMouseEvent'), /Cancelled/);
@@ -316,4 +320,101 @@ test('an attach failure after external detach cannot forget the replacement leas
     ['attach', 'attach', 'detach'],
     'the replacement alone detaches the live transport',
   );
+});
+
+const foreignFrame = new Error('Cannot access a chrome-extension:// URL of different extension');
+const foreignFrameAdvice = /^Another extension has a frame in this page.*turn the extension off for this site/;
+
+test('another extension’s frame gives an error that says what to do', async () => {
+  const { api, acquire, pending } = fixture();
+  pending.attach = Promise.reject(foreignFrame);
+  await assert.rejects(acquire(), { message: foreignFrameAdvice, cause: foreignFrame });
+  delete pending.attach;
+  const lease = await acquire();
+  api.debugger.sendCommand = async () => {
+    throw foreignFrame;
+  };
+  await assert.rejects(lease.send('Page.enable'), { message: foreignFrameAdvice, cause: foreignFrame });
+  await lease.close();
+});
+
+test('a refused detach does not block the next session', async () => {
+  const { api, acquire, pending, transportCalls } = fixture();
+  let attached = false;
+  api.debugger.attach = async () => {
+    if (attached) throw new Error('Another debugger is already attached to the tab with id: 7.');
+    attached = true;
+  };
+  const { detach } = api.debugger;
+  api.debugger.detach = async (source) => {
+    await detach(source);
+    attached = false;
+  };
+  const watch = await acquire('watch');
+  pending.detach = Promise.reject(foreignFrame);
+  await watch.close();
+  assert.equal(attached, true, 'Chrome kept the attachment');
+  await assert.rejects(acquire(), { message: foreignFrameAdvice }, 'the frame is still in the page');
+  delete pending.detach;
+  const lease = await acquire();
+  assert.equal(transportCalls().length, 3, 'the leftover attachment is detached first');
+  await lease.close();
+  assert.equal(attached, false);
+});
+
+test('a cancelled operation stops waiting for a reply Chrome never sends while a log stays attached', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { api, acquire, transportCalls } = fixture();
+  const log = await acquire('log');
+  const started = Promise.withResolvers();
+  const abort = new AbortController();
+  const scope = { tabId, kind: 'operation', signal: abort.signal };
+  const running = withDebugger(api, scope, () => {
+    started.resolve();
+    return new Promise(() => {});
+  });
+  const rejected = assert.rejects(running, /Cancelled by the caller/, 'report the cancellation');
+  await started.promise;
+  // Let the operation begin waiting before the caller gives up.
+  await new Promise((resolve) => setImmediate(resolve));
+  abort.abort(new Error('Cancelled by the caller'));
+  t.mock.timers.tick(1000);
+  await rejected;
+
+  assert.equal(await withDebugger(api, { tabId, kind: 'operation' }, async () => 'next'), 'next');
+  assert.equal(transportCalls().length, 1, 'the log keeps the debugger attached');
+  await log.close();
+});
+
+test('a cancelled operation still reports a reply that arrives while it is closing', async () => {
+  const { api } = fixture();
+  const reply = Promise.withResolvers();
+  const abort = new AbortController();
+  const running = withDebugger(api, { tabId, kind: 'operation', signal: abort.signal }, () => reply.promise);
+  await new Promise((resolve) => setImmediate(resolve));
+  abort.abort(new Error('The page changed'));
+  reply.reject(new Error('Chrome may have received a button press.'));
+  await assert.rejects(running, /may have received a button press/);
+});
+
+test('shared debugger recovery coalesces across leases and accepts follow-up calls after detach', async () => {
+  const { acquire, pending, transportCalls } = fixture();
+  const log = await acquire('log');
+  const routes = await acquire('routes');
+  const detaching = Promise.withResolvers();
+  pending.detach = detaching.promise;
+  const recovery = routes.recover();
+  assert.equal(log.recover(), recovery);
+  assert.equal(routes.attached(), true);
+  await assert.rejects(acquire('watch'), busy);
+  detaching.resolve();
+  await recovery;
+  assert.equal(log.attached(), false);
+  await log.recover();
+  assert.deepEqual(transportCalls(), [
+    ['attach', target, '1.3'],
+    ['detach', target],
+  ]);
+  const replacement = await acquire('operation');
+  await replacement.close();
 });

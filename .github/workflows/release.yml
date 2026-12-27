@@ -26,9 +26,13 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run lint
+        if: ${{ !cancelled() }}
       - run: npm run format:check
+        if: ${{ !cancelled() }}
       - run: npm run build
+        if: ${{ !cancelled() }}
       - name: Smoke-test the verified installer archive
+        if: ${{ !cancelled() }}
         run: |
           archive=dist/release/ainsep-shared-installer.tar.gz
           export HOME="$RUNNER_TEMP/ainsep-install-home"

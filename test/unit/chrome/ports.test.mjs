@@ -2,6 +2,15 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createChromePorts } from '../../../src/chrome/ports.js';
 
+test('Chrome opens the alert sidebar for the window in the notification', async (t) => {
+  const open = t.mock.fn(async () => {});
+  const update = t.mock.fn(async (id) => ({ id }));
+  const { ui } = createChromePorts({ windows: { update }, sidePanel: { open } });
+  await ui.openAlertSidebar(42);
+  assert.deepEqual(update.mock.calls[0].arguments, [42, { focused: true }]);
+  assert.deepEqual(open.mock.calls[0].arguments, [{ windowId: 42 }]);
+});
+
 test('Chrome forwards the debugger tab ID and absorbs an unavailable panel behavior', async (t) => {
   const onDetach = { addListener: t.mock.fn() };
   const setPanelBehavior = t.mock.fn(async () => {

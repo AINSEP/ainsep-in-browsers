@@ -104,7 +104,10 @@ export default {
     'layer-imports': {
       meta: {
         schema: [],
-        messages: { layer: 'The {{layer}} layer cannot import "{{specifier}}".' },
+        messages: {
+          computed: 'Use a literal module path so the layer can be checked.',
+          layer: 'The {{layer}} layer cannot import "{{specifier}}".',
+        },
       },
       create(context) {
         const importer = resolve(context.cwd, context.physicalFilename);
@@ -112,11 +115,13 @@ export default {
         if (!Object.hasOwn(layerImports, layer)) return {};
 
         function check({ source }) {
+          if (!source) return;
           const specifier =
-            source?.type === 'TemplateLiteral' && source.expressions.length === 0
+            source.type === 'TemplateLiteral' && source.expressions.length === 0
               ? source.quasis[0].value.cooked
-              : source?.value;
-          if (typeof specifier !== 'string' || permitsImport(specifier, importer, layer)) return;
+              : source.value;
+          if (typeof specifier !== 'string') return context.report({ node: source, messageId: 'computed' });
+          if (permitsImport(specifier, importer, layer)) return;
           context.report({ node: source, messageId: 'layer', data: { layer, specifier } });
         }
 

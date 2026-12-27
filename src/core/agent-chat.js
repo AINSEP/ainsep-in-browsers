@@ -2,38 +2,76 @@ import { defaultInboxWaitMs, maxTimerDelayMs } from '../protocol/limits.js';
 import { fitsMessage } from '../protocol/replies.js';
 import { safeUrl } from './urls.js';
 
+// Room that the part fields and some text need beside a message's other fields.
+const partRoom = 'x'.repeat(1024);
+
+function queueable(message) {
+  // Only the text is sent in parts, so an address too long to travel beside it is left out.
+  return fitsInbox(message.id, [{ ...message, text: partRoom }]) ? message : { ...message, url: null };
+}
+
+// The longest start of the text that fits one reply. JSON escapes half of a surrogate pair as more bytes than the
+// whole pair takes, so the search never ends inside one.
+function firstPart(id, message) {
+  const { text, part = 1 } = message;
+  const head = (length) => ({ ...message, text: text.slice(0, length), part, moreText: true });
+  let lower = 0;
+  let upper = text.length;
+  while (lower < upper) {
+    const middle = Math.ceil((lower + upper) / 2);
+    if (fitsInbox(id, [head(middle)])) lower = middle;
+    else upper = middle - 1;
+  }
+  return head(lower);
+}
+
+function claim({ delivered, latest }, { id, owner, windowId }) {
+  // A later part keeps the route of the first, which a reply may be using.
+  const route = delivered.get(id) ?? { id, owner, windowId };
+  delivered.set(id, route);
+  latest.set(owner, route);
+}
+
+// Adds one queued message to a reply, or its first part. Answers false when the reply is full.
+function deliver(routes, { id, entry, owner }, messages) {
+  const { queued } = routes;
+  const { owner: recipient, windowId, ...message } = entry;
+  if (recipient !== undefined && recipient !== owner) return true;
+  const whole = fitsInbox(id, [...messages, message]);
+  // A message that cannot share this reply waits for the next one.
+  if (!whole && messages.length) return false;
+  const sent = whole ? message : firstPart(id, message);
+  if (whole) queued.delete(id);
+  // The rest stays first in line, for the agent that received the start.
+  else queued.set(id, { ...entry, owner, text: message.text.slice(sent.text.length), part: sent.part + 1 });
+  claim(routes, { id, owner, windowId });
+  messages.push(sent);
+  return whole;
+}
+
+function takeMessages(routes, owner) {
+  const messages = [];
+  for (const [id, entry] of routes.queued) {
+    if (!deliver(routes, { id, entry, owner }, messages)) break;
+  }
+  return { messages };
+}
+
 function makeInbox({ setTimeout: setTimer = setTimeout, clearTimeout: clearTimer = clearTimeout }) {
   const queued = new Map();
   const delivered = new Map();
   const latest = new Map();
+  const routes = { queued, delivered, latest };
   const listeners = new Set();
+  const take = (owner) => takeMessages(routes, owner);
 
   function enqueue(message) {
-    queued.set(message.id, message);
+    queued.set(message.id, queueable(message));
     for (const listener of listeners) listener.offer();
   }
 
   function wake() {
     for (const listener of listeners) listener.finish();
-  }
-
-  function take(owner) {
-    const messages = [];
-    for (const [id, entry] of queued) {
-      const { text, tabId, url, windowId } = entry;
-      const message = { id, text, tabId, url };
-      if (!fitsInbox(id, [...messages, message])) {
-        // Defer messages that can fit on their own and skip ones the transport cannot carry.
-        if (fitsInbox(id, [message])) break;
-        continue;
-      }
-      queued.delete(id);
-      const route = { id, owner, windowId };
-      delivered.set(id, route);
-      latest.set(owner, route);
-      messages.push(message);
-    }
-    return { messages };
   }
 
   async function poll(owner, waitMs, signal) {
@@ -50,7 +88,7 @@ function makeInbox({ setTimeout: setTimer = setTimeout, clearTimeout: clearTimer
     enqueue,
     poll,
     wake,
-    clear: (matches) => clearRoutes({ queued, delivered, latest }, matches),
+    clear: (matches) => clearRoutes(routes, matches),
     matching: (owner, id) => matchingRoute({ delivered, latest }, owner, id),
     retire: ({ id }) => delivered.delete(id),
   };
@@ -142,22 +180,31 @@ export function createAgentChat({ browser }, { tasks, newId, ...timers }) {
   const inbox = makeInbox(timers);
   const sending = new Map();
 
-  async function reply({ messageId, text }, { owner, agent }) {
+  async function reply({ messageId, text }, { owner, agent, agentColor }) {
     const message = inbox.matching(owner, messageId);
     const windowId = message?.windowId ?? (await browser.activeTab())?.windowId;
     if (windowId === undefined) throw new Error('No browser window is available for the reply.');
+    const abort = new AbortController();
+    sending.set(abort, windowId);
     if (messageId) message.replying = true;
     try {
-      await tasks.append(windowId, { role: 'assistant', text, agent });
+      await tasks.append(windowId, { role: 'assistant', text, agent, ...(agentColor && { agentColor }) });
+      abort.signal.throwIfAborted();
       if (message) inbox.retire(message);
       return { posted: true };
     } finally {
+      sending.delete(abort);
       if (messageId) message.replying = false;
     }
   }
 
   return {
     send: (request, native) => sendPrompt(request, native, { browser, tasks, newId, inbox, sending }),
+    sendPage(owner, entry) {
+      const id = newId();
+      inbox.enqueue({ ...entry, id, untrustedPageContent: true, owner });
+      return { id };
+    },
     clear(windowId) {
       cancelSends(sending, windowId);
       inbox.clear((entry) => entry.windowId === windowId);
@@ -168,10 +215,10 @@ export function createAgentChat({ browser }, { tasks, newId, ...timers }) {
       inbox.clear(() => true);
       inbox.wake();
     },
-    call({ name, input, owner, agent, signal }) {
+    call({ name, input, owner, agent, agentColor, signal }) {
       return name === 'browser_chat_inbox'
         ? inbox.poll(owner, input.waitMs ?? defaultInboxWaitMs, signal)
-        : reply(input, { owner, agent });
+        : reply(input, { owner, agent, agentColor });
     },
   };
 }

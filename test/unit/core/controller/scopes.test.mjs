@@ -1,110 +1,79 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { allowedFrame, observationTargets } from '../../../../src/core/controller/scopes.js';
-import { controllerFixture, origin, otherOrigin, owner, tabId } from './fixture.mjs';
+import { childTarget, observationTargets } from '../../../../src/core/controller/scopes.js';
+import { childRef, controllerFixture, origin, otherOrigin, owner, tabId } from './fixture.mjs';
 
-test('embedded listing requires a current root and filters inactive, anonymous and same-origin frames', async (t) => {
-  const { controller, browser, child, root, state, share } = await controllerFixture(t);
-  state.frames = [
-    { ...child, frameId: 9, documentId: undefined },
-    { ...child, frameId: 10, documentId: 'cached', documentLifecycle: 'cached' },
-    root,
-    { ...child, frameId: 11, documentId: 'local', url: origin + '/same' },
-    { ...child, frameId: 12, documentId: 'non-web', url: 'about:blank' },
-    child,
-  ];
-  const [grant] = await controller.embeddedFrames(tabId);
-  assert.equal(grant.documentId, child.documentId, 'list the eligible cross-origin frame');
-  assert.equal((await controller.embeddedFrames(tabId)).length, 1, 'exclude invalid and same-origin candidates');
-  const read = browser.frames;
-  let reads = 0;
-  browser.frames = () => (++reads === 3 ? undefined : read());
-  assert.deepEqual(await controller.embeddedFrames(tabId), [], 'drop a listing if the root disappears during lookup');
-  reads = 0;
-  browser.frames = async () => {
-    if (++reads === 3) await share();
-    return read();
+test('a tab share covers every active web frame and the blank frames their pages write', () => {
+  const main = { documentId: 'root', origin };
+  const active = { documentLifecycle: 'active' };
+  const root = { ...active, frameId: 0, documentId: 'root', url: `${origin}/start` };
+  const inside = (frameId, url, parent = root) => ({
+    ...active,
+    frameId,
+    documentId: `frame ${frameId}`,
+    parentFrameId: parent.frameId,
+    url,
+  });
+  const other = inside(1, `${otherOrigin}/widget`);
+  const written = inside(3, 'about:srcdoc#top', other);
+  const frames = [root, other, inside(2, 'about:blank'), written, inside(4, `${origin}/nested`, written)];
+  frames.push(inside(5, `${origin}/frame`), { ...inside(6, otherOrigin), documentLifecycle: 'cached' });
+  frames.push(inside(7, 'data:text/plain,fixture'), { ...inside(8, otherOrigin), documentId: undefined });
+  const [, ...targets] = frames.map((frame) => childTarget(frames, frame, main));
+  assert.deepEqual([targets[5], targets[7]], [undefined, undefined], 'leave out inactive documents');
+  assert.deepEqual(
+    [targets[6].site, targets[6].origin, targets[6].embedded],
+    ['data://', 'null', true],
+    'reach a data frame',
+  );
+  assert.deepEqual(
+    targets.slice(0, 5).map(({ url, site, origin: reported, embedded }) => [url, site, reported, embedded]),
+    [
+      [`${otherOrigin}/widget`, otherOrigin, otherOrigin, true],
+      ['about:blank', origin, 'null', true],
+      ['about:srcdoc', otherOrigin, 'null', true],
+      [`${origin}/nested`, origin, origin, true],
+      [`${origin}/frame`, origin, origin, false],
+    ],
+  );
+});
+
+test('an agent reads and acts in a blank frame under the site that wrote it', async (t) => {
+  const { browser, child, state, call } = await controllerFixture(t);
+  child.url = 'about:srcdoc';
+  const geometry = [];
+  const permissions = [];
+  const read = browser.runInPage;
+  browser.hasAccess = async (url) => permissions.push(url.origin) > 0;
+  browser.frameGeometry = async (_tab, documentId, operation) => {
+    geometry.push([documentId, operation.kind, operation.origin]);
+    return operation.kind === 'parent-index' ? { index: 0 } : { x: 11, y: 22 };
   };
-  assert.deepEqual(await controller.embeddedFrames(tabId), [], 'drop a listing from a superseded grant');
-  controller.release(tabId);
-  assert.deepEqual(await controller.embeddedFrames(tabId), [], 'skip frame discovery for an unshared tab');
-  await assert.rejects(
-    controller.shareEmbedded({ ...grant, tabId, owner, enabled: true }),
-    { name: 'TabNotSharedError', message: 'This tab is not shared with your session.' },
-    'require a tab grant before granting an embedded frame',
+  browser.runInPage = async (...request) => {
+    const [, documentId, operation] = request;
+    if (operation.kind === 'snapshot') return read(...request);
+    assert.deepEqual([documentId, operation.origin], ['child', 'null']);
+    if (operation.kind === 'inspect') return { label: 'Fixture', role: 'textbox', signature: 'fixture' };
+    if (operation.kind === 'pointer-point') return { x: 1, y: 2 };
+    return { dispatched: true, observed: 'Fixture' };
+  };
+  const { frames } = await call('browser_snapshot');
+  assert.deepEqual(
+    frames.map(({ url }) => url),
+    [`${origin}/start`, 'about:srcdoc'],
   );
-});
-
-test('embedded shares reject stale roots, invalid origins, and replacement while permission is pending', async (t) => {
-  const { controller, browser, child, share } = await controllerFixture(t);
-  const [frame] = await controller.embeddedFrames(tabId);
-  const grant = { ...frame, tabId, owner, enabled: true };
-  await assert.rejects(
-    controller.shareEmbedded({ ...grant, rootDocumentId: 'old' }),
-    /main page changed/,
-    'require the selected main document',
-  );
-  const oldUrl = child.url;
-  for (const url of ['about:blank', 'https://other.test/', origin + '/same']) {
-    child.url = url;
-    const candidate = url.startsWith(origin) ? { ...grant, origin } : grant;
-    await assert.rejects(
-      controller.shareEmbedded(candidate),
-      /embedded frame changed/,
-      'require the selected web origin to be a distinct embedded origin',
-    );
-  }
-  child.url = oldUrl;
-  const read = browser.frames;
-  let reads = 0;
-  browser.frames = () => (++reads === 3 ? undefined : read());
-  await assert.rejects(controller.shareEmbedded(grant), /embedded frame changed/, 'reject a vanished frame list');
-  browser.frames = read;
-  for (const replacement of ['stop', 'share']) {
-    const permission = Promise.withResolvers();
-    const checking = Promise.withResolvers();
-    browser.hasAccess = async (url) => {
-      if (url.origin !== otherOrigin) return true;
-      checking.resolve();
-      return permission.promise;
-    };
-    const sharing = assert.rejects(
-      controller.shareEmbedded(grant),
-      /page or session changed before sharing/,
-      'reject permission granted against an invalidated session',
-    );
-    await checking.promise;
-    if (replacement === 'stop') controller.stop();
-    else await share();
-    permission.resolve(true);
-    await sharing;
-    await share();
-  }
-  assert.equal((await controller.embeddedFrames(tabId))[0].shared, false, 'do not carry forward an interrupted grant');
-});
-
-test('frame authorization checks active documents, root identity, origin and frame ID', () => {
-  const root = { documentId: 'root' };
-  const child = { frameId: 2, documentId: 'child', url: otherOrigin, documentLifecycle: 'active' };
-  const embeds = new Map();
-  const state = { embeds, origin };
-  assert.equal(allowedFrame(state, { ...child, url: 'about:blank' }, root), false, 'block non-web frames');
-  assert.equal(allowedFrame(state, { ...child, documentLifecycle: 'cached' }, root), false, 'block inactive frames');
-  assert.equal(allowedFrame(state, { ...child, url: origin }, root), true, 'allow active same-origin frames');
-  assert.equal(Boolean(allowedFrame(state, child, root)), false, 'require an embedded grant for a different origin');
-  const grant = { rootDocumentId: root.documentId, origin: otherOrigin, frameId: child.frameId };
-  for (const mismatch of [{ rootDocumentId: 'old' }, { origin }, { frameId: 4 }]) {
-    embeds.set(child.documentId, { ...grant, ...mismatch });
-    assert.equal(allowedFrame(state, child, root), false, 'bind the embedded grant to each identity attribute');
-  }
-  embeds.set(child.documentId, grant);
-  assert.equal(allowedFrame(state, child, root), true, 'allow an exact matching grant');
+  assert.equal((await call('browser_type', { ref: childRef, text: 'Fixture' })).dispatched, true);
+  assert.deepEqual(geometry, [
+    ['child', 'parent-index', 'null'],
+    ['root', 'owner-point', origin],
+  ]);
+  assert.deepEqual([...new Set(permissions)], [origin]);
+  state.frames = [state.frames[0]];
+  await assert.rejects(call('browser_type', { ref: childRef, text: 'Fixture' }), /no longer active/);
 });
 
 test('document scopes reject inactive roots and frame scopes recheck navigation and access', async (t) => {
-  const { controller, browser, root, child, state, call } = await controllerFixture(t);
-  const [frame] = await controller.embeddedFrames(tabId);
-  await controller.shareEmbedded({ ...frame, tabId, owner, enabled: true });
+  const { browser, root, child, state, call } = await controllerFixture(t);
   const metrics = () => call('browser_page_metrics');
   for (const frames of [undefined, [child], [{ ...root, documentId: '' }], [{ ...root, url: origin + '/elsewhere' }]]) {
     state.frames = frames;
@@ -126,8 +95,11 @@ test('document scopes reject inactive roots and frame scopes recheck navigation 
   browser.frames = () => (++reads === 5 ? [{ ...child, url: 'https://navigated.test/' }, root] : read());
   await assert.rejects(verify(), /embedded document changed/, 'reject a leaf that changed origin between checks');
   browser.frames = read;
+  state.frames = [root, { ...child, parentDocumentId: 'replaced' }];
+  await assert.rejects(verify(), /embedded document changed/, 'reject a frame whose parent document is gone');
+  state.frames = [root, child];
   browser.hasAccess = async (url) => url.origin !== otherOrigin;
-  await assert.rejects(verify(), /Share the embedded document and its parent frames/, 'recheck embedded permission');
+  await assert.rejects(verify(), /browser does not let AINSEP use this embedded document/, 'recheck site access');
 });
 
 test('visual scope survives refreshed refs but rejects replacement, location and frame identity changes', async (t) => {
@@ -180,57 +152,18 @@ test('visual scope survives refreshed refs but rejects replacement, location and
 
 test('observation can synthesize the shared root when the browser returns no frame list', async () => {
   const browser = { frames: async () => null };
-  const main = { tabId: 7, documentId: 'root', origin: 'https://fixture.test', href: 'https://fixture.test/start' };
+  const origin = 'https://fixture.test';
+  const main = { tabId: 7, documentId: 'root', origin, site: origin, href: 'https://fixture.test/start' };
   assert.deepEqual(await observationTargets(browser, main), [
     {
       documentId: 'root',
       frameId: 0,
       origin: main.origin,
+      site: main.site,
       url: main.href,
       embedded: false,
     },
   ]);
-});
-
-test('only the tab owner can share an embedded frame', async (t) => {
-  const { controller } = await controllerFixture(t);
-  controller.connect('other-panel', 'Second sidebar');
-  const [frame] = await controller.embeddedFrames(tabId);
-  await assert.rejects(controller.shareEmbedded({ ...frame, tabId, owner: 'other-panel', enabled: true }), {
-    name: 'TabNotSharedError',
-    message: 'This tab is not shared with your session.',
-  });
-  assert.equal((await controller.embeddedFrames(tabId))[0].shared, false);
-});
-
-test('only the tab owner can release an embedded frame', async (t) => {
-  const { controller } = await controllerFixture(t);
-  controller.connect('other-panel', 'Second sidebar');
-  const [frame] = await controller.embeddedFrames(tabId);
-  await controller.shareEmbedded({ ...frame, tabId, owner, enabled: true });
-  await assert.rejects(controller.shareEmbedded({ ...frame, tabId, owner: 'other-panel', enabled: false }), {
-    name: 'TabNotSharedError',
-    message: 'This tab is not shared with your session.',
-  });
-  assert.equal((await controller.embeddedFrames(tabId))[0].shared, true);
-});
-
-test('sidebar authority requires a connected session and falls back to ownership without document identity', async (t) => {
-  const { controller, share } = await controllerFixture(t);
-  const documentId = 'sidebar-document';
-  await share({ panelDocumentId: documentId });
-  const [frame] = await controller.embeddedFrames(tabId);
-  const grant = { ...frame, tabId, enabled: true };
-  await assert.rejects(controller.shareEmbeddedFromPanel(grant, { owner: 'disconnected', documentId }), {
-    name: 'TabNotSharedError',
-  });
-  assert.equal((await controller.embeddedFrames(tabId))[0].shared, false);
-  await controller.shareEmbeddedFromPanel(grant, { owner });
-  assert.equal((await controller.embeddedFrames(tabId))[0].shared, true);
-  controller.release(tabId);
-  await assert.rejects(controller.shareEmbeddedFromPanel(grant, { owner, documentId }), {
-    name: 'TabNotSharedError',
-  });
 });
 
 const reference = '00000000-0000-4000-8000-000000000001:1';
@@ -256,3 +189,65 @@ for (const [name, args] of [
     assert.deepEqual(state.reads, [], 'do not probe the page after its share was released');
   });
 }
+
+test('grant scope survives reference refresh, loading and commit', async (t) => {
+  const { controller, call, root, tab } = await controllerFixture(t, {}, { newGrantId: () => 'grant-id' });
+  const scope = await controller.grantScope(owner, tabId);
+  assert.equal(scope.generation, 'grant-id');
+  await call('browser_snapshot');
+  controller.tabChanged(tabId, { status: 'loading' });
+  assert.equal(scope.signal.aborted, false);
+  tab.url = root.url = origin + '/next';
+  controller.frameChanged({ tabId, frameId: 0, documentId: 'next', url: tab.url });
+  assert.equal((await scope.check()).url.href, tab.url);
+  assert.equal((await controller.grantScope(owner, tabId)).generation, scope.generation);
+});
+
+test('release, close, replacement and disconnect end the exact grant', async (t) => {
+  const cases = [
+    ['release', (controller) => controller.release(tabId)],
+    ['close', (controller) => controller.tabClosed(tabId)],
+    ['replacement', (controller) => controller.tabClosed(tabId, tabId + 1)],
+    ['disconnect', (controller) => controller.disconnect(owner)],
+  ];
+  for (const [event, close] of cases) {
+    const { controller } = await controllerFixture(t);
+    const active = await controller.grantScope(owner, tabId);
+    close(controller);
+    assert.equal(active.signal.aborted, true, event);
+    await assert.rejects(active.check(), /released/);
+  }
+});
+
+test('transfer creates a new generation for the next owner', async (t) => {
+  let generation = 0;
+  const other = 'other';
+  const { controller, share } = await controllerFixture(t, {}, { newGrantId: () => String(++generation) });
+  const active = await controller.grantScope(owner, tabId);
+  controller.connect(other, 'Other session');
+  await share({ owner: other, panel: other, transfer: true });
+  await assert.rejects(active.check(), /released/);
+  const next = await controller.grantScope(other, tabId);
+  assert.notEqual(next.generation, active.generation);
+  assert.equal(next.signal.aborted, false);
+});
+
+test('successive regrants preserve the pending teardown barrier', async (t) => {
+  const { controller, share } = await controllerFixture(t);
+  const first = await controller.grantScope(owner, tabId);
+  const cleanup = Promise.withResolvers();
+  const dispose = t.mock.fn(() => cleanup.promise);
+  first.features.register(dispose);
+
+  await share();
+  await share();
+  const latest = await controller.grantScope(owner, tabId);
+  const create = t.mock.fn(async () => ({ value: 'latest', dispose() {} }));
+  const starting = latest.features.start('fixture', { create });
+  await Promise.resolve();
+  assert.equal(dispose.mock.callCount(), 1);
+  assert.equal(create.mock.callCount(), 0);
+  cleanup.resolve();
+  assert.equal(await starting, 'latest');
+  assert.equal(create.mock.callCount(), 1);
+});

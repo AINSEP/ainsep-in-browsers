@@ -1,6 +1,7 @@
 // jsdom supplies the Firefox panel DOM through the shared fixture. This setup
 // overrides document visibility for refresh tests and uses no layout stubs.
 import assert from 'node:assert/strict';
+import { bindScreenshot } from '../../src/core/panel/panel-tab-tools.js';
 import { capabilityProfile } from '../../src/protocol/capabilities.js';
 import { panelChannel, panelClock, panelDom, panelState } from './panel-dom.mjs';
 
@@ -45,7 +46,14 @@ export async function panel(t, overrides = {}) {
   Object.defineProperty(dom.document, 'hidden', { get: () => !visible, configurable: true });
   const { startPanel } = await import(`../../src/core/panel/panel-core.js?fixture=${++instance}`);
   let id = 0;
-  startPanel(ports, { ...clock, window: dom.window, chatEnabled: env.chatEnabled, newId: () => `message-${++id}` });
+  startPanel(ports, {
+    ...clock,
+    window: dom.window,
+    languages: env.languages,
+    requestCatalogue: env.requestCatalogue,
+    bindScreenshot: env.screenshots ? (options) => bindScreenshot({ ...options, document: dom.document }) : undefined,
+    newId: () => `message-${++id}`,
+  });
   return {
     ...dom,
     ...channel,

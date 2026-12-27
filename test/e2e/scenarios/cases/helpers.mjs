@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { fixtureButton, initialOutput } from '../fixtures.mjs';
 
-export async function assertOutcome(mcp, { name, args, raw }, check) {
+export async function assertOutcome(mcp, { name, args, raw, meta }, check) {
   try {
-    const result = await (raw ? mcp.callRaw(name, args) : mcp.call(name, args));
+    const result = await (raw ? mcp.callRaw(name, args, meta) : mcp.call(name, args));
     if (raw) assert.notEqual(result.isError, true, result.content?.[0]?.text);
     await check(result);
     mcp.evidence.add(name);
@@ -24,9 +24,30 @@ export function buttonRef(mcp, tabId) {
   return fixtureRef(mcp, tabId, fixtureButton);
 }
 
+export const notSharedMessage =
+  'This tab is not shared with your session. Call browser_request_tab with its tabId to use it.';
+
 export function assertToolError(result, message) {
   assert.equal(result.isError, true, `Expected an MCP tool error: ${message}`);
   assert.equal(result.content?.[0]?.text, message, 'Unexpected MCP tool error.');
+}
+
+export const handoffPending =
+  'The tab is waiting for you to resume it in the sidebar. Use browser_handoff wait to continue after takeover, or resume to end a handoff you requested.';
+
+// The scenario answers an approval card itself, as the person would in the sidebar.
+export async function clickWithCard({ mcp, panel, waitFor }, args, answer) {
+  const click = mcp.callRaw('browser_click', args);
+  const button = `document.querySelector('#reviews .actions button:${answer}')`;
+  await waitFor(() => panel.evaluate(`Boolean(${button})`), 'the approval card');
+  await panel.evaluate(`${button}.click()`);
+  const result = await click.catch(async (error) => {
+    const cards = await panel.evaluate("document.querySelector('#reviews').textContent");
+    throw new Error(`${error.message} Cards after answering ${answer}: ${cards}`);
+  });
+  // A card that is still on screen would be taken for the next one.
+  await waitFor(() => panel.evaluate(`!(${button})`), 'the answered card to close');
+  return result;
 }
 
 export async function waitForPage({ page, waitFor }, url) {

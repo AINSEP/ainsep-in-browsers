@@ -3,8 +3,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { panel } from '../../../fixtures/firefox-panel.mjs';
-import { ownedTab, panelState, settle } from '../../../fixtures/panel-dom.mjs';
-import { maxAttachmentBytes } from '../../../../src/protocol/limits.js';
+import { ownedTab, panelState, savedKey, savedKeys, settle } from '../../../fixtures/panel-dom.mjs';
 
 test('panel startup requires a window in its options', async () => {
   const { startPanel } = await import('../../../../src/core/panel/panel-core.js?missing-window');
@@ -98,7 +97,7 @@ test('drops stale tab details on state errors and reconnects after a restart', a
   assert.deepEqual(ui.commands(), [{ type: 'release', tabId: 17 }], 'Release uses the active tab');
   assert.equal(
     ui.text('notice-message'),
-    'Ainsep restarted. Share the tab again.',
+    'AINSEP restarted. Share the tab again.',
     'Closing a channel rejects pending actions',
   );
   ui.env.respond = ui.defaultReply;
@@ -122,7 +121,7 @@ test('drops stale tab details on state errors and reconnects after a restart', a
 });
 
 test('switches panes and sends share, transfer, companion profile, handoff, and stop actions', async (t) => {
-  const ui = await panel(t, { chatEnabled: true });
+  const ui = await panel(t);
   ui.event('share', 'click');
   ui.click('clear-files');
   assert.deepEqual(ui.messages, [], 'Tab actions guard against an uninitialized view');
@@ -133,14 +132,12 @@ test('switches panes and sends share, transfer, companion profile, handoff, and 
   ui.click('activity-tab');
   assert.equal(ui.document.activeElement.id, 'activity-heading', 'History receives focus');
   ui.click('activity-tab');
-  assert.equal(ui.document.activeElement.id, 'agents-heading', 'The history icon returns to the selected main view');
+  assert.equal(ui.document.activeElement.id, 'activity-heading', 'Reopening the selected history tab keeps it open');
 
-  const frame = { origin: 'https://embed.test', rootDocumentId: 'top', documentId: 'nested' };
   const handoff = { id: 'manual', tabId: 17, origin: ownedTab.origin, label: 'Sidebar', reason: 'Review the page' };
   await ui.refresh(
     panelState({
       active: { ...ownedTab, owner: 'another' },
-      embeds: [frame],
       requests: [{ id: 'agent', label: 'Agent' }],
     }),
   );
@@ -156,33 +153,24 @@ test('switches panes and sends share, transfer, companion profile, handoff, and 
     'The browser did not grant access to this site.',
     'Tab permission denial is visible',
   );
-  ui.node('embedded-frame-actions').querySelector('button').click();
-  await settle();
-  assert.equal(
-    ui.text('notice-message'),
-    'The browser did not grant access to the embedded site.',
-    'Embed denial is visible',
-  );
   assert.deepEqual(ui.commands(), [], 'Permission denial sends no share command');
   assert.deepEqual(
     request.mock.calls.map(({ arguments: args }) => args[0]),
-    [{ origins: ['https://fixture.test/*'] }, { origins: ['https://embed.test/*'] }],
+    [{ origins: ['https://fixture.test/*'] }],
     'Permission is requested for the selected origin',
   );
 
   request.mock.mockImplementation(async () => true);
   ui.click('share');
   ui.node('requests').querySelector('button').click();
-  ui.node('embedded-frame-actions').querySelector('button').click();
   await settle();
   assert.deepEqual(
     ui.commands(),
     [
       { type: 'share', tabId: 17, origin: ownedTab.origin, owner: undefined, transfer: true },
       { type: 'share', tabId: 17, origin: ownedTab.origin, owner: 'agent', transfer: true },
-      { type: 'share-embedded', tabId: 17, ...frame, enabled: true },
     ],
-    'Sharing targets the current tab, requested agent, and exact child document',
+    'Sharing targets the current tab, and requested agent',
   );
 
   await ui.refresh(panelState({ hasSiteAccess: true, active: { ...ownedTab, owner: undefined } }));
@@ -194,24 +182,22 @@ test('switches panes and sends share, transfer, companion profile, handoff, and 
     'Existing access permits sharing an unowned tab',
   );
 
-  await ui.refresh(panelState({ embeds: [{ ...frame, shared: true }], handoffs: [handoff] }));
-  ui.node('embedded-frame-actions').querySelector('button').click();
+  await ui.refresh(panelState({ handoffs: [handoff] }));
   ui.node('handoffs').querySelector('button').click();
   ui.node('companion-profile').value = 'fixture_profile';
   assert.equal(ui.event('companion-profile-form', 'submit'), false, 'Profile submission stays in the panel');
   ui.click('stop');
   await settle();
   assert.deepEqual(
-    ui.commands().slice(-4),
+    ui.commands().slice(-3),
     [
-      { type: 'share-embedded', tabId: 17, ...frame, enabled: false },
       { type: 'resume-handoff', handoffId: 'manual', tabId: 17 },
       { type: 'companion-profile', profile: 'fixture_profile' },
       { type: 'stop' },
     ],
     'Controls send their scoped messages',
   );
-  assert.equal(request.mock.callCount(), 5, 'Existing tab access and releasing an embed require no permission prompt');
+  assert.equal(request.mock.callCount(), 3, 'Existing tab access requires no permission prompt');
 
   await ui.refresh(panelState({ nativeEnabled: true }));
   ui.click('connect');
@@ -223,6 +209,38 @@ test('switches panes and sends share, transfer, companion profile, handoff, and 
   assert.equal(ui.text('notice-message'), 'Profile rejected', 'Profile submission surfaces background errors');
 });
 
+test('desktop alerts start on, can be toggled without a browser prompt and report storage failures', async (t) => {
+  const prefs = {};
+  const local = {
+    get: async () => prefs,
+    set: t.mock.fn(async (updates) => Object.assign(prefs, updates)),
+  };
+  const ui = await panel(t, { ports: { storage: { local } } });
+  await ui.clock.run(30);
+  assert.equal(ui.text('desktop-alerts-status'), 'On');
+  ui.click('alert-toggle');
+  await settle();
+  assert.deepEqual(prefs, { ainsepDesktopAlerts: false });
+  assert.equal(ui.text('desktop-alerts-status'), 'Off');
+  assert.equal(ui.node('workflow-alerts'), null);
+  await ui.refresh(panelState({ handoffs: [{ id: 'handoff', tabId: ownedTab.id, reason: 'login' }] }));
+  const request = ui.node('handoffs');
+  assert.equal(request.querySelectorAll('button').length, 2);
+  request.querySelector('button:last-child').click();
+  await settle();
+  assert.deepEqual(prefs, { ainsepDesktopAlerts: true });
+  assert.equal(request.querySelectorAll('button').length, 1);
+  assert.equal(ui.text('desktop-alerts-status'), 'On');
+  assert.equal(ui.ports.permissions.request.mock.callCount(), 0);
+  local.set.mock.mockImplementation(async () => {
+    throw Error('Storage is unavailable');
+  });
+  ui.click('alert-toggle');
+  await settle();
+  assert.equal(ui.text('notice-message'), 'Could not save your settings.');
+  assert.equal(ui.text('desktop-alerts-status'), 'On');
+});
+
 function selectFiles(ui, ...files) {
   Object.defineProperty(ui.node('files'), 'files', { configurable: true, value: files });
   ui.event('files', 'change');
@@ -231,18 +249,17 @@ function selectFiles(ui, ...files) {
 test('validates, reads, sends, and clears files attached to the active tab', async (t) => {
   const ui = await panel(t);
   const file = new ui.window.File(['fixture'], 'notes.txt', { type: 'text/plain' });
-  const oversized = new ui.window.File([], 'large.txt');
-  Object.defineProperty(oversized, 'size', { value: maxAttachmentBytes + 1 });
   let readError;
+  let encoded = 'Zml4dHVyZQ==';
   class FileReader {
     readAsDataURL(selected) {
-      assert.equal(selected, file, 'Only eligible files are read');
+      assert.equal(selected, file);
       queueMicrotask(() => {
         if (readError) {
           this.error = readError;
           this.onerror();
         } else {
-          this.result = 'data:text/plain;base64,Zml4dHVyZQ==';
+          this.result = `data:text/plain;base64,${encoded}`;
           this.onload();
         }
       });
@@ -258,14 +275,10 @@ test('validates, reads, sends, and clears files attached to the active tab', asy
   assert.equal(fileClicks, 1, 'Attach opens the input once');
   selectFiles(ui);
   assert.deepEqual(ui.commands(), [], 'An empty file selection is ignored');
-  selectFiles(ui, oversized);
-  assert.equal(ui.text('notice-message'), 'Choose files totaling no more than 6 MiB.', 'Oversized files are rejected');
-  assert.deepEqual(ui.commands(), [], 'Attachment limits are checked before sending files');
-
   readError = new Error('Cannot read attachment');
   selectFiles(ui, file);
   await settle();
-  assert.equal(ui.text('notice-message'), 'Cannot read attachment', 'FileReader errors reach the notice');
+  assert.equal(ui.text('notice-message'), 'The file could not be read.', 'FileReader errors reach the notice');
   readError = undefined;
   selectFiles(ui, file);
   await settle();
@@ -285,6 +298,23 @@ test('validates, reads, sends, and clears files attached to the active tab', asy
     ],
     'Attachments carry the tab and origin, with only the base64 payload and file metadata',
   );
+
+  // One piece and a little more, so the selection has to travel in parts.
+  encoded = 'A'.repeat(16 * 1024 * 1024 + 4);
+  selectFiles(ui, file);
+  await settle();
+  const sent = ui.commands().slice(2);
+  assert.deepEqual(
+    sent.map(({ type, part }) => [type, part?.type, part?.data?.length]),
+    [
+      ['attachment-part', 'upload-file', undefined],
+      ['attachment-part', 'upload-chunk', 16 * 1024 * 1024],
+      ['attachment-part', 'upload-chunk', 4],
+      ['attachments', undefined, undefined],
+    ],
+    'A large selection is sent in order, one message at a time',
+  );
+  assert.equal(sent.at(-1).upload, sent[0].part.id);
 });
 
 test('renders snapshot rows, ignores stale replies, and shows empty and error states', async (t) => {
@@ -293,6 +323,8 @@ test('renders snapshot rows, ignores stale replies, and shows empty and error st
   const rows = [
     { role: 'button', label: 'Search' },
     { role: 'textbox', label: 'Notes', disabled: true, manual: true },
+    { role: 'checkbox', label: 'Archive', disabled: true },
+    { role: 'textbox', label: 'Code', manual: true },
   ];
   const snapshot = { frames: [{ elements: rows }], skippedFrames: 0 };
   ui.env.respond = ({ type }) => (type === 'call' ? { result: snapshot } : ui.defaultReply({ type }));
@@ -300,7 +332,12 @@ test('renders snapshot rows, ignores stale replies, and shows empty and error st
   await settle();
   assert.deepEqual(
     [...ui.node('elements').children].map((row) => row.textContent),
-    ['button · Search', 'textbox · Notes (disabled) (manual)'],
+    [
+      'button · Search',
+      'textbox · Notes (disabled) (manual)',
+      'checkbox · Archive (disabled)',
+      'textbox · Code (manual)',
+    ],
     'Snapshot shows both plain and flagged rows',
   );
   assert.equal(ui.node('page-outline').open, true, 'An accepted snapshot opens the outline');
@@ -316,7 +353,7 @@ test('renders snapshot rows, ignores stale replies, and shows empty and error st
   await settle();
   assert.equal(
     ui.node('elements').lastChild.textContent,
-    '2 frame(s) outside this snapshot.',
+    '2 frames outside this snapshot.',
     'Skipped frames are disclosed',
   );
   snapshot.frames = [];
@@ -370,12 +407,12 @@ test('workflow controls use the real select, confirmation, and replay forms', as
   const ui = await panel(t, { state });
   await ui.clock.run(30);
   ui.click('settings-tab');
-  ui.node('workflow-settings').open = true;
+  ui.click('settings-workflows');
   const list = ui.node('workflow-list');
   const select = list.querySelector('select');
   assert.deepEqual(
     [...select.options].map(({ value }) => value),
-    ['0', '60', '1440', '10080'],
+    ['0', '60', '1440', '10080', 'custom'],
     'The rendered options retain their schedule values',
   );
   select.value = '1440';
@@ -388,6 +425,7 @@ test('workflow controls use the real select, confirmation, and replay forms', as
   assert.equal(ui.document.activeElement, input, 'The first replay field gains focus');
   input.value = 'Fresh note';
   assert.equal(ui.event('replay-form', 'submit'), false, 'Submitting prevents navigation away from the panel');
+  await settle();
   assert.equal(form.hidden, true, 'Submitting hides the replay form');
   ui.node('check-name').value = 'Check notes';
   ui.node('check-phrase').value = 'Fresh note';
@@ -432,16 +470,17 @@ test('workflow controls use the real select, confirmation, and replay forms', as
 });
 
 test('the sidebar can save, edit, run and delete shortcuts, and take over a tab', async (t) => {
-  const ui = await panel(t, { chatEnabled: true });
+  const ui = await panel(t);
   await ui.clock.run(30);
   const prompt = { id: 'prompt', kind: 'prompt', name: 'Read heading', prompt: 'Read the heading.' };
   const recipe = { id: 'recipe', kind: 'recipe', name: 'Run steps', origin: ownedTab.origin, path: '/', steps: [] };
   const check = { id: 'check', kind: 'check', name: 'Check', origin: ownedTab.origin, path: '/', phrase: 'Welcome' };
-  await ui.refresh(panelState({ workflows: { items: [prompt, recipe, check], running: [] } }));
+  await ui.refresh(panelState({ keys: savedKeys(), workflows: { items: [prompt, recipe, check], running: [] } }));
   ui.click('settings-tab');
   ui.click('take-over');
   assert.deepEqual(ui.commands().at(-1), { type: 'take-over', tabId: ownedTab.id });
 
+  ui.click('settings-workflows');
   ui.click('new-shortcut');
   ui.node('shortcut-name').value = 'A new prompt';
   ui.node('shortcut-prompt').value = 'Search the page.';
@@ -451,18 +490,21 @@ test('the sidebar can save, edit, run and delete shortcuts, and take over a tab'
   assert.equal(ui.node('shortcut-editor').hidden, true);
 
   const shortcutButton = (index, name) =>
-    [...ui.node('workflow-list').children[index].querySelectorAll('button')].find(
+    [...ui.node('workflow-list').querySelectorAll('.workflow')[index].querySelectorAll('button')].find(
       (button) => button.textContent === name,
     );
   shortcutButton(0, 'Edit').click();
   assert.equal(ui.node('shortcut-prompt').value, prompt.prompt);
   ui.node('shortcut-prompt').value = 'Read the whole page.';
+  ui.node('shortcut-editor').querySelector('button[type=submit]').focus();
   ui.event('shortcut-editor', 'submit');
+  assert.equal(ui.document.activeElement, ui.node('shortcut-name'));
   await settle();
   assert.equal(ui.commands().at(-1).args.shortcutId, prompt.id);
 
   shortcutButton(1, 'Edit').click();
   assert.equal(ui.node('shortcut-recipe-fields').hidden, false);
+  assert.equal(ui.node('shortcut-url').disabled, false);
   assert.equal(ui.node('shortcut-url').value, recipe.origin + recipe.path);
   ui.node('shortcut-steps').value = '{bad json';
   ui.event('shortcut-editor', 'submit');
@@ -474,21 +516,106 @@ test('the sidebar can save, edit, run and delete shortcuts, and take over a tab'
   assert.deepEqual(ui.commands().at(-1).args.recipe.steps, [{ action: 'navigate', path: '/next' }]);
 
   shortcutButton(2, 'Edit').click();
+  assert.equal(ui.node('shortcut-url').disabled, true);
   ui.event('shortcut-editor', 'submit');
   await settle();
   assert.deepEqual(ui.commands().at(-1).args, { action: 'edit', shortcutId: check.id, name: check.name });
   shortcutButton(2, 'Edit').click();
+  const editor = ui.node('shortcut-editor');
+  assert.equal(editor.parentElement, ui.node('workflow-list').querySelectorAll('.workflow')[2]);
+  ui.node('shortcut-name').value = 'Keep editing';
+  await ui.refresh(
+    panelState({ keys: savedKeys(), workflows: { items: [prompt, recipe, { ...check, minutes: 60 }], running: [] } }),
+  );
+  assert.equal(editor.parentElement, ui.node('workflow-list').querySelectorAll('.workflow')[2]);
+  assert.equal(ui.node('shortcut-name').value, 'Keep editing');
+  assert.equal(ui.document.activeElement, ui.node('shortcut-name'));
   ui.click('cancel-shortcut');
+  assert.equal(ui.document.activeElement, shortcutButton(2, 'Edit'));
   assert.equal(ui.node('shortcut-editor').hidden, true);
 
   ui.env.respond = (message) =>
     message.args?.action === 'run' ? { result: { prompt: prompt.prompt } } : ui.defaultReply(message);
   shortcutButton(0, 'Run prompt').click();
   await settle();
-  assert.equal(ui.node('prompt').value, prompt.prompt);
+  assert.deepEqual(ui.commands().at(-1), { type: 'start-chat', prompt: prompt.prompt, keyId: savedKey.id });
   assert.equal(ui.node('pane-chat').hidden, false);
   assert.equal(ui.node('notice').hidden, true, 'No provider setup notification is shown');
   shortcutButton(0, 'Delete').click();
   await settle();
   assert.deepEqual(ui.commands().at(-1).args, { action: 'delete', shortcutId: prompt.id });
+});
+
+test('inactive tab actions are inert and failed reconnects back off', async (t) => {
+  const ui = await panel(t);
+  for (const name of ['release', 'take-over', 'inspect']) ui.event(name, 'click');
+  assert.deepEqual(ui.commands(), []);
+  await ui.clock.run(30);
+  ui.channels[0].close();
+  ui.env.respond = () => undefined;
+  await ui.clock.run(30);
+  ui.channels[1].close();
+  await settle();
+  assert.equal(ui.node('companion-status').dataset.state, 'off');
+  assert.equal(await ui.clock.run(30), 0);
+  ui.env.respond = ui.defaultReply;
+  assert.equal(await ui.clock.run(120), 1);
+  assert.equal(ui.channels.length, 3);
+});
+
+test('Current tab actions follow ownership and handoffs on the open sidebar', async (t) => {
+  const ui = await panel(t, { screenshots: true });
+  await ui.clock.run(30);
+  ui.click('settings-tab');
+  const actions = () =>
+    [...ui.node('tab-heading').closest('.tab-card').querySelectorAll('.tab-tools button, .ownership button')]
+      .filter((button) => !button.hidden)
+      .map(({ id }) => id);
+  const state = (owner, handoffs = []) => panelState({ active: { ...ownedTab, owner }, handoffs });
+  await ui.refresh(state(undefined));
+  assert.deepEqual(actions(), ['share']);
+  await ui.refresh(state('sidebar'));
+  assert.deepEqual(actions(), ['inspect', 'capture', 'attach', 'take-over', 'release']);
+  await ui.refresh(state('agent'));
+  assert.deepEqual(actions(), ['share', 'attach', 'take-over', 'release']);
+  assert.equal(ui.text('share'), 'Transfer to sidebar');
+  await ui.refresh(
+    state('agent', [
+      { id: 'handoff', tabId: ownedTab.id, label: 'Notes agent', reason: 'login', origin: ownedTab.origin },
+    ]),
+  );
+  assert.deepEqual(actions(), ['share', 'attach', 'release']);
+  assert.match(ui.text('handoffs'), /Notes agent needs you/);
+  await ui.refresh(state(undefined));
+  assert.deepEqual(actions(), ['share']);
+  assert.equal(ui.text('share'), 'Share with sidebar');
+  assert.equal(ui.node('handoffs').hidden, true);
+});
+
+test('Chat renders the newest messages when a background refresh drops old entries', async (t) => {
+  const ui = await panel(t);
+  await ui.clock.run(30);
+  const old = { role: 'user', text: 'Old prompt' };
+  const current = { role: 'user', text: 'Current prompt' };
+  const reply = { role: 'assistant', text: 'Current reply', agent: 'Fixture agent', agentColor: 'amber' };
+  const view = (messages) => panelState({ keys: savedKeys(), chat: { messages, running: false } });
+  await ui.refresh(view([old, current]));
+  assert.equal(ui.node('messages').firstElementChild.textContent, old.text);
+  await ui.refresh(view([current, reply]));
+  const transcript = [...ui.node('messages').children];
+  assert.equal(transcript.length, 2);
+  assert.equal(transcript[0].textContent, current.text);
+  assert.equal(transcript[1].textContent, reply.agent + reply.text);
+  const label = transcript[1].firstElementChild;
+  assert.equal(label.dataset.color, 'amber');
+  assert.equal(label.firstElementChild.getAttribute('aria-hidden'), 'true');
+  assert.equal(label.querySelector('svg use').getAttribute('href'), '../core/panel/icons.svg#agents');
+  assert.equal(label.textContent, reply.agent);
+  await ui.refresh(view([current, { ...reply, agentColor: 'green' }]));
+  assert.equal(ui.node('messages').lastElementChild.firstElementChild.dataset.color, 'green');
+  await ui.refresh(view([reply]));
+  assert.equal(ui.node('messages').childElementCount, 1);
+  assert.equal(ui.node('messages').firstElementChild.textContent, reply.agent + reply.text);
+  await ui.refresh(view([{ ...reply, agentColor: undefined }]));
+  assert.equal(ui.node('messages').firstElementChild.firstElementChild.dataset.color, 'accent');
 });

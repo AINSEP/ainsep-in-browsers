@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { setImmediate } from 'node:timers/promises';
 import { createController } from '../../../../src/core/controller/index.js';
 
 const tabId = 7;
@@ -51,7 +50,6 @@ async function fixture() {
       },
     },
     {
-      reviewActions: true,
       setTimeout(callback, delay) {
         const timer = Symbol('timer');
         timers.set(timer, { callback, delay });
@@ -67,49 +65,23 @@ async function fixture() {
   return { control, call, manageDialog, actionStarted, pageResponse, timers, dialogs, browser };
 }
 
-async function approval(control, description) {
-  for (let attempt = 0; attempt < 50; attempt++) {
-    const [review] = control.stateFor(owner, tab).approvals;
-    if (review) {
-      assert.equal(review.description, description);
-      return review;
-    }
-    await setImmediate();
-  }
-  assert.fail('The action did not request approval.');
-}
-
-test('dialog review bypasses a busy action and an expired decision leaves the dialog pending', async () => {
-  const { control, call, manageDialog, actionStarted, pageResponse, timers, dialogs } = await fixture();
+test('dialog handling bypasses a busy action', async () => {
+  const { call, manageDialog, actionStarted, pageResponse, timers, dialogs } = await fixture();
   const snapshot = await call('browser_snapshot');
   const [{ ref }] = snapshot.frames[0].elements;
   assert.deepEqual(await manageDialog('watch'), { tabId, watching: true });
   await assert.rejects(manageDialog('dismiss'), { message: 'There is no observed dialog in this tab.' });
 
   const click = call('browser_click', { ref });
-  control.finishApproval((await approval(control, 'Click button “Open prompt”')).id, true);
   await actionStarted.promise;
   assert.equal(timers.size, 0);
-  await assert.rejects(call('browser_snapshot'), { message: 'This tab already has a tool call in progress.' });
 
   dialogs.observed = dialog;
   await assert.rejects(call('browser_snapshot'), {
     message: 'Handle the Chrome dialog before using other tools in this tab.',
   });
   assert.deepEqual(await manageDialog('status'), { tabId, watching: true, dialog });
-  const dismiss = assert.rejects(manageDialog('dismiss'), { message: 'Dialog action declined or cancelled.' });
-  const expired = await approval(control, 'Dismiss prompt “Fixture prompt”');
-  const [timer] = timers.values();
-  assert.equal(timer.delay, 100_000);
-  timer.callback();
-  await dismiss;
-  control.finishApproval(expired.id, true);
-  assert.deepEqual(dialogs.responses, []);
-  assert.deepEqual(control.stateFor(owner, tab).approvals, []);
-  assert.equal(timers.size, 0);
-
   const accept = manageDialog('accept', 'Fixture reply');
-  control.finishApproval((await approval(control, 'Accept prompt “Fixture prompt” with “Fixture reply”')).id, true);
   assert.deepEqual(await accept, { tabId, handled: true });
   assert.deepEqual(dialogs.responses, [[tabId, dialog.id, { accept: true, input: 'Fixture reply' }]]);
   assert.deepEqual(await click, {
@@ -126,7 +98,7 @@ test('dialog review bypasses a busy action and an expired decision leaves the di
 });
 
 test('an embedded action rejects a dialog observed during point mapping', async () => {
-  const { control, call, manageDialog, dialogs, browser } = await fixture();
+  const { call, manageDialog, dialogs, browser } = await fixture();
   const [root] = await browser.frames();
   const childOrigin = 'https://embedded.test';
   const child = {
@@ -159,8 +131,6 @@ test('an embedded action rejects a dialog observed during point mapping', async 
     dialogs.observed = dialog;
     return { x: 30, y: 50 };
   };
-  const [embedded] = await control.embeddedFrames(tabId);
-  await control.shareEmbedded({ ...embedded, tabId, owner, enabled: true });
   await manageDialog('watch');
   const { frames } = await call('browser_snapshot');
   const [{ ref }] = frames.find(({ frameId }) => frameId === child.frameId).elements;
@@ -168,10 +138,12 @@ test('an embedded action rejects a dialog observed during point mapping', async 
   const rejected = assert.rejects(call('browser_click', { ref }), {
     message: 'Handle the Chrome dialog before using other tools in this tab.',
   });
-  control.finishApproval((await approval(control, 'Click button “Open prompt”')).id, true);
   await rejected;
   assert.equal(dialogs.observed, dialog);
-  assert.deepEqual(requests, ['snapshot', 'snapshot', 'inspect', 'pointer-point']);
+  assert.deepEqual(
+    requests.filter((kind) => kind !== 'change-start'),
+    ['snapshot', 'snapshot', 'inspect', 'pointer-point'],
+  );
 });
 
 test('listing tabs releases a grant whose tab lookup fails and rejects disconnected calls', async () => {
@@ -190,7 +162,7 @@ test('listing tabs releases a grant whose tab lookup fails and rejects disconnec
   assert.equal(control.stateFor(owner, tab).active.owner, undefined, 'release the grant on a failed lookup');
   await assert.rejects(
     control.call(owner, 'browser_list_tabs', { signal: AbortSignal.abort() }),
-    /disconnected/,
+    { name: 'AbortError' },
     'reject an already aborted tool call',
   );
   control.disconnect(owner);
@@ -253,4 +225,55 @@ test('a batch executes and checkpoints each step when the same tool is requested
     [2, entry],
   ]);
   assert.notEqual(checkpoints[0][1], checkpoints[1][1]);
+});
+
+test('extension dispatch keeps all browser routing in the MCP session', async () => {
+  const { control } = await fixture();
+  for (const name of ['list_connected_browsers', 'select_browser', 'switch_browser']) {
+    const args = name === 'list_connected_browsers' ? {} : { browser: 'chrome' };
+    await assert.rejects(control.call(owner, name, { args }), {
+      message: 'Browser selection belongs to the MCP session.',
+    });
+  }
+  assert.deepEqual((await control.call(owner, 'browser_list_tabs')).tabs, [{ tabId, url: tab.url }]);
+  control.stop();
+});
+
+test('controller uses the injected browser schema before any tool runs', async () => {
+  const { capabilityProfile } = await import('../../../../src/protocol/capabilities.js');
+  const control = createController({ browser: {} }, { validateCall: capabilityProfile('firefox').validateCall });
+  control.connect(owner, 'Fixture sidebar');
+  await assert.rejects(
+    control.call(owner, 'browser_upload', {
+      args: { tabId, ref: '00000000-0000-4000-8000-000000000000:1', chooser: false, screenshot: true },
+    }),
+    /"chooser" is unavailable/,
+  );
+  await assert.rejects(
+    control.call(owner, 'browser_dialog', { args: { tabId, action: 'watch' } }),
+    /unavailable in Firefox/,
+  );
+});
+
+test('controller rejects a name without a handler before reaching a page', async () => {
+  const control = createController({ browser: {} }, { validateCall: (_name, args) => args });
+  control.connect(owner, 'Fixture sidebar');
+  await assert.rejects(
+    control.call(owner, 'browser_unregistered', { args: { tabId } }),
+    /No controller handler for "browser_unregistered"/,
+  );
+});
+
+test('browser_settings reaches its service with the reply hook, and shared tabs are counted', async (t) => {
+  const service = { call: t.mock.fn(async () => ({ saved: true })) };
+  const control = createController({ browser: {}, settings: service });
+  control.connect(owner, 'Fixture sidebar');
+  const args = { action: 'stop_all' };
+  const afterReply = () => {};
+  await control.call(owner, 'browser_settings', { args });
+  await control.call(owner, 'browser_settings', { args, afterReply });
+  const [plain, deferred] = service.call.mock.calls.map(({ arguments: [request] }) => request);
+  assert.equal(Object.hasOwn(plain, 'afterReply'), false);
+  assert.equal(deferred.afterReply, afterReply);
+  assert.equal(control.sharedTabs(), 0);
 });

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { constants } from 'node:fs';
 import test from 'node:test';
 import { chunkBytes, mimeType, sendFiles } from '../../../src/companion/upload.mjs';
 
@@ -28,7 +29,11 @@ function fakeFile(bytes, { isFile = true, readError, closeError } = {}) {
 function fakeDisk(files) {
   const opened = [];
   async function open(file, flags) {
-    assert.equal(flags, 'r', 'files open read-only');
+    assert.equal(
+      flags,
+      constants.O_RDONLY | constants.O_NONBLOCK,
+      'files open read-only without waiting on FIFO writers',
+    );
     const entry = files[file];
     if (entry instanceof Error) throw entry;
     opened.push(entry);

@@ -24,14 +24,7 @@ test('values without a JSON form keep a description', async () => {
   });
   assert.deepEqual(await run('new Date(0)'), { type: 'object', subtype: 'date', description: String(new Date(0)) });
   assert.deepEqual(await run('/a+/g'), { type: 'object', subtype: 'regexp', description: '/a+/g' });
-  assert.deepEqual(await run('new Map([[1, 2]])'), { type: 'object', subtype: 'map', description: 'Map(1)' });
-  assert.deepEqual(await run('new Set([1, 2])'), { type: 'object', subtype: 'set', description: 'Set(2)' });
   assert.deepEqual(await run('new WeakMap()'), { type: 'object', subtype: 'weakmap', description: 'WeakMap' });
-  assert.deepEqual(await run('new Uint8Array(3)'), {
-    type: 'object',
-    subtype: 'typedarray',
-    description: 'Uint8Array(3)',
-  });
   assert.deepEqual(await run('({ nodeType: 1, nodeName: "DIV" })'), {
     type: 'object',
     subtype: 'node',
@@ -42,6 +35,21 @@ test('values without a JSON form keep a description', async () => {
   assert.match(error.description, /^TypeError: bad\n/);
   const bare = await run('Object.assign(new Error("plain"), { stack: "" })');
   assert.deepEqual(bare, { type: 'object', subtype: 'error', description: 'Error: plain' });
+});
+
+test('collections list their items beside a description', async () => {
+  for (const [script, subtype, description, value] of [
+    ['new Map([["a", { b: 1 }]])', 'map', 'Map(1)', '[["a",{"b":1}]]'],
+    ['new Set([1, "two"])', 'set', 'Set(2)', '[1,"two"]'],
+    ['new Uint8Array([1, 2, 255])', 'typedarray', 'Uint8Array(3)', '[1,2,255]'],
+    ['new Map()', 'map', 'Map(0)', '[]'],
+  ])
+    assert.deepEqual(await run(script), { type: 'object', subtype, description, value });
+  assert.deepEqual(await run('new BigInt64Array(1)'), {
+    type: 'object',
+    subtype: 'typedarray',
+    description: 'BigInt64Array(1)',
+  });
 });
 
 test('objects that cannot be copied as JSON are described by their constructor', async () => {
@@ -99,4 +107,50 @@ test('a page policy that refuses compiling strings blocks the script without run
   globalThis.ainsepBlockedRuns = 0;
   assert.deepEqual(await run('++globalThis.ainsepBlockedRuns'), { blocked: true });
   assert.equal(globalThis.ainsepBlockedRuns, 0, 'refused compilation never executes a page script');
+});
+
+test('evaluation tolerates unreadable objects and reports DataView byte length', async () => {
+  assert.deepEqual(await run('new DataView(new ArrayBuffer(8))'), {
+    type: 'object',
+    subtype: 'typedarray',
+    description: 'DataView(8)',
+  });
+  assert.deepEqual(await run('({get nodeType(){throw 1}})'), { type: 'object', description: 'Object' });
+  assert.deepEqual(await run('const r=Proxy.revocable({},{}); r.revoke();throw r.proxy'), {
+    exception: 'Uncaught exception',
+  });
+});
+
+test('ref evaluation consumes the exact node once and removes its listener', async (t) => {
+  const { JSDOM } = await import('jsdom');
+  const { globals } = await import('../../../fixtures/panel-dom.mjs');
+  const { window } = new JSDOM('<button id="first">Same</button><button id="second">Same</button>');
+  t.after(() => window.close());
+  const { document } = window;
+  globals(t, { window, document });
+  const first = document.getElementById('first');
+  const second = document.getElementById('second');
+  const name = 'unique-ref-handoff';
+  const handoff = (phase, expression = 'node => node.id') => run(expression, { name, phase });
+  const send = (node) => node.dispatchEvent(new window.Event(name, { bubbles: true, composed: true }));
+  assert.deepEqual(await handoff('arm'), { ready: true });
+  send(second);
+  assert.deepEqual(await handoff('run', 'async node => (++node.tabIndex, node.id)'), {
+    type: 'string',
+    value: '"second"',
+  });
+  assert.equal(second.tabIndex, 1);
+  assert.equal(first.tabIndex, 0);
+  assert.match((await handoff('run')).error, /one exact referenced element/);
+  await handoff('arm');
+  send(first);
+  send(second);
+  assert.match((await handoff('run')).error, /one exact referenced element/);
+  await handoff('arm');
+  send(second);
+  assert.match((await handoff('run', '5')).error, /must be a JavaScript function/);
+  await handoff('arm');
+  assert.deepEqual(await handoff('clear'), { cleared: true });
+  send(second);
+  assert.match((await handoff('run')).error, /one exact referenced element/);
 });

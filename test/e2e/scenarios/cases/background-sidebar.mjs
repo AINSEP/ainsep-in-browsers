@@ -35,9 +35,13 @@ function modelFixture(fixture) {
 }
 
 async function configure(panel, endpoint) {
-  await panel.evaluate(`(globalThis.browser ?? globalThis.chrome).storage.session.set({
-    ainsepModel: { provider: 'openai', endpoint: ${JSON.stringify(endpoint)}, model: 'scenario', key: 'fixture-key' },
-  })`);
+  await panelRequest(panel.evaluate, 'key-save', {
+    name: 'Scenario',
+    provider: 'openai',
+    endpoint,
+    model: 'scenario',
+    key: 'fixture-key',
+  });
 }
 
 async function run({ panel, openPanel, mcp, fixture, waitFor }) {

@@ -1,5 +1,11 @@
-import { permissionOrigin } from '../urls.js';
-import { providerDefaults, providerUrl } from '../providers.js';
+import { toolStepKey } from '../tool-steps.js';
+import { resetPanelLanguage, setPanelText, t } from './panel-copy.js';
+import { bindPanelPreferences } from './panel-preferences.js';
+import { setPanelNotice } from './panel-status-copy.js';
+import { prependIcon, setIcon } from './panel-icons.js';
+import { addressPrefix, permissionOrigin } from '../urls.js';
+import { bindKeysPane } from './panel-keys.js';
+import { bindModelPicker } from './panel-model-picker.js';
 import { bindWorkflowPanel } from './workflow-panel.js';
 import { readElements, renderStatus, renderTab } from './panel-render.js';
 import { bindHeaderTooltip } from './header-tooltip.js';
@@ -21,24 +27,31 @@ let showPane;
 let toasts;
 let renderAgents;
 let refreshTooltip;
-// Keep instructions in MCP clients so the composer cannot send to an absent listener or require provider setup.
-const sidebarChatEnabled = false;
-let chatEnabled;
-let modelChoice;
+let preferences;
+let alertsEnabled = true;
+// Chat stays off until a saved key can answer, so the composer never sends to an absent listener.
+let chatEnabled = false;
+let keysPane;
+let modelPicker;
 let makeId;
 let schedule;
-let modelEdited = false;
 let windowId;
 let windowLookup;
 let port;
 let view;
 let snapshotTab;
+let cancelTimer;
+let stabilityTimer;
+// A port that answers once and immediately closes is still restarting.
+const stableConnectionMs = 1000;
+// Coalesce ordinary notifications for one short burst. Back off failed reconnects to the polling interval.
+const refreshDelay = 30;
+let retryDelay = refreshDelay;
 let refreshTimer;
 let refreshing = false;
 let refreshQueued = false;
 let starting = false;
 let renderedMessages = [];
-let config;
 const pending = new Map();
 const $ = (id) => document.getElementById(id);
 
@@ -56,22 +69,28 @@ function connect() {
   channel.onClose(() => {
     if (port !== channel) return;
     port = undefined;
+    // A queued live update must not bypass the reconnect delay after a disconnect.
+    cancelTimer(refreshTimer);
+    refreshTimer = undefined;
+    cancelTimer(stabilityTimer);
+    stabilityTimer = undefined;
     for (const wait of pending.values()) {
       wait.cleanup();
-      wait.reject(new Error('Ainsep restarted. Share the tab again.'));
+      wait.reject(new Error('panelRestarted'));
     }
     pending.clear();
     queueRefresh();
+    // Repeated background restarts must not cause a tight reconnect loop.
+    retryDelay = Math.min(12000, retryDelay * 2);
   });
   return channel;
 }
 
 function identifyWindow() {
   // Model settings can load before the first state refresh. Chat writes and reads must use the same window.
-  windowLookup ??= deadline(ports.ui.currentWindow(), 'The browser window did not respond.')
+  windowLookup ??= deadline(ports.ui.currentWindow(), 'browserWindowTimeout')
     .then((current) => {
-      if (!Number.isInteger(current?.id) || current.id < 1)
-        throw new Error('AINSEP could not identify this browser window.');
+      if (!Number.isInteger(current?.id) || current.id < 1) throw new Error('browserWindowUnknown');
       windowId = current.id;
     })
     .finally(() => {
@@ -114,52 +133,77 @@ function notice(error = '') {
   toasts.show(error);
 }
 
+const enableAlerts = () => preferences.enableAlerts();
+
 function syncTaskPrompts() {
   $('task-prompts').hidden = [$('share-request'), elements.reviews, $('handoffs')].every((section) => section.hidden);
 }
 
-function button(label, handler, className) {
+function button(label, handler, options = {}) {
+  const { className, icon } = options;
   const element = document.createElement('button');
   element.type = 'button';
-  element.textContent = label;
+  const caption = document.createElement('span');
+  caption.dataset.copyPart = '';
+  caption.textContent = label;
+  element.append(caption);
   if (className) element.className = className;
-  element.addEventListener('click', handler);
+  if (icon) prependIcon(element, icon);
+  if (handler) element.addEventListener('click', handler);
   return element;
 }
 
+const focusTab = (tabId) =>
+  ports.browser
+    .focusTab(tabId)
+    .then(queueRefresh)
+    .catch(() => notice('agentTabOpenFailed'));
+
 function render(next) {
   view = next;
-  renderTab(next, {
+  const display = { ...next, alerts: alertsEnabled };
+  renderTab(display, {
     $,
     document,
     elements,
     screenshot,
-    readSnapshotTab: () => snapshotTab,
+    snapshotTab,
     button,
     share,
-    shareEmbedded,
     review,
     send,
     notice,
+    enableAlerts,
+    focusTab,
   });
   syncTaskPrompts();
+  renderKeys(next.keys, next.chat);
   if (chatEnabled) {
     renderChat(next.chat);
     renderTaskButton();
   }
   renderStatus(next, { $, document, elements });
-  renderAgents(next.agents);
+  renderAgents(next.agents, next.handoffs);
+  if (next.pageSendNotice) notice(next.pageSendNotice);
   renderStopButton($('stop'), next.running);
-  toasts.companionError(next.nativeStatus);
+  toasts.companionError(next.nativeStatus, next.newerCompanion);
   refreshTooltip();
-  workflowPanel.render(next);
+  workflowPanel.render({ ...display, chatReady: chatEnabled });
   visualPanel?.render(next);
 }
 
 function queueRefresh() {
   refreshQueued = true;
   if (refreshTimer || refreshing) return;
-  refreshTimer = schedule(refreshState, 30);
+  refreshTimer = schedule(refreshState, port ? refreshDelay : retryDelay);
+}
+
+function noteSuccessfulRefresh() {
+  if (!port || retryDelay === refreshDelay || stabilityTimer !== undefined) return;
+  stabilityTimer = schedule(() => {
+    retryDelay = refreshDelay;
+    stabilityTimer = undefined;
+  }, stableConnectionMs);
 }
 
 async function refreshState() {
@@ -172,24 +216,26 @@ async function refreshState() {
     const signal = AbortSignal.timeout(6500);
     const state = await send('state', {}, signal);
     $('browser-status-error').hidden = true;
+    noteSuccessfulRefresh();
     render(state);
   } catch (error) {
     if (view)
       render({
         ...view,
+        nativeStatus: 'Disconnected',
+        nativeEnabled: false,
         active: undefined,
         workflows: undefined,
-        embeds: [],
         requests: [],
         approvals: [],
         handoffs: [],
         agents: [],
         running: {},
       });
-    elements.title.textContent = 'Browser status unavailable';
+    setPanelText(elements.title, 'browserStatusUnavailable');
     elements.connect.disabled = true;
-    $('browser-status-message').textContent =
-      error.name === 'TimeoutError' ? 'The AINSEP background did not respond.' : error.message;
+    if (error.name === 'TimeoutError') setPanelText($('browser-status-message'), 'backgroundTimeout');
+    else setPanelNotice($('browser-status-message'), error);
     $('browser-status-error').hidden = false;
     syncTaskPrompts();
   } finally {
@@ -205,28 +251,10 @@ async function share(owner) {
   if (!active) return;
   try {
     const granted =
-      view.hasSiteAccess || (await ports.permissions.request({ origins: [permissionOrigin(new URL(active.origin))] }));
-    if (!granted) throw new Error('The browser did not grant access to this site.');
+      view.hasSiteAccess ||
+      (await ports.permissions.request({ origins: [permissionOrigin(new URL(addressPrefix(active.origin)))] }));
+    if (!granted) throw new Error('sitePermissionDenied');
     await send('share', { tabId: active.id, origin: active.origin, owner, transfer: Boolean(active.owner) });
-    queueRefresh();
-  } catch (error) {
-    notice(error);
-  }
-}
-
-async function shareEmbedded(tabId, frame) {
-  notice();
-  try {
-    if (!frame.shared && !(await ports.permissions.request({ origins: [permissionOrigin(new URL(frame.origin))] }))) {
-      throw new Error('The browser did not grant access to the embedded site.');
-    }
-    await send('share-embedded', {
-      tabId,
-      origin: frame.origin,
-      rootDocumentId: frame.rootDocumentId,
-      documentId: frame.documentId,
-      enabled: !frame.shared,
-    });
     queueRefresh();
   } catch (error) {
     notice(error);
@@ -241,7 +269,8 @@ function renderTaskButton() {
   const control = $('pause-task');
   control.hidden = !chatBusy() && !view?.taskPaused;
   $('task-controls').hidden = control.hidden;
-  control.textContent = view?.taskPaused ? 'Resume task' : 'Pause task';
+  setPanelText(control, view?.taskPaused ? 'resumeTask' : 'pauseTask');
+  setIcon(control, view?.taskPaused ? 'play' : 'pause');
 }
 
 function toggleTask() {
@@ -256,8 +285,12 @@ function toggleTask() {
 
 function bindControls() {
   $('share').addEventListener('click', () => share());
-  $('take-over').addEventListener('click', () => send('take-over', { tabId: view.active.id }).catch(notice));
-  $('release').addEventListener('click', () => send('release', { tabId: view.active.id }).catch(notice));
+  $('take-over').addEventListener('click', () => {
+    if (view?.active) send('take-over', { tabId: view.active.id }).catch(notice);
+  });
+  $('release').addEventListener('click', () => {
+    if (view?.active) send('release', { tabId: view.active.id }).catch(notice);
+  });
   $('connect').addEventListener('click', () => {
     notice();
     send(view?.nativeEnabled ? 'disconnect' : 'connect').catch(notice);
@@ -281,72 +314,26 @@ function bindControls() {
   });
 }
 
-function readForm() {
-  return {
-    provider: elements.provider.value,
-    endpoint: elements.endpoint.value.trim(),
-    model: elements.model.value.trim(),
-    key: elements.key.value.trim(),
-    ...(elements.effort.value && { effort: elements.effort.value }),
-  };
+function renderKeys(keys, chat) {
+  if (!keys) return;
+  keysPane.render(keys);
+  modelPicker.render(keys);
+  // A run that outlives its key keeps its pause control.
+  setChat(modelPicker.available() || Boolean(chat?.running));
 }
 
-function syncProviderFields() {
-  const isCompatible = elements.provider.value === 'openai';
-  $('endpoint-label').hidden = !isCompatible;
-  elements.endpoint.required = isCompatible;
-}
-
-function bindModel() {
-  elements.endpoint.value = providerDefaults.openai;
-  elements.provider.addEventListener('change', syncProviderFields);
-  syncProviderFields();
-  const modelForm = $('model-form');
-  modelForm.addEventListener('input', () => {
-    modelEdited = true;
-  });
-  modelForm.addEventListener('submit', saveModel);
-  $('choose-agent').addEventListener('click', () => chooseModel('agent'));
-  $('choose-provider').addEventListener('click', () => chooseModel('provider'));
-  renderModelPicker();
-}
-
-async function restoreModel() {
-  try {
-    const { ainsepModel } = await deadline(
-      ports.storage.session.get('ainsepModel'),
-      'Saved model settings are unavailable.',
-    );
-    if (!ainsepModel || config) return;
-    config = ainsepModel;
-    if (!modelEdited) {
-      for (const field of ['provider', 'endpoint', 'model', 'key', 'effort'])
-        elements[field].value = config[field] ?? '';
-      syncProviderFields();
-    }
-    renderModelPicker();
-  } catch {
-    if (!config) notice('Saved model settings are unavailable.');
-  }
-}
-
-async function saveModel(event) {
-  event.preventDefault();
-  notice();
-  const next = readForm();
-  try {
-    const url = providerUrl(next.provider, next.endpoint, next.model);
-    const granted = await ports.permissions.request({ origins: [permissionOrigin(url)] });
-    if (!granted) throw new Error('The browser did not grant access to the model endpoint.');
-    await send('clear-chat');
-    await ports.storage.session.set({ ainsepModel: next });
-    config = next;
-    resetChat();
-    chooseModel('provider');
-    showPane('chat');
-  } catch (error) {
-    notice(error);
-  }
+function setChat(enabled) {
+  if (enabled === chatEnabled) return;
+  chatEnabled = enabled;
+  const placeholder = enabled ? 'chatPrompt' : 'chatNeedsKey';
+  elements.prompt.disabled = !enabled;
+  elements.prompt.dataset.copyPlaceholder = placeholder;
+  elements.prompt.placeholder = t(placeholder);
+  for (const id of ['clear', 'compose-actions']) $(id).hidden = !enabled;
+  $('chat-add-key').hidden = enabled;
+  if (enabled) return;
+  renderedMessages = [];
+  elements.messages.replaceChildren();
 }
 
 function chatBusy() {
@@ -362,35 +349,13 @@ function scrollChat() {
   elements.messages.scrollTop = elements.messages.scrollHeight;
 }
 
-function selectedModel() {
-  return modelChoice ?? (view?.nativeStatus === 'Connected' && !config?.key ? 'agent' : 'provider');
-}
-
-function modelLabel() {
-  if (!config) return '';
-  const provider = [...elements.provider.options].find(({ value }) => value === config.provider)?.textContent;
-  const effort = { low: 'Low', medium: 'Medium', high: 'High' }[config.effort] ?? 'Default effort';
-  return `${provider} · ${config.model} · ${effort}`;
-}
-
-function renderModelPicker() {
-  const agent = selectedModel() === 'agent';
-  const configured = modelLabel();
-  $('choose-agent').setAttribute('aria-pressed', String(agent));
-  $('choose-provider').setAttribute('aria-pressed', String(!agent));
-  $('choose-provider').textContent = configured;
-  $('choose-provider').hidden = !configured;
-  $('model-label').textContent = agent ? 'Connected agent (MCP)' : configured || 'Choose model';
-}
-
-function chooseModel(value) {
-  modelChoice = value;
-  renderModelPicker();
-  elements.prompt.focus();
-}
-
 function differentEntry(entry, next) {
-  return entry.text !== next?.text || entry.role !== next.role || entry.agent !== next.agent;
+  return (
+    entry.text !== next?.text ||
+    entry.role !== next.role ||
+    entry.agent !== next.agent ||
+    entry.agentColor !== next.agentColor
+  );
 }
 
 function renderChat(chat) {
@@ -407,12 +372,11 @@ function renderChat(chat) {
   if (renderedMessages.length !== messages.length) scrollChat();
   renderedMessages = messages;
   syncComposer();
-  renderModelPicker();
   elements.chatStatus.textContent = chatBusy() ? busyLabel(chat?.tool) : '';
 }
 
 function busyLabel(tool) {
-  return tool ? tool.slice('browser_'.length).replaceAll('_', ' ') : 'Waiting for the model…';
+  return t(tool ? toolStepKey(tool) : 'modelWaiting');
 }
 
 function resetChat() {
@@ -440,13 +404,13 @@ function bindMessages() {
 }
 
 function promptRoute() {
-  const agent = selectedModel() === 'agent';
-  if (agent && view?.nativeStatus !== 'Connected') {
-    notice('Connect the companion in Settings to message the connected agent.');
-    return undefined;
+  if (!modelPicker.agent()) {
+    const keyId = modelPicker.keyId();
+    return keyId && { type: 'start-chat', fields: { keyId } };
   }
-  if (!agent && (!config || (config.provider !== 'openai' && !config.key))) return undefined;
-  return agent ? 'agent-chat' : 'start-chat';
+  if (view?.nativeStatus === 'Connected') return { type: 'agent-chat', fields: {} };
+  notice('connectToChat');
+  return undefined;
 }
 
 async function sendPrompt(event) {
@@ -455,13 +419,13 @@ async function sendPrompt(event) {
   notice();
   const prompt = elements.prompt.value.trim();
   if (!prompt) return;
-  const type = promptRoute();
-  if (!type) return;
+  const route = promptRoute();
+  if (!route) return;
   starting = true;
   renderChat(view?.chat);
   renderTaskButton();
   try {
-    await send(type, { prompt });
+    await send(route.type, { prompt, ...route.fields });
     elements.prompt.value = '';
   } catch (error) {
     notice(error);
@@ -474,10 +438,10 @@ async function sendPrompt(event) {
 }
 
 const readView = () => view;
-const rememberSnapshot = (tabId) => (snapshotTab = tabId);
+const rememberSnapshot = (active) => (snapshotTab = active);
 
 function bindWorkflowControls(window) {
-  workflowPanel = bindWorkflowPanel(ports, {
+  workflowPanel = bindWorkflowPanel({
     document,
     confirm: (message) => window.confirm(message),
     makeOption: (name, value) => new window.Option(name, value),
@@ -486,7 +450,7 @@ function bindWorkflowControls(window) {
     notice,
     button,
     readView,
-    runPrompt: chatEnabled ? runShortcutPrompt : undefined,
+    runPrompt: runShortcutPrompt,
   });
 }
 
@@ -496,25 +460,100 @@ function runShortcutPrompt(prompt) {
   $('prompt-form').requestSubmit();
 }
 
+function bindKeys(window) {
+  modelPicker = bindModelPicker({ $, document, focus: () => elements.prompt.focus() });
+  keysPane = bindKeysPane({
+    $,
+    document,
+    permissions: ports.permissions,
+    send,
+    notice,
+    confirm: (message) => window.confirm(message),
+    button,
+    refresh: queueRefresh,
+    saved: (keyId) => modelPicker.prefer(keyId),
+  });
+}
+
 function bindChatControls() {
-  if (!chatEnabled) return;
-  elements.prompt.disabled = false;
-  elements.prompt.placeholder = 'How can I help you today?';
-  for (const id of ['clear', 'compose-actions']) $(id).hidden = false;
   $('pause-task').addEventListener('click', toggleTask);
   elements.chatShare.addEventListener('click', () => share());
-  bindModel();
+  $('chat-add-key').addEventListener('click', () => showPane('keys'));
   bindMessages();
-  void restoreModel();
+}
+
+const pickCancelled = Symbol('pick-cancelled');
+let activePick;
+
+function cancelPick() {
+  const pick = activePick;
+  if (!pick) return;
+  activePick = undefined;
+  pick.abort.abort(pickCancelled);
+  notice('');
+}
+
+function cancelPickOnEscape(event) {
+  if (event.key !== 'Escape') return;
+  event.preventDefault();
+  cancelPick();
+}
+
+async function runPageSend(type, owner, signal) {
+  try {
+    const receipt = await send(type, { owner }, signal);
+    notice(receipt ? 'pageSendComplete' : '');
+  } catch (error) {
+    if (error !== pickCancelled) notice(error);
+  }
+}
+
+async function sendAgentPage(type, owner) {
+  if (type !== 'pick-element') {
+    notice('');
+    return runPageSend(type, owner);
+  }
+  const samePick = activePick?.owner === owner;
+  cancelPick();
+  if (samePick) return;
+  const pick = { owner, abort: new AbortController() };
+  activePick = pick;
+  // The page has its own Escape handler; this one serves a user whose focus is still in the sidebar.
+  document.addEventListener('keydown', cancelPickOnEscape);
+  notice('pagePickInstruction');
+  await runPageSend(type, owner, pick.abort.signal);
+  if (activePick === pick) activePick = undefined;
+  if (!activePick) document.removeEventListener('keydown', cancelPickOnEscape);
 }
 
 function bindPanelViews(window, timers) {
   refreshTooltip = bindHeaderTooltip(window);
-  showPane = bindPanelNavigation($, document, { storage: ports.storage.local, chatEnabled, clearChat });
+  showPane = bindPanelNavigation($, document, {
+    storage: ports.storage.local,
+    chatEnabled: () => chatEnabled,
+    clearChat,
+  });
   toasts = bindNotices($, timers);
-  // The label includes the product prefix for status messages, but this sentence only needs the browser name.
-  $('agents-browser').textContent = ports.label.replace('AINSEP in ', '');
-  renderAgents = bindAgentFeed($, document, (owner) => send('stop-agent', { owner }).catch(notice));
+  renderAgents = bindAgentFeed($, document, {
+    stop: (owner) => send('stop-agent', { owner }).catch(notice),
+    follow: (owner, enabled) => send('follow-agent', { owner, enabled }).catch(notice),
+    sendPage: sendAgentPage,
+    focusTab,
+  });
+}
+
+function bindPreferences(window, { languages, requestCatalogue }) {
+  preferences = bindPanelPreferences(window, ports.storage.local, {
+    languages,
+    requestCatalogue,
+    failed: notice,
+    changed(enabled) {
+      alertsEnabled = enabled;
+      if (view) render(view);
+      toasts.refresh();
+      refreshTooltip();
+    },
+  });
 }
 
 function watchPanel(window, setRefreshInterval) {
@@ -533,11 +572,11 @@ function watchPanel(window, setRefreshInterval) {
  * @typedef {object} PanelOptions
  * @property {Window} [window]
  * @property {string} [installCommand]
- * @property {boolean} [chatEnabled]
+ * @property {import('../sidebar-language.js').SidebarLanguage[]} [languages]
+ * @property {typeof fetch} [requestCatalogue]
  * @property {(controls: PanelBinding) => {render: (view: object) => void, stop: () => void}} [bindVisualPanel]
  * @property {(controls: ScreenshotBinding) => {
  *   render: (own: boolean) => void,
- *   approvalPreview: (preview: string, points: {x: number, y: number}[]) => HTMLElement,
  * }} [bindScreenshot]
  * @property {() => string} [newId]
  * @property {typeof setTimeout} [setTimeout]
@@ -551,7 +590,8 @@ export function startPanel(
   panelPorts,
   {
     window,
-    chatEnabled: enableChat = sidebarChatEnabled,
+    languages,
+    requestCatalogue,
     installCommand = 'node src/companion/ainsep.mjs install YOUR_EXTENSION_ID',
     bindVisualPanel,
     bindScreenshot,
@@ -569,19 +609,22 @@ export function startPanel(
       clearTimeout: clearTimer,
     });
   document = window.document;
-  chatEnabled = enableChat;
+  resetPanelLanguage(document);
   makeId = newId;
   schedule = setTimer;
+  cancelTimer = clearTimer;
   elements = readElements($);
   bindPanelViews(window, { setTimer, clearTimer });
   $('companion-install-command').textContent = installCommand;
   bindWorkflowControls(window);
+  bindKeys(window);
   visualPanel = bindVisualPanel?.({ send, readView });
   $('retry-browser-status').addEventListener('click', queueRefresh);
   bindControls();
   bindTabTools({ $, document, window, send, readView, notice, saveSnapshot: rememberSnapshot });
   screenshot = bindScreenshot?.({ send, notice, readView });
   bindChatControls();
+  bindPreferences(window, { languages, requestCatalogue });
   queueRefresh();
   watchPanel(window, setRefreshInterval);
 }

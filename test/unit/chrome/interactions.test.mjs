@@ -43,7 +43,7 @@ test('hover dispatches a single native move after checking the target', async ()
 });
 
 for (const [gesture, button, buttons, clicks] of [
-  ['click', 'left', 1, [1]], ['double', 'left', 1, [1, 2]], ['right', 'right', 2, [1]],
+  ['click', 'left', 1, [1]], ['double', 'left', 1, [1, 2]], ['right', 'right', 2, [1]], ['middle', 'middle', 4, [1]],
 ]) {
   test(`${gesture} dispatches the matching Chrome button events`, async () => {
     const { events, driver } = fixture();
@@ -62,7 +62,7 @@ for (const [gesture, button, buttons, clicks] of [
   });
 }
 
-test('double-click stops after one click when the approved target disappears', async () => {
+test('double-click stops after one click when the chosen target disappears', async () => {
   let clicked = false;
   const { events, driver } = fixture((params) => {
     if (params?.type === 'mouseReleased') clicked = true;
@@ -139,7 +139,7 @@ test('scope revoked while resolving a pointer position prevents native dispatch'
   assert.deepEqual(events, [{ attach: 7 }, { detach: 7 }]);
 });
 
-test('the click release is withheld when the approved target moves after the press', async () => {
+test('the click release is withheld when the chosen target moves after the press', async () => {
   let pressed = false;
   const { events, driver } = fixture((params) => {
     if (params?.type === 'mousePressed') pressed = true;
@@ -171,6 +171,67 @@ test('the caller cancelling after the press rethrows its own reason', async () =
   await assert.rejects(driver.pointer({
     tabId: 7, gesture: 'click', signal: cancel.signal, cancelSignal: cancel.signal, check: async () => {}, start: async () => a,
   }), /^Error: Stopped$/);
+});
+
+const mouseTypes = (events) => events.filter(({ method }) => method === 'Input.dispatchMouseEvent').map(({ params }) => params.type);
+
+test('a held click keeps the button down for its time and releases it at the pressed point', async () => {
+  let pressedAt;
+  let heldFor;
+  const { events, driver } = fixture((params) => {
+    if (params?.type === 'mousePressed') pressedAt = performance.now();
+    if (params?.type === 'mouseReleased') heldFor = performance.now() - pressedAt;
+  });
+  const receipt = await driver.pointer({
+    tabId: 7, gesture: 'click', holdMs: 40, check: async () => {}, start: async () => pressedAt ? b : a,
+  });
+  assert.deepEqual(receipt, {
+    dispatched: true, observed: 'Chrome held the button down for 40 ms and released it. Check the page for its resulting state.',
+  });
+  assert.ok(heldFor >= 39, `The button was down for ${heldFor} ms.`);
+  assert.deepEqual(events.slice(-3), [
+    { tabId: 7, method: 'Input.dispatchMouseEvent', params: { type: 'mousePressed', ...a, button: 'left', buttons: 1, clickCount: 1 } },
+    { tabId: 7, method: 'Input.dispatchMouseEvent', params: { type: 'mouseReleased', ...a, button: 'left', buttons: 0, clickCount: 1 } },
+    { detach: 7 },
+  ]);
+});
+
+test('cancelling a held click releases the button before detaching', async () => {
+  const cancel = new AbortController();
+  const { events, driver } = fixture((params) => {
+    if (params?.type === 'mousePressed') setTimeout(() => cancel.abort(new Error('Stopped')), 10);
+  });
+  await assert.rejects(driver.pointer({
+    tabId: 7, gesture: 'click', holdMs: 60_000, modifiers: ['shift'], signal: cancel.signal, check: async () => {}, start: async () => a,
+  }), /^Error: Stopped$/);
+  assert.deepEqual(mouseTypes(events), ['mouseMoved', 'mousePressed', 'mouseReleased']);
+  assert.equal(events.find(({ params }) => params?.type === 'mouseReleased').params.modifiers, 8);
+  assert.deepEqual(events.at(-1), { detach: 7 });
+});
+
+test('a page that leaves during a hold ends it with a receipt and releases the button', async () => {
+  const page = new AbortController();
+  const cancel = new AbortController();
+  const { events, driver } = fixture((params) => {
+    if (params?.type === 'mousePressed') setTimeout(() => page.abort(new Error('The page changed.')), 10);
+  });
+  const signal = AbortSignal.any([page.signal, cancel.signal]);
+  const receipt = await driver.pointer({
+    tabId: 7, gesture: 'click', holdMs: 60_000, signal, cancelSignal: cancel.signal, check: async () => {}, start: async () => a,
+  });
+  assert.equal(receipt.dispatched, true);
+  assert.match(receipt.observed, /^The page changed while the button was held down/);
+  assert.deepEqual(mouseTypes(events), ['mouseMoved', 'mousePressed', 'mouseReleased']);
+});
+
+test('a refused press during a hold reports that Chrome may have received it', async () => {
+  const { events, driver } = fixture((params) => {
+    if (params?.type === 'mousePressed') throw new Error('Chrome refused the input.');
+  });
+  await assert.rejects(driver.pointer({
+    tabId: 7, gesture: 'click', holdMs: 5, check: async () => {}, start: async () => a,
+  }), /Chrome refused the input/);
+  assert.deepEqual(mouseTypes(events), ['mouseMoved', 'mousePressed', 'mouseReleased']);
 });
 
 test('native click checks the effective control and known navigation before dispatch', () => {
@@ -228,6 +289,7 @@ test('drag moves through the browser and releases at the re-checked destination'
   const mouse = events.filter(({ method }) => method === 'Input.dispatchMouseEvent').map(({ params }) => params);
   assert.equal(mouse[1].type, 'mousePressed');
   assert.equal(mouse[1].x, a.x);
+  assert.ok(mouse.length > 3, 'the drag dispatches moves between press and release');
   assert.ok(mouse.slice(2, -1).every(({ type, buttons }) => type === 'mouseMoved' && buttons === 1));
   assert.deepEqual(mouse.at(-1), { type: 'mouseReleased', ...b, button: 'left', buttons: 0, clickCount: 1 });
   assert.deepEqual(events.at(-1), { detach: 3 });
@@ -247,18 +309,21 @@ test('a drag with nearby endpoints sends only the preparatory move', async () =>
   );
 });
 
-test('drag approval receives both resolved endpoints before sending input', async (t) => {
+test('a screenshot drag resolves both endpoints before sending input', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const { events, driver } = fixture();
-  const approve = t.mock.fn(async ({ start, end }) => {
-    assert.deepEqual({ start, end }, { start: a, end: b }, 'give the approval callback both drag endpoints');
-    assert.deepEqual(events, [{ attach: 3 }], 'wait for approval before sending pointer input');
-  });
-  const pending = driver.pointer({ tabId: 3, check: async () => {}, start: async () => a, end: async () => b, approve });
+  const beforeInput = new Set();
+  const resolveTo = (point) => async () => {
+    // Attaching is the only event before the first input.
+    if (events.length === 1) beforeInput.add(point);
+    return point;
+  };
+  const request = { tabId: 3, check: async () => {}, start: resolveTo(a), end: resolveTo(b), fromScreenshot: true };
+  const pending = driver.pointer(request);
   await new Promise((resolve) => setImmediate(resolve));
   t.mock.timers.tick(200);
-  assert.equal((await pending).dispatched, true, 'dispatch the drag after approval');
-  assert.equal(approve.mock.callCount(), 1, 'approve the two endpoints once');
+  assert.equal((await pending).dispatched, true);
+  assert.deepEqual(beforeInput, new Set([a, b]));
 });
 
 test('an aborted drag cancels before detaching and never dispatches a drop', async () => {
@@ -285,7 +350,7 @@ test('a destination that moves before release ends the drag without dropping', a
   assert.equal(events.at(-2).method, 'Input.cancelDragging');
 });
 
-test('bounded text searches return a nearby literal match and flag unscanned text', () => {
+test('text searches return a nearby literal match and scan a long line to its end', () => {
   const origin = 'http://127.0.0.1';
   const parentElement = {
     isConnected: true,
@@ -308,37 +373,40 @@ test('bounded text searches return a nearby literal match and flag unscanned tex
   const found = run('read-find', 'exact [text]');
   assert.match(found.matches[0].text, /Exact \[text\]/);
   const waited = run('wait-probe', 'Beyond limit');
-  assert.equal(waited.matched, false);
-  assert.equal(waited.omitted, true);
+  assert.equal(waited.matched, true);
+  assert.equal(waited.omitted, false);
 });
 
-test('masking includes open shadow inputs and closed content outside its host box', () => {
+test('masking covers secret fields in open and closed shadow roots, and nothing else there', () => {
   const origin = 'https://fixture.test';
   class Element {
     nodeType = 1;
     childNodes = [];
-    constructor(left, input = false) {
-      this.input = input;
+    constructor(left, password = false) {
+      this.password = password;
       this.rect = { left, right: left + 20, top: 10, bottom: 30 };
     }
-    matches(selector) { return this.input && selector.startsWith('input, textarea'); }
+    matches(selector) {
+      return this.password && (selector.startsWith('input[type=password]') || selector.startsWith('input, textarea'));
+    }
     getAttribute() { return null; }
     getClientRects() { return [this.rect]; }
   }
   const openHost = new Element(5);
   openHost.shadowRoot = { mode: 'open', childNodes: [new Element(10, true)] };
   const closedHost = new Element(40);
-  const closedRoot = { mode: 'closed', childNodes: [new Element(100)] };
+  const closedRoot = { mode: 'closed', childNodes: [new Element(70), new Element(100, true)] };
   const masked = runOnDocument({
-    operation: { kind: 'mask', origin }, location: { origin }, HTMLElement: Element,
+    operation: { kind: 'mask', origin }, location: { origin }, HTMLElement: Element, devicePixelRatio: 1,
     document: { body: { childNodes: [openHost, closedHost] }, createRange: () => ({}) },
     visualViewport: { offsetLeft: 0, offsetTop: 0, width: 200, height: 140, pageLeft: 0, pageTop: 0 },
     chrome: { dom: { openOrClosedShadowRoot: (element) => element === closedHost ? closedRoot : null } },
+    getComputedStyle: () => ({ display: 'block' }),
   });
-  assert.deepEqual(structuredClone(masked.rects), [[10, 10, 20, 20], [40, 10, 20, 20], [100, 10, 20, 20]]);
+  assert.deepEqual(structuredClone(masked.rects), [[10, 10, 20, 20], [100, 10, 20, 20]]);
 });
 
-test('native Shift+Tab sends a bounded trusted sequence and allows the approved focus change', async () => {
+test('native Shift+Tab sends a bounded trusted sequence and allows the expected focus change', async () => {
   let focused = true;
   const { events, driver } = fixture((params) => {
     if (params?.code === 'Tab' && params.type === 'rawKeyDown') focused = false;
@@ -670,7 +738,7 @@ for (const gesture of ['click', 'double', 'right', 'drag']) {
 }
 
 for (const [gesture, eventType] of [['hover', 'mouseMoved'], ['drag', 'mousePressed']]) {
-  test(`a dialog triggered by the approved ${gesture} input is queued`, { timeout: 3_000 }, async () => {
+  test(`a dialog triggered by the ${gesture} input is queued`, { timeout: 3_000 }, async () => {
     const opening = Promise.withResolvers();
     const command = Promise.withResolvers();
     const receiptEvent = { result: opening.promise, close() {} };
@@ -712,9 +780,19 @@ test('the driver exposes ref-free keys, typed text and wheel input', async () =>
   const scope = { tabId: 7, check: async () => {} };
   await driver.keys({ ...scope, keys: 'Tab', repeat: 1 });
   await driver.insertText({ ...scope, text: 'x' });
+  await driver.typeText({ ...scope, text: 'y', pacing: 0 });
   await driver.wheel({ ...scope, point: a, direction: 'down', pixels: 10 });
   assert.deepEqual(sent, [
     ['Input.dispatchKeyEvent', 'rawKeyDown'], ['Input.dispatchKeyEvent', 'keyUp'], ['Input.insertText', 'x'],
+    ['Input.dispatchKeyEvent', 'keyDown'], ['Input.dispatchKeyEvent', 'keyUp'],
     ['Input.dispatchMouseEvent', 'mouseMoved'], ['Input.dispatchMouseEvent', 'mouseWheel'],
   ]);
+});
+
+test('the Chrome interaction port opens, releases and retires a separate press', async () => {
+  const { driver, events } = fixture();
+  const signal = new AbortController().signal;
+  const hold = await driver.beginPointer({ tabId: 7, point: a, button: 'left', modifiers: [], check: async () => {}, signal, lifetime: signal });
+  await hold.release({ signal, position: { point: b }, check: async () => {} });
+  assert.deepEqual(mouseTypes(events), ['mousePressed', 'mouseReleased']);
 });

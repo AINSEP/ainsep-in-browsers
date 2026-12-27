@@ -1,25 +1,19 @@
 import path from 'node:path';
 
-// Each install target is one browser build with its own Native Messaging directory.
-// Launchers and sockets are named per target and profile alias, so registrations never collide.
-// `chrome` and `firefox` keep the names that earlier releases wrote.
-const targets = {
-  chrome: { platform: 'chrome', label: 'Google Chrome', darwin: 'Google/Chrome', linux: 'google-chrome' },
-  chromium: { platform: 'chrome', label: 'Chromium', darwin: 'Chromium', linux: 'chromium' },
-  'chrome-for-testing': {
-    platform: 'chrome',
-    label: 'Chrome for Testing',
-    darwin: 'Google/Chrome for Testing',
-    linux: 'google-chrome-for-testing',
-  },
-  firefox: { platform: 'firefox', label: 'Firefox' },
+import { browserTargets, browserTargetNames } from '../../protocol/targets.js';
+
+export { browserTargetNames };
+
+// Native Messaging directories are local installation details.
+const directories = {
+  chrome: { darwin: 'Google/Chrome', linux: 'google-chrome' },
+  chromium: { darwin: 'Chromium', linux: 'chromium' },
+  'chrome-for-testing': { darwin: 'Google/Chrome for Testing', linux: 'google-chrome-for-testing' },
 };
 
-export const browserTargetNames = Object.keys(targets);
-
 export function browserTarget(value = 'chrome') {
-  if (!Object.hasOwn(targets, value)) throw new Error(`Choose ${browserTargetNames.join(', ')}.`);
-  return { name: value, ...targets[value] };
+  if (!Object.hasOwn(browserTargets, value)) throw new Error(`Choose ${browserTargetNames.join(', ')}.`);
+  return { name: value, ...browserTargets[value], ...directories[value] };
 }
 
 // The tool set and extension host name follow the browser engine, not the build.

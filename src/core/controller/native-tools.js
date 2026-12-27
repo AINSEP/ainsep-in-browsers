@@ -1,12 +1,16 @@
 import { staleRefError } from '../../protocol/errors.js';
-import { clickReceipt, watchClickNavigation } from './click-navigation.js';
-import { safeUrl, webUrl } from '../urls.js';
-import { withAgentGlowHidden } from './agent-glow.js';
-import { ask } from './approvals.js';
-import { assertNoObservedDialog, documentScope, frameScope, mapPoint } from './scopes.js';
+import { activatesControl } from './click-navigation.js';
+import { clickOutcome, watchActivation } from './click-downloads.js';
+import { pointThroughFrames } from './embedded-frames.js';
+import { webUrl } from '../urls.js';
+import { withPageOverlaysHidden } from './agent-glow.js';
+import { artifactSink } from './generated-files.js';
+import { assertNoObservedDialog, documentScope, frameScope, mapPoint, referenceScope } from './scopes.js';
+import { screenshotChanges } from './screenshot-changes.js';
+import { captureSettings, retainScreenshot, screenshotRepresentation } from './screenshot-files.js';
 import { clearPicture, getShared, record } from './sessions.js';
+import { recordStep } from './workflow-step.js';
 
-const screenshotLifetimeMs = 120_000;
 const stalePictureMessage = 'That screenshot is stale or belongs to another tab. Take a new screenshot.';
 
 export function documentLifetime({ documentSignal }, signal) {
@@ -18,55 +22,66 @@ export function cancellation(signal) {
   return signal ?? new AbortController().signal;
 }
 
-export async function pressNative(context, owner, { input: { tabId, ref, key, shift }, signal }) {
-  const { nativeInput, tabs, browser, dialogs } = context;
+export async function pressNative(context, owner, { input, signal }) {
+  const { tabId, ref, key, shift } = input;
+  const { nativeInput, browser, dialogs } = context;
+
+  const cancelSignal = cancellation(signal);
   if (!nativeInput?.keyboard) throw new Error('Native keys are unavailable in this browser.');
-  const scope = await documentScope(context, owner, tabId);
-  signal = documentLifetime(scope, signal);
-  const { origin, documentId, check } = scope;
-  const entry = tabs.get(tabId)?.refs.get(ref);
-  if (!entry) throw staleRefError();
-  if (entry.documentId !== documentId) throw new Error('Native keys are available on main-page controls.');
+  const { main, entry, scope } = await referenceScope(context, owner, { tabId, ref });
+  signal = documentLifetime(main, signal);
+  const { documentId, check } = scope;
+  const { origin } = entry;
   const request = { origin, action: 'press', ref, key, native: true };
   const target = await browser.runInPage(tabId, documentId, { ...request, kind: 'inspect' });
-  const description = `Press ${shift ? 'Shift+' : ''}${key} on ${target.role} “${target.label}” using native keyboard input`;
-  if (!(await ask(context, { owner, tabId, origin, description, signal })))
-    throw new Error('Key press declined or cancelled.');
   await check();
   signal?.throwIfAborted();
   assertNoObservedDialog(dialogs, tabId);
-  const opening = dialogs?.opening(tabId);
+  const { role, destination } = target;
+  const control = { tabId, action: 'press', key, origin, role, destination };
+  const activation = watchActivation(context, control, cancelSignal);
   const probe = (kind) => browser.runInPage(tabId, documentId, { ...request, kind, signature: target.signature });
   try {
-    const result = await nativeInput.keyboard({
+    const result = await dispatchNativeKeys(context, {
       tabId,
       signal,
       check,
       key,
       shift,
-      opening,
+      frameId: scope.frameId,
       prepare: () => probe('key-focus'),
       verify: () => probe('key-verify'),
     });
-    record(context, `Native key press requested on ${origin}.`);
-    return { tabId, action: 'press', ...result };
+    record(context, 'activityNativeKey', { origin: entry.site });
+    const receipt = await clickOutcome(result, activation);
+    // Trusted Enter and Space reach the page recorder as the clicks they cause.
+    if (!['Enter', 'Space'].includes(key))
+      recordStep(context, { tabId, action: 'press', entry, target, url: new URL(main.href), args: input, result });
+    return { tabId, action: 'press', ...receipt };
+  } finally {
+    activation.stop();
+  }
+}
+
+export async function dispatchNativeKeys({ dialogs, nativeInput }, options) {
+  const opening = dialogs?.opening(options.tabId);
+  try {
+    return await nativeInput.keyboard({ ...options, opening });
   } finally {
     opening?.close();
   }
 }
 
-export async function screenshot(
-  context,
-  owner,
-  { input: { tabId, imageBytes, region, ref, fullPage, selectorFrame }, signal },
-) {
-  const { tabs, nativeInput, now, newId } = context;
+export async function screenshot(context, owner, { input, signal }) {
+  const { tabId, imageBytes, region, ref, fullPage, selectorFrame } = input;
+  const settings = captureSettings(input);
+  const { tabs, nativeInput, newId } = context;
   const scope = await documentScope(context, owner, tabId);
   const { origin, documentId, check } = scope;
   signal = documentLifetime(scope, signal);
   const state = tabs.get(tabId);
   const target = await screenshotTarget(context, owner, { scope, ref, region, selectorFrame });
-  clearPicture(context, state);
+  clearPicture(state);
   const pictureId = nativeInput?.pointer && !fullPage && !selectorFrame ? newId() : undefined;
   const image = await captureWithoutGlow(context, {
     tabId,
@@ -74,28 +89,28 @@ export async function screenshot(
     documentId,
     signal,
     imageBytes,
+    settings,
     region: target.region,
     elementRef: target.elementRef,
     pictureId,
     fullPage,
   });
   await target.check?.();
-  const expiresAt = now() + screenshotLifetimeMs;
   await check();
-  const preview = `data:${image.mimeType};base64,${image.data}`;
-  const description = describeScreenshot(image, fullPage, region);
-  const approved = await ask(context, { owner, tabId, origin, description, preview, signal });
-  if (!approved || signal?.aborted) throw new Error('Screenshot sharing was declined or cancelled.');
+  signal.throwIfAborted();
+  const comparison = await screenshotChanges(context, state, { image, input, scope, owner });
+  const file = await retainScreenshot(context, owner, { image, scope: { ...scope, signal }, input });
   await check();
   signal?.throwIfAborted();
-  const screenshotId = approvedScreenshotId(image, { pictureId, expiresAt }, now);
+  if (comparison.baseline) state.captureBaseline = comparison.baseline;
+  const screenshotId = image.pointerReady ? pictureId : undefined;
   if (screenshotId)
-    rememberPicture(context, state, {
+    rememberPicture(state, {
       image,
-      details: { id: screenshotId, documentId, expiresAt, preview, imageBytes, region, elementRef: ref },
+      details: { id: screenshotId, documentId },
     });
-  record(context, `Shared a screenshot of ${origin}.`);
-  return screenshotReceipt(tabId, image, { fullPage, screenshotId });
+  record(context, 'activityScreenshot', { origin });
+  return screenshotReceipt(tabId, image, { fullPage, screenshotId, file, comparison });
 }
 
 async function screenshotTarget(context, owner, { scope, ref, region, selectorFrame }) {
@@ -140,7 +155,7 @@ async function embeddedRegion(context, frame, { x, y, width, height }) {
 }
 
 function captureWithoutGlow(context, target) {
-  return withAgentGlowHidden(context, target.tabId, () => context.capture.screenshot(target));
+  return withPageOverlaysHidden(context, target.tabId, () => context.capture.screenshot(target));
 }
 
 function assertScreenshotReference(state, ref, documentId) {
@@ -149,45 +164,31 @@ function assertScreenshotReference(state, ref, documentId) {
     throw new Error('Take a fresh snapshot and choose a main-page element for the screenshot.');
 }
 
-function approvedScreenshotId(image, { pictureId, expiresAt }, now) {
-  return image.pointerReady && pictureId && now() < expiresAt ? pictureId : undefined;
-}
-
-function screenshotReceipt(tabId, image, { fullPage, screenshotId }) {
+function screenshotReceipt(tabId, image, { fullPage, screenshotId, file, comparison }) {
   return {
     tabId,
     regionsMasked: image.regionsMasked,
-    width: image.width,
-    height: image.height,
+    ...screenshotRepresentation(image, file, comparison.image),
     viewport: image.viewport,
     region: image.region,
     ...(fullPage && { fullPage: true, documentSize: image.documentSize }),
     ...(image.target && { target: image.target, untrustedPageContent: true }),
     ...(screenshotId && { screenshotId }),
-    image: { mimeType: image.mimeType, data: image.data },
+    ...(image.warning && { warning: image.warning }),
+    ...(comparison.changes && { changes: comparison.changes }),
+    image: { mimeType: image.mimeType, data: comparison.image?.data ?? image.data },
   };
 }
 
-function describeScreenshot(image, fullPage, region) {
-  if (fullPage) return 'Share this masked full-page screenshot with the session?';
-  if (image.target) return `Share a masked screenshot of ${image.target.role} “${image.target.label}”?`;
-  if (region) return 'Share this masked screenshot region with the session?';
-  return 'Share this masked screenshot with the session?';
+function rememberPicture(state, { details, image }) {
+  state.picture = { ...details, bounds: image.region ?? { x: 0, y: 0, ...image.viewport } };
 }
 
-function rememberPicture(context, state, { details, image }) {
-  const { setTimer, now } = context;
-  const picture = { ...details, data: image.data, bounds: image.region ?? { x: 0, y: 0, ...image.viewport } };
-  picture.timer = setTimer(() => {
-    if (state.picture === picture) clearPicture(context, state);
-  }, picture.expiresAt - now());
-  picture.timer.unref?.();
-  state.picture = picture;
-}
-
-function pictureHit(browser, { tabId, documentId, origin }, pictureId) {
-  return (point, otherPoint, slot) =>
-    browser.runInPage(tabId, documentId, { kind: 'picture-point', origin, pictureId, point, otherPoint, slot });
+// A hover presses nothing, so it asks before no delete.
+function pictureHit(browser, { scope, clicks }, pictureId) {
+  const { tabId, documentId, origin } = scope;
+  const operation = { kind: 'picture-point', origin, pictureId, ...(!clicks && { passive: true }) };
+  return (point) => browser.runInPage(tabId, documentId, { ...operation, point });
 }
 
 export function pointerDialogOpening(dialogs, tabId) {
@@ -198,134 +199,64 @@ export function pointerDialogOpening(dialogs, tabId) {
   };
 }
 
-export async function pointAtPicture(context, owner, { input: { tabId, screenshotId, gesture, point, end }, signal }) {
-  const { nativeInput, tabs, now, browser, dialogs } = context;
+export async function pointAtPicture(
+  context,
+  owner,
+  { input: { tabId, screenshotId, gesture, point, end, modifiers }, signal },
+) {
+  const { nativeInput, tabs, dialogs } = context;
   if (!nativeInput?.pointer) throw new Error('Screenshot pointer actions are unavailable in this browser.');
   const scope = await documentScope(context, owner, tabId);
   const cancelSignal = cancellation(signal);
   signal = documentLifetime(scope, signal);
   const state = tabs.get(tabId);
   const picture = state.picture;
-  assertPictureCurrent(picture, { screenshotId, documentId: scope.documentId }, now);
+  assertPictureCurrent(picture, { screenshotId, documentId: scope.documentId });
   const { bounds } = picture;
-  const points = pointerPoints(point, end, bounds);
-  async function check() {
-    await scope.check();
-    if (state.picture !== picture || now() >= picture.expiresAt) throw new Error(stalePictureMessage);
-  }
-  const hit = pictureHit(browser, scope, screenshotId);
-  try {
-    const receipt = await nativeInput.pointer({
-      tabId,
-      signal,
-      cancelSignal,
-      check,
-      start: () => hit(point, end, 'start'),
-      end: end && (() => hit(end, point, 'end')),
-      gesture: ['click', 'double', 'right'].includes(gesture) ? gesture : undefined,
-      checkMotion: end && (() => hit(point, end, 'start')),
-      dialogOpening: pointerDialogOpening(dialogs, tabId),
-      approve: approvePicturePointer.bind(null, context, {
-        owner,
-        scope,
-        picture,
-        bounds,
-        gesture,
-        points,
-        check,
-        signal,
-      }),
-    });
-    record(context, `Screenshot pointer action dispatched on ${scope.origin}.`);
-    return { tabId, ...receipt };
-  } finally {
-    if (state.picture === picture) clearPicture(context, state);
-  }
+  assertPointsInside([point, end].filter(Boolean), bounds);
+  const { check } = scope;
+  const control = { tabId, action: gesture, origin: scope.origin };
+  const activation = watchPointerActivation(context, control, { modifiers, signal: cancelSignal });
+  // The screenshot stays usable: the page refuses it once the document, viewport or scroll position changes.
+  const receipt = await pointerReceipt(nativeInput, activation, {
+    tabId,
+    signal,
+    cancelSignal,
+    check,
+    ...pictureTargets(context, { owner, scope, signal, clicks: gesture !== 'hover' }, { screenshotId, point, end }),
+    gesture: activatesControl(control) || gesture === 'right' ? gesture : undefined,
+    ...(modifiers && { modifiers }),
+    dialogOpening: pointerDialogOpening(dialogs, tabId),
+    fromScreenshot: true,
+  });
+  record(context, 'activityScreenshotPointer', { origin: scope.origin });
+  return { tabId, ...receipt };
 }
 
-function assertPictureCurrent(picture, { screenshotId, documentId }, now) {
-  if (picture?.id !== screenshotId || picture.documentId !== documentId || now() >= picture.expiresAt) {
+function pictureTargets(context, request, { screenshotId, point, end }) {
+  const hit = pointThroughFrames(context, request, pictureHit(context.browser, request, screenshotId));
+  const start = () => hit(point);
+  return { start, end: end && (() => hit(end)), checkMotion: end && start };
+}
+
+function assertPictureCurrent(picture, { screenshotId, documentId }) {
+  if (picture?.id !== screenshotId || picture.documentId !== documentId) {
     throw new Error(stalePictureMessage);
   }
 }
 
-function pointerPoints(point, end, bounds) {
-  const points = [point, end].filter(Boolean);
+function assertPointsInside(points, bounds) {
   if (
     points.some(
       ({ x, y }) => x < bounds.x || y < bounds.y || x >= bounds.x + bounds.width || y >= bounds.y + bounds.height,
     )
   ) {
-    throw new Error('Choose points inside the approved screenshot region.');
+    throw new Error('Choose points inside the screenshot region.');
   }
-  return points;
 }
 
-async function approvePicturePointer(
-  context,
-  { owner, scope, picture, bounds, gesture, points, check, signal },
-  { start, end: finish, session, captureImage },
-) {
-  const { tabId } = scope;
-  const verifyImage = () =>
-    checkPictureImage(context, { scope, picture, bounds, check, signal, session, captureImage });
-  await verifyImage();
-  const verb = {
-    click: 'Click',
-    double: 'Double-click',
-    right: 'Right-click',
-    hover: 'Hover over',
-    drag: 'Drag',
-  }[gesture];
-  const label = ({ x, y, role, label }) => `${role} “${label}” at (${x}, ${y})`;
-  const description = `${verb} ${label(start)}${finish ? ` onto ${label(finish)}` : ''}`;
-  const markers = points.map(({ x, y }) => ({
-    x: (x - bounds.x) / bounds.width,
-    y: (y - bounds.y) / bounds.height,
-  }));
-  if (
-    !(await ask(context, {
-      owner,
-      tabId,
-      origin: scope.origin,
-      description,
-      preview: picture.preview,
-      points: markers,
-      signal,
-    }))
-  ) {
-    throw new Error('Pointer action declined or cancelled.');
-  }
-  signal?.throwIfAborted();
-  await check();
-  assertNoObservedDialog(context.dialogs, tabId);
-  await verifyImage();
-}
-
-async function checkPictureImage(context, { scope, picture, bounds, check, signal, session, captureImage }) {
-  const { tabId } = scope;
-  const currentImage = await captureImage(() =>
-    captureWithoutGlow(context, {
-      tabId,
-      origin: scope.origin,
-      documentId: scope.documentId,
-      signal,
-      imageBytes: picture.imageBytes,
-      region: picture.region,
-      elementRef: picture.elementRef,
-      session,
-    }),
-  );
-  if (
-    currentImage.data !== picture.data ||
-    (picture.elementRef && JSON.stringify(currentImage.region) !== JSON.stringify(bounds))
-  ) {
-    throw new Error('The visible screenshot changed. Take a new screenshot.');
-  }
-  await check();
-}
-
-export async function movePointer(context, owner, { name, input: { tabId, ref, targetRef, gesture }, signal }) {
+export async function movePointer(context, owner, { name, input, signal }) {
+  const { tabId, ref, targetRef, holdMs, modifiers, gesture = (holdMs || modifiers) && 'click' } = input;
   const { nativeInput, dialogs } = context;
   const scope = await documentScope(context, owner, tabId);
   const cancelSignal = cancellation(signal);
@@ -333,33 +264,38 @@ export async function movePointer(context, owner, { name, input: { tabId, ref, t
   const action = gesture ?? (name === 'browser_drag' ? 'drag' : 'hover');
   const start = await locatePointerTarget(context, scope, { owner, ref, action });
   const end = targetRef ? await locatePointerTarget(context, scope, { owner, ref: targetRef, action }) : undefined;
-  const verb = { click: 'Click', double: 'Double-click', right: 'Right-click', hover: 'Hover over' }[action];
-  const destinationSite = end && end.origin !== start.origin ? ` on ${end.origin}` : '';
-  const description = end ? `Drag “${start.label}” onto “${end.label}”${destinationSite}` : `${verb} “${start.label}”`;
-  if (!(await ask(context, { owner, tabId, origin: start.origin, description, signal })))
-    throw new Error('Pointer action declined or cancelled.');
   await scope.check();
   signal?.throwIfAborted();
-  const navigation = watchClickNavigation(context, { tabId, action, role: start.role }, cancelSignal);
-  const receipt = await pointerReceipt(nativeInput, navigation, {
+  const { origin, role, destination } = start;
+  const activation = watchActivation(context, { tabId, action, origin, role, destination }, cancelSignal);
+  const receipt = await pointerReceipt(nativeInput, activation, {
     tabId,
     signal,
     cancelSignal,
     check: scope.check,
     start: start.point,
     end: end?.point,
+    targetRef: ref,
     gesture,
+    ...(modifiers && { modifiers }),
+    holdMs,
     dialogOpening: pointerDialogOpening(dialogs, tabId),
   });
-  record(context, `Pointer action dispatched on ${scope.origin}.`);
+  record(context, 'activityPointer', { origin: scope.origin });
   return { tabId, ...receipt };
 }
 
-async function pointerReceipt(nativeInput, navigation, request) {
+export function watchPointerActivation(context, control, { modifiers, signal }) {
+  // The modified gestures can open background tabs even if the page's own URL is unchanged.
+  if (control.action === 'middle' || modifiers?.length) return watchActivation(context, control, signal);
+}
+
+export async function pointerReceipt(nativeInput, activation, request) {
   try {
-    return await clickReceipt(await nativeInput.pointer(request), navigation);
+    const result = await nativeInput.pointer(request);
+    return activation ? await clickOutcome(result, activation) : result;
   } finally {
-    navigation?.close();
+    activation?.stop();
   }
 }
 
@@ -374,9 +310,9 @@ async function locatePointerTarget(context, scope, { owner, ref, action }) {
   const input = { origin: entry.origin, ref, action };
   const target = await browser.runInPage(tabId, entry.documentId, { ...input, kind: 'pointer-inspect' });
   return {
-    label: target.label,
     role: target.role,
-    origin: entry.origin,
+    destination: target.destination,
+    origin: entry.site,
     point: async (reveal) => {
       await frame?.check(true);
       const local = await browser.runInPage(tabId, entry.documentId, {
@@ -400,19 +336,19 @@ export async function manageDialog(context, owner, { input: { tabId, action, tex
     return { tabId, watching: false };
   }
   const scope = await documentScope(context, owner, tabId);
-  if (action === 'watch')
-    return { tabId, ...(await dialogs.watch({ ...scope, signal: documentLifetime(scope, signal) })) };
+  if (action === 'watch') {
+    // A load that has only started can still open a leave prompt in the current page.
+    const lifetime = documentLifetime({ documentSignal: scope.pageSignal }, signal);
+    return { tabId, ...(await dialogs.watch({ ...scope, signal: lifetime })) };
+  }
   const dialog = dialogs.observed(tabId);
   if (!dialog) throw new Error('There is no observed dialog in this tab.');
   if (dialog.manual) throw new Error('Handle this dialog directly in Chrome.');
   const accept = action === 'accept';
-  const description = `${accept ? 'Accept' : 'Dismiss'} ${dialog.type} “${dialog.message}”${text ? ` with “${text.slice(0, 180)}”` : ''}`;
-  if (!(await ask(context, { owner, tabId, origin: url.origin, description, signal })))
-    throw new Error('Dialog action declined or cancelled.');
   await scope.check();
   signal?.throwIfAborted();
   const receipt = await dialogs.respond(tabId, dialog.id, { accept, input: text });
-  record(context, `Handled a Chrome dialog on ${url.origin}.`);
+  record(context, 'activityDialog', { origin: url.origin });
   return { tabId, ...receipt };
 }
 
@@ -425,17 +361,6 @@ export async function exportPage(
   const scope = await documentScope(context, owner, tabId);
   if (name === 'browser_diagnostics') {
     if (detail) {
-      if (
-        !(await ask(context, {
-          owner,
-          tabId,
-          origin: scope.origin,
-          description: 'Share individual console and network timing and status events?',
-          signal,
-        }))
-      ) {
-        throw new Error('Diagnostic details were declined or cancelled.');
-      }
       await scope.check();
       signal?.throwIfAborted();
     }
@@ -445,27 +370,24 @@ export async function exportPage(
   }
   const download = name === 'browser_download';
   const file = url && webUrl(url);
-  const description = describeSave(download, file, scope);
-  if (!(await ask(context, { owner, tabId, origin: scope.origin, description, signal })))
-    throw new Error('Save declined or cancelled.');
+  if (download) assertDownloadUrl(file);
   await scope.check();
   signal?.throwIfAborted();
+  const artifact = artifactSink(context, owner, { tabId });
   const receipt = download
-    ? await downloadForTab(context, scope, { signal, url: file.href, startOnly })
-    : await withAgentGlowHidden(context, tabId, () => files.exportPdf({ ...scope, signal }));
-  record(context, `Requested a ${download ? 'file' : 'PDF'} save from ${scope.origin}.`);
+    ? await downloadForTab(context, scope, { signal, url: file.href, startOnly, artifact })
+    : await withPageOverlaysHidden(context, tabId, () => files.exportPdf({ ...scope, signal, artifact }));
+  record(context, download ? 'activityFileSave' : 'activityPdfSave', { origin: scope.origin });
   return { tabId, ...receipt };
 }
 
-async function downloadForTab({ files, tabs }, scope, { signal, url, startOnly }) {
+async function downloadForTab({ files, tabs }, scope, { signal, url, startOnly, artifact }) {
   const state = tabs.get(scope.tabId);
-  const receipt = await files.download({ ...scope, signal, url, ...(startOnly && { startOnly }) });
+  const receipt = await files.download({ ...scope, signal, url, artifact, ...(startOnly && { startOnly }) });
   if (Number.isInteger(receipt.downloadId)) state.downloadIds.add(receipt.downloadId);
   return receipt;
 }
 
-function describeSave(download, file, scope) {
-  if (!download) return `Save a PDF of ${safeUrl(scope.href)}`;
-  if (!file || file.hash) throw new Error('Download URLs must use HTTP(S) and omit fragments.');
-  return `Save the file from ${safeUrl(file.href)}${file.search ? ' (includes query parameters)' : ''}`;
+function assertDownloadUrl(file) {
+  if (!file) throw new Error('Download requires a URL the browser allows.');
 }

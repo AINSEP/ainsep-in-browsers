@@ -1,89 +1,31 @@
-import { BrowserToolError, toolFailures } from '../../protocol/errors.js';
-import { withAgentGlowHidden } from './agent-glow.js';
+import { BrowserToolError, staleRefError, toolFailures } from '../../protocol/errors.js';
+import { withPageOverlaysHidden } from './agent-glow.js';
 import { frameChain } from '../frame-chain.js';
-import { webUrl } from '../urls.js';
-import { getShared, record, requireSharedTab, TabReleasedError } from './sessions.js';
+import { frameSite } from '../frame-site.js';
+import { getShared, TabReleasedError } from './sessions.js';
+import { siteOf } from '../urls.js';
 
 export function assertNoObservedDialog(dialogs, tabId) {
   if (dialogs?.observed(tabId)) throw new Error('Handle the Chrome dialog before using other tools in this tab.');
 }
 
-export function allowedFrame(state, frame, root) {
-  const origin = webUrl(frame.url)?.origin;
-  if (!origin || frame.documentLifecycle !== 'active') return false;
-  if (origin === state.origin) return true;
-  const grant = state.embeds.get(frame.documentId);
-  return grant?.rootDocumentId === root.documentId && grant.origin === origin && grant.frameId === frame.frameId;
-}
-
-export async function embeddedFrames(context, tabId) {
-  const { tabs, browser } = context;
-  const state = tabs.get(tabId);
-  if (!state) return [];
-  const { documentId: rootId } = await documentScope(context, state.owner, tabId);
-  const frames = (await browser.frames(tabId)) ?? [];
-  const root = frames.find((frame) => frame.frameId === 0 && frame.documentId === rootId);
-  if (!root || tabs.get(tabId) !== state) return [];
-  return frames
-    .filter((frame) => frame.documentId && frame.frameId !== 0 && frame.documentLifecycle === 'active')
-    .map((frame) => ({
-      documentId: frame.documentId,
-      frameId: frame.frameId,
-      rootDocumentId: rootId,
-      origin: webUrl(frame.url)?.origin,
-      shared: Boolean(allowedFrame(state, frame, root)),
-    }))
-    .filter(({ origin }) => origin && origin !== state.origin);
-}
-
-export async function shareEmbedded(context, { tabId, owner, rootDocumentId, documentId, origin, enabled }) {
-  const { tabs, browser, clients } = context;
-  const state = requireSharedTab(context, owner, tabId);
-  if (!enabled) return releaseEmbedded(context, state, { documentId, rootDocumentId, origin });
-  const { documentId: rootId } = await documentScope(context, owner, tabId);
-  if (rootId !== rootDocumentId) throw new Error('The main page changed. Choose the frame again.');
-  const revision = state.framesRevision;
-  const frames = (await browser.frames(tabId)) ?? [];
+// Lists a document with its parents up to the main document, each with the web page behind it.
+function siteChain(frames, documentId) {
   const chain = frameChain(frames, documentId);
-  const target = embeddedGrantTarget(chain, state, { rootDocumentId, origin });
-  if (!target || !(await browser.hasAccess(target.url)))
-    throw new Error('The embedded frame changed or site access was declined.');
-  if (context.paused || tabs.get(tabId) !== state || revision !== state.framesRevision)
-    throw new Error('The page or session changed before sharing the frame.');
-  state.embeds.set(documentId, { rootDocumentId, origin, frameId: target.leaf.frameId });
-  state.refs = new Map();
-  record(context, `Shared the embedded frame from ${origin} with ${clients.get(state.owner)}.`);
+  return chain.map((frame, index) => ({ documentId: frame.documentId, ...frameSite(chain.slice(index)) }));
 }
 
-export function shareEmbeddedFromPanel(context, request, { owner, documentId }) {
-  const state = context.tabs.get(request.tabId);
-  // The authenticated sidebar manages agent shares in its active tab and shares made by its own document.
-  const canManage =
-    context.clients.has(owner) && (state?.agent || (documentId && state?.panelDocumentId === documentId));
-  return shareEmbedded(context, { ...request, owner: canManage ? state.owner : owner });
-}
-
-function releaseEmbedded(context, state, { documentId, rootDocumentId, origin }) {
-  const grant = state.embeds.get(documentId);
-  if (!grant || grant.rootDocumentId !== rootDocumentId || grant.origin !== origin) return;
-  state.embeds.delete(documentId);
-  state.refs = new Map();
-  record(context, `Released the embedded frame from ${origin}.`);
-}
-
-function embeddedGrantTarget(chain, state, { rootDocumentId, origin }) {
-  const leaf = chain[0];
-  const root = chain.at(-1);
-  const url = webUrl(leaf?.url);
-  if (
-    chain.length < 2 ||
-    root.documentId !== rootDocumentId ||
-    !url ||
-    url.origin !== origin ||
-    origin === state.origin
-  )
-    return undefined;
-  return { leaf, url };
+/**
+ * Describes a frame inside the main document, or returns undefined when no web page is behind it. Frames follow the
+ * tab share: the agent may use every active document the browser lets the extension reach.
+ */
+export function childTarget(frames, { frameId, documentId }, main) {
+  const chain = siteChain(frames, documentId);
+  if (!documentId || !chain[0]?.site || chain.at(-1).documentId !== main.documentId) return undefined;
+  const { site, origin, url } = chain[0];
+  // A sandboxed blank frame looks like any other from outside, so every blank frame is treated as closed to its parent.
+  const embedded = chain.some((frame) => frame.blank || frame.site !== chain.at(-1).site);
+  return { documentId, frameId, origin, site, url, embedded };
 }
 
 export async function documentScope(context, owner, tabId) {
@@ -95,6 +37,7 @@ export async function documentScope(context, owner, tabId) {
     throw new BrowserToolError('The page is still changing. Try again once it loads.', toolFailures.navigation);
   const refs = state.refs;
   const documentSignal = state.documentAbort.signal;
+  const pageSignal = state.pageAbort.signal;
   async function check() {
     const current = await getShared(context, owner, tabId);
     const frames = await browser.frames(tabId);
@@ -121,11 +64,40 @@ export async function documentScope(context, owner, tabId) {
     return state.refs;
   }
   await check();
-  return { tabId, origin: url.origin, href: url.href, documentId: frame.documentId, documentSignal, check, references };
+  const { documentId } = frame;
+  return {
+    tabId,
+    origin: url.origin,
+    site: siteOf(url),
+    href: url.href,
+    documentId,
+    documentSignal,
+    pageSignal,
+    check,
+    references,
+    features: state.developer.features,
+    grantSignal: state.developer.lifetime.signal,
+  };
+}
+
+export async function referenceScope(context, owner, { tabId, ref }) {
+  const main = await documentScope(context, owner, tabId);
+  const entry = main.references().get(ref);
+  if (!entry) throw staleRefError();
+  const scope =
+    entry.frameId === 0
+      ? main
+      : await frameScope(context, owner, {
+          tabId,
+          target: entry,
+          preparedScope: main,
+        });
+  await scope.check();
+  return { main, entry, scope };
 }
 
 /**
- * @typedef {{frameId?: number, documentId?: string, origin?: string, embedded?: boolean, observe?: boolean}} FrameTarget
+ * @typedef {{frameId?: number, documentId?: string, origin?: string, site?: string, embedded?: boolean}} FrameTarget
  */
 export async function frameScope(
   context,
@@ -136,50 +108,36 @@ export async function frameScope(
     preparedScope,
   },
 ) {
-  const { tabs, browser } = context;
+  const { browser } = context;
   const scope = preparedScope ?? (await documentScope(context, owner, tabId));
-  const state = tabs.get(tabId);
   const frames = (await browser.frames(tabId)) ?? [];
   const found = frames.find(
     (frame) =>
       frame.documentLifecycle === 'active' &&
       (target.documentId ? frame.documentId === target.documentId : frame.frameId === target.frameId),
   );
-  if (!found) throw new Error('That embedded document is no longer active.');
-  const { documentId } = found;
-  const origin = webUrl(found.url)?.origin;
+  if (!found) throw new BrowserToolError('That embedded document is no longer active.', toolFailures.navigation);
+  const { documentId, frameId } = found;
+  const { origin, site, embedded } = childTarget(frames, found, scope) ?? {};
   async function check(forPointer = false) {
     await scope.check();
     const current = (await browser.frames(tabId)) ?? [];
-    const chain = frameChain(current, documentId);
-    const { root, leaf } = currentFrameChain(chain, state, {
-      documentId: scope.documentId,
-      origin,
-      observe: target.observe,
-    });
-    for (const frame of forPointer ? chain : [leaf]) {
-      const url = webUrl(frame.url);
-      if ((!target.observe && !allowedFrame(state, frame, root)) || !url || !(await browser.hasAccess(url))) {
-        throw new Error('Share the embedded document and its parent frames before interacting.');
-      }
-    }
+    const chain = siteChain(current, documentId);
+    if (chain.at(-1)?.documentId !== scope.documentId || chain[0].site !== site)
+      throw new BrowserToolError('The embedded document changed.', toolFailures.navigation);
+    await assertFrameAccess(browser, forPointer ? chain : chain.slice(0, 1));
     await scope.check();
     return chain;
   }
   await check();
-  return { tabId, documentId, origin, check };
+  return { tabId, documentId, frameId, origin, site, embedded, check };
 }
 
-function currentFrameChain(chain, state, { documentId, origin, observe }) {
-  const root = chain.at(-1);
-  const leaf = chain[0];
-  if (
-    root?.documentId !== documentId ||
-    webUrl(leaf?.url)?.origin !== origin ||
-    (!observe && !allowedFrame(state, leaf, root))
-  )
-    throw new Error('The embedded document changed or its access was released.');
-  return { root, leaf };
+async function assertFrameAccess(browser, frames) {
+  for (const { site } of frames) {
+    if (!site || !(await browser.hasAccess(new URL(site))))
+      throw new Error('The browser does not let AINSEP use this embedded document or its parent frames.');
+  }
 }
 
 export async function mapPoint(context, scope, localPoint) {
@@ -191,17 +149,60 @@ export async function mapPoint(context, scope, localPoint) {
     const parent = chain[index + 1];
     const { index: childIndex } = await browser.frameGeometry(scope.tabId, child.documentId, {
       kind: 'parent-index',
-      origin: webUrl(child.url).origin,
+      origin: child.origin,
     });
     point = await browser.frameGeometry(scope.tabId, parent.documentId, {
       kind: 'owner-point',
-      origin: webUrl(parent.url).origin,
+      origin: parent.origin,
       index: childIndex,
       point,
     });
   }
   await scope.check(true);
   return point;
+}
+
+// A counterpart of mapPoint for observation boxes, which may lie outside the visible part of their frame.
+export async function mapObservationOrigin(context, scope) {
+  const { browser } = context;
+  const chain = await scope.check();
+  if (!chain) return { x: 0, y: 0 };
+  let origin = { x: 0, y: 0 };
+  for (let index = 0; index + 1 < chain.length; index++) {
+    const child = chain[index];
+    const parent = chain[index + 1];
+    const { index: childIndex } = await browser.frameGeometry(scope.tabId, child.documentId, {
+      kind: 'parent-index',
+      origin: child.origin,
+    });
+    const owner = await browser.frameGeometry(scope.tabId, parent.documentId, {
+      kind: 'owner-origin',
+      origin: parent.origin,
+      index: childIndex,
+    });
+    origin = { x: origin.x + owner.x, y: origin.y + owner.y };
+  }
+  await scope.check();
+  return origin;
+}
+
+export async function grantScope(context, owner, tabId) {
+  const { state } = await getShared(context, owner, tabId);
+  const { generation, lifetime, features } = state.developer;
+  const { signal } = lifetime;
+  signal.throwIfAborted();
+  return {
+    tabId,
+    generation,
+    signal,
+    features,
+    async check() {
+      signal.throwIfAborted();
+      const current = await getShared(context, owner, tabId);
+      signal.throwIfAborted();
+      return current;
+    },
+  };
 }
 
 export async function visualScope(context, tabId, owner) {
@@ -231,21 +232,18 @@ export async function visualScope(context, tabId, owner) {
     )
       throw new Error('The recorded tab navigated or was released.');
   };
-  return { ...scope, grant: state, capture: (run) => withAgentGlowHidden(context, tabId, run) };
+  return { ...scope, grant: state, capture: (run) => withPageOverlaysHidden(context, tabId, run) };
 }
 
-// Read access follows browser host permissions while embedded writes use their existing grants.
+// Lists the main document and every frame the browser lets the extension reach.
 export async function observationTargets(browser, main) {
   const frames = (await browser.frames(main.tabId)) ?? [];
-  const root = { documentId: main.documentId, frameId: 0, origin: main.origin, url: main.href, embedded: false };
+  const { documentId, origin, href: url } = main;
+  const root = { documentId, frameId: 0, origin, site: main.site, url, embedded: false };
   const targets = [root];
   for (const frame of frames) {
-    if (frame.frameId === 0 || !frame.documentId) continue;
-    const chain = frameChain(frames, frame.documentId);
-    const url = webUrl(frame.url);
-    if (chain.at(-1)?.documentId !== root.documentId || !url || !(await browser.hasAccess(url))) continue;
-    const embedded = chain.some((ancestor) => webUrl(ancestor.url)?.origin !== main.origin);
-    targets.push({ documentId: frame.documentId, frameId: frame.frameId, origin: url.origin, url: url.href, embedded });
+    const target = frame.frameId === 0 ? undefined : childTarget(frames, frame, main);
+    if (target && (await browser.hasAccess(new URL(target.site)))) targets.push(target);
   }
   return targets;
 }

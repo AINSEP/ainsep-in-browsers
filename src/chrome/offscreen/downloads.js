@@ -1,9 +1,13 @@
 import { createClipEncoder } from './clip-encoder.js';
+import { createClipboard } from './clipboard.js';
+import { listenForModelRequests } from './model-request.js';
 
+// Hold at most four temporary files in memory at once; later files wait their turn.
+const maxFiles = 4;
+// Release stalled transfers and blob URLs if the background goes away before cleanup.
+const lifetimeMs = 120_000;
 const files = new Map();
-// The encoded length also fits the next decoded byte, so enforce the byte budget after decoding.
-const maxDownloadBytes = 8 * 1024 * 1024;
-const maxBase64Bytes = 4 * Math.ceil(maxDownloadBytes / 3);
+const queued = [];
 const unsupportedFile = 'The local download has an unsupported size or format.';
 
 function release(id) {
@@ -11,57 +15,113 @@ function release(id) {
   if (!file) return;
   files.delete(id);
   clearTimeout(file.timer);
-  URL.revokeObjectURL(file.url);
+  if (file.url) URL.revokeObjectURL(file.url);
+  queued.shift()?.();
 }
 
-function createFile(message, reply) {
-  if (files.has(message.id) || files.size >= 4) {
-    reply({ error: 'Finish an existing local download before starting another.' });
-    return;
+function expire(id) {
+  return setTimeout(() => release(id), lifetimeMs);
+}
+
+/** @param {LocalFileMessage} message */
+function openFile({ id, mimeType, bytes }) {
+  files.set(id, { mimeType, bytes, chunks: [], written: 0, timer: expire(id) });
+  return {};
+}
+
+/** @param {LocalFileMessage} message */
+function startFile(message) {
+  const { id, mimeType, bytes } = message;
+  if (files.has(id)) {
+    return { error: 'Finish an existing local download before starting another.' };
   }
-  if (!['application/pdf', 'application/octet-stream'].includes(message.mimeType)
-    || typeof message.data !== 'string' || !message.data.length || message.data.length > maxBase64Bytes) {
-    reply({ error: unsupportedFile });
-    return;
+  if (typeof mimeType !== 'string' || !mimeType || !Number.isSafeInteger(bytes) || bytes <= 0) {
+    return { error: unsupportedFile };
+  }
+  if (files.size < maxFiles) return openFile(message);
+  return new Promise((resolve) => queued.push(() => resolve(openFile(message))));
+}
+
+function appendFile(file, data) {
+  const remaining = file.bytes - file.written;
+  // Each group of three bytes fits four base64 characters. Check the actual decoded count again after padding.
+  if (typeof data !== 'string' || !data.length || data.length > 4 * Math.ceil(remaining / 3)) {
+    return { error: unsupportedFile };
   }
   try {
-    const decoded = atob(message.data);
-    if (decoded.length > maxDownloadBytes) {
-      reply({ error: unsupportedFile });
-      return;
-    }
-    const bytes = Uint8Array.from(decoded, (character) => character.charCodeAt(0));
-    const url = URL.createObjectURL(new Blob([bytes], { type: message.mimeType }));
-    const timer = setTimeout(() => release(message.id), 120_000);
-    files.set(message.id, { url, timer });
-    reply({ url });
+    const decoded = atob(data);
+    if (!decoded.length || decoded.length > remaining) return { error: unsupportedFile };
+    file.chunks.push(Uint8Array.from(decoded, (character) => character.charCodeAt(0)));
+    file.written += decoded.length;
+    return {};
   } catch {
-    reply({ error: 'Chrome could not decode the local download.' });
+    return { error: 'Chrome could not decode the local download.' };
+  }
+}
+
+function finishFile(file) {
+  if (file.written !== file.bytes) return { error: unsupportedFile };
+  file.url = URL.createObjectURL(new Blob(file.chunks, { type: file.mimeType }));
+  file.chunks = [];
+  return { url: file.url };
+}
+
+/** @param {LocalFileMessage} message */
+function exchangeFile(message) {
+  const { id, operation, data } = message;
+  if (operation === 'start') return startFile(message);
+  if (operation === 'revoke') {
+    release(id);
+    return {};
+  }
+  const file = files.get(id);
+  if (!file || file.url) return { error: unsupportedFile };
+  // A large file may take longer than one lifetime to arrive, so each piece restarts it.
+  clearTimeout(file.timer);
+  file.timer = expire(id);
+  return operation === 'append' ? appendFile(file, data) : finishFile(file);
+}
+
+// A queued start answers once a slot frees, so its reply channel stays open.
+function answer(result, reply) {
+  if (!(result instanceof Promise)) return reply(result);
+  result.then(reply);
+  return true;
+}
+
+/**
+ * @param {ReturnType<typeof createClipboard>} clipboard
+ * @param {LocalFileMessage} message
+ */
+function exchangeText(clipboard, { operation, text }) {
+  try {
+    return { text: operation === 'copy' ? clipboard.write(text) : clipboard.read() };
+  } catch (error) {
+    return { error: error.message };
   }
 }
 
 /**
- * @typedef {{type?: string, id?: string, operation?: string, url?: string, mimeType?: string, data?: unknown, input?: object, frame?: object}} LocalFileMessage
+ * @typedef {{type?: string, id?: string, operation?: string, url?: string, mimeType?: string, bytes?: number, data?: unknown, text?: string, input?: object, frame?: object}} LocalFileMessage
  * @typedef {{id?: string, tab?: object}} MessageSender
- * @typedef {(result: {url?: string, error?: string, bytes?: number, mimeType?: string}) => void} LocalFileReply
+ * @typedef {(result: {url?: string, text?: string, error?: string, bytes?: number, mimeType?: string}) => void} LocalFileReply
  * @typedef {(message: LocalFileMessage, sender: MessageSender, reply: LocalFileReply) => void | true} LocalFileListener
- * @typedef {{runtime: {id: string, onMessage: {addListener: (listener: LocalFileListener) => void}}}} OffscreenChrome
+ * @typedef {{runtime: {id: string, onMessage: {addListener: (listener: LocalFileListener) => void}, connect: Function, getURL: (path: string) => string}}} OffscreenChrome
  */
 
 {
   // Keep the typed binding local to this listener.
   const chrome = /** @type {OffscreenChrome} */ (globalThis.chrome);
+  const clipboard = createClipboard(document);
+  listenForModelRequests(chrome.runtime);
   const encode = createClipEncoder({ document, MediaRecorder, createImageBitmap: (blob) => createImageBitmap(blob), url: URL, now: () => performance.now() });
   chrome.runtime.onMessage.addListener((message, sender, reply) => {
     // Match the background's UUID and accept requests only from internal extension pages.
     if (message?.type !== 'ainsep-local-file' || sender.id !== chrome.runtime.id || sender.tab
       || typeof message.id !== 'string' || !/^[a-f0-9-]{36}$/.test(message.id)) return;
-    if (message.operation === 'revoke') {
-      release(message.id);
-      reply({});
-      return;
-    }
-    if (message.operation === 'create') createFile(message, reply);
+    if (['start', 'append', 'finish', 'revoke'].includes(message.operation)) return answer(exchangeFile(message), reply);
+    // The clipboard shares this channel, so its text passes the same sender check as file bytes.
+    if (message.operation === 'copy' || message.operation === 'paste') reply(exchangeText(clipboard, message));
   });
 
   /** @type {LocalFileListener} */

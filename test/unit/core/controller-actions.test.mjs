@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { setImmediate } from 'node:timers/promises';
 import { batch } from '../../../src/core/controller/composite.js';
 import { createController } from '../../../src/core/controller/index.js';
 
@@ -38,7 +37,7 @@ async function fixture(t, extraPorts = {}) {
           return { dispatched: true };
         }
         if (operation.kind === 'rank-find') return { matches: state.findOversize
-          ? Array.from({ length: 10 }, () => ({ value: 'a'.repeat(120) }))
+          ? Array.from({ length: 10 }, () => ({ value: 'a'.repeat(20_000) }))
           : [{ value: 'a', score: 3, ref: state.currentRef }, { value: 'b', score: 0 }], omitted: false };
         if (operation.kind === 'read-ref') return { role: 'button', enabled: true };
         if (operation.kind === 'wait-probe') return { matched: state.matched ?? false, omitted: state.scanLimited };
@@ -52,7 +51,14 @@ async function fixture(t, extraPorts = {}) {
     files: { async download({ documentId, url }) { log.push(['download', documentId, url]); return { saved: true }; }, async exportPdf({ documentId }) { log.push(['pdf', documentId]); return { saved: true }; } },
     ...extraPorts,
   };
-  const control = createController(ports, { reviewActions: true, now: () => { state.clock += 50; return state.clock; }, onOperation: (record) => recorded.push(record) });
+  const control = createController(ports, {
+    now: () => state.clock,
+    setTimeout: (callback, delay) => setTimeout(() => {
+      state.clock += delay;
+      callback();
+    }, delay),
+    onOperation: (record) => recorded.push(record),
+  });
   control.connect(owner, 'Fixture sidebar');
   t.after(() => control.stop());
   await control.share({ tabId, owner, panel: owner, origin });
@@ -61,20 +67,7 @@ async function fixture(t, extraPorts = {}) {
     state.currentRef = (await call('browser_snapshot')).frames[0].elements[0].ref;
     return state.currentRef;
   };
-  async function approval() {
-    for (let attempt = 0; attempt < 50; attempt++) {
-      const prompt = control.stateFor(owner, tab).approvals[0];
-      if (prompt) return prompt;
-      await setImmediate();
-    }
-    assert.fail('The action did not request approval.');
-  }
-  async function approve(allow = true) {
-    const review = await approval();
-    control.finishApproval(review.id, allow);
-    return review;
-  }
-  return { state, tab, control, call, snapshot, approval, approve, log, recorded, ports };
+  return { state, tab, control, call, snapshot, log, recorded, ports };
 }
 
 test('the controller verifies current read refs and distinguishes a limited absence scan', async (t) => {
@@ -92,8 +85,8 @@ test('the controller verifies current read refs and distinguishes a limited abse
   await assert.rejects(call('browser_wait', { ref }), /Stale/);
 });
 
-test('attachment bytes stay private until an exact current selection receives approval', async (t) => {
-  const { call, control, snapshot, approval, approve, log } = await fixture(t);
+test('attachment bytes stay private until an exact current selection is dispatched', async (t) => {
+  const { call, control, snapshot, log, ports } = await fixture(t);
   const ref = await snapshot();
   await assert.rejects(control.attachFiles(tabId, 'https://unshared.test', [approvedFile]), /Share this tab/);
   await control.attachFiles(tabId, origin, Array(5).fill(approvedFile));
@@ -103,19 +96,20 @@ test('attachment bytes stay private until an exact current selection receives ap
   await control.attachFiles(tabId, origin, [approvedFile]);
   const [first] = (await call('browser_list_attachments')).files;
   assert.deepEqual(first, { id: first.id, name: approvedFile.name, mimeType: approvedFile.mimeType });
-  const stale = assert.rejects(call('browser_upload', { ref, fileIds: [first.id] }), /attachments changed/);
-  const review = await approval();
-  assert.match(review.description, /selected.txt/);
-  await control.attachFiles(tabId, origin, [{ ...approvedFile, name: 'replacement.txt' }]);
-  control.finishApproval(review.id, true);
-  await stale;
+  const run = ports.browser.runInPage;
+  ports.browser.runInPage = async (id, documentId, operation) => {
+    if (operation.kind === 'inspect') {
+      ports.browser.runInPage = run;
+      await control.attachFiles(tabId, origin, [{ ...approvedFile, name: 'replacement.txt' }]);
+    }
+    return run(id, documentId, operation);
+  };
+  await assert.rejects(call('browser_upload', { ref, fileIds: [first.id] }), /attachments changed/);
   assert.ok(log.every(({ kind }) => kind !== 'act'));
   assert.deepEqual(log.find(({ kind }) => kind === 'inspect').files, [{ name: approvedFile.name, mimeType: approvedFile.mimeType }]);
   await assert.rejects(call('browser_upload', { ref, fileIds: [first.id] }), /Select files again/);
   const [replacement] = (await call('browser_list_attachments')).files;
-  const upload = call('browser_upload', { ref, fileIds: [replacement.id] });
-  await approve();
-  assert.equal((await upload).dispatched, true);
+  assert.equal((await call('browser_upload', { ref, fileIds: [replacement.id] })).dispatched, true);
   assert.equal(log.at(-1).files[0].data, approvedFile.data);
   await control.attachFiles(tabId, origin, []);
   assert.deepEqual((await call('browser_list_attachments')).files, []);
@@ -146,22 +140,19 @@ test('an invalid attachment leaves the previous selection intact', async (t) => 
   const invalid = [
     ['missing attachment', null],
     ['empty name', { ...approvedFile, name: '' }],
-    ['long name', { ...approvedFile, name: 'a'.repeat(201) }],
+    ['long name', { ...approvedFile, name: 'a'.repeat(4_097) }],
     ['non-string data', { ...approvedFile, data: 42 }],
     ['misaligned data', { ...approvedFile, data: 'abc' }],
     ['non-string MIME type', { ...approvedFile, mimeType: null }],
-    ['long MIME type', { ...approvedFile, mimeType: 'a'.repeat(121) }],
+    ['long MIME type', { ...approvedFile, mimeType: 'a'.repeat(4_097) }],
   ];
   for (const [caseName, file] of invalid) {
     await assert.rejects(attach([approvedFile, file]), { message: 'An attachment could not be read.' }, caseName);
   }
   const large = { ...approvedFile, data: 'A'.repeat(4 * 1024 * 1024 + 12) };
-  await assert.rejects(
-    attach([large, large]),
-    { message: 'Attachments must total at most 6 MiB.' },
-    'enforce the aggregate attachment size limit',
-  );
   assert.deepEqual(await call('browser_list_attachments'), before, 'retain the selected attachment after rejection');
+  await attach([large, large]);
+  assert.equal((await call('browser_list_attachments')).files.length, 2, 'large selections are all kept');
 });
 
 test('sharing checks the connection before and after browser access', async (t) => {
@@ -190,40 +181,21 @@ test('sharing checks the connection before and after browser access', async (t) 
   assert.deepEqual(lookedUp, [tabId], 'verify browser access before the second connection check');
 });
 
-test('optional action reviews protect dispatch and scrub private URL parts', async (t) => {
-  const { control, call, snapshot, approve, log, recorded } = await fixture(t);
-  await assert.rejects(call('browser_download', { url: origin + '/archive#fragment' }), /omit fragments/);
-  assert.deepEqual(log, []);
+test('direct tools reach their ports and navigation records only its path', async (t) => {
+  const { control, call, snapshot, log, recorded } = await fixture(t);
   assert.deepEqual(await call('browser_diagnostics'), { tabId, requests: 3 });
-  const partial = assert.rejects(call('browser_diagnostics', { detail: true }), /declined/);
-  await approve(false);
-  await partial;
-  const detailed = call('browser_diagnostics', { detail: true });
-  await approve();
-  assert.equal((await detailed).requests, 3);
+  assert.equal((await call('browser_diagnostics', { detail: true })).requests, 3);
 
   const downloadUrl = 'https://files.test/archive?token=test-fixture-only';
-  const download = call('browser_download', { url: downloadUrl });
-  const prompt = await approve();
-  assert.match(prompt.description, /includes query parameters/);
-  assert.ok(!prompt.description.includes('test-fixture-only'));
-  assert.equal((await download).saved, true);
+  assert.equal((await call('browser_download', { url: downloadUrl })).saved, true);
   assert.deepEqual(log.at(-1), ['download', 'doc-7', downloadUrl]);
-  const pdf = call('browser_pdf');
-  await approve();
-  assert.equal((await pdf).saved, true);
-  const focus = call('browser_tab', { action: 'focus' });
-  await approve();
-  assert.equal((await focus).focused, true);
+  assert.equal((await call('browser_pdf')).saved, true);
+  assert.equal((await call('browser_tab', { action: 'focus' })).focused, true);
   const ref = await snapshot();
-  const navigation = call('browser_navigate', { url: origin + '/destination' });
-  await approve();
-  assert.equal((await navigation).dispatched, true);
+  assert.equal((await call('browser_navigate', { url: origin + '/destination' })).dispatched, true);
   await assert.rejects(call('browser_element', { ref }), /Stale/);
   assert.deepEqual(recorded, [{ tabId, origin, action: 'navigate', path: '/destination' }]);
-  const close = call('browser_tab', { action: 'close' });
-  await approve();
-  assert.equal((await close).disposed, true);
+  assert.equal((await call('browser_tab', { action: 'close' })).disposed, true);
   assert.deepEqual((await control.call(owner, 'browser_list_tabs')).tabs, []);
   assert.deepEqual(log.filter(Array.isArray).map(([kind]) => kind), ['diagnostics', 'diagnostics', 'download', 'pdf', 'focus', 'navigate', 'close']);
 });
@@ -245,50 +217,28 @@ test('waiting for presence accepts a match even when the scan was limited', asyn
   );
 });
 
-test('plain downloads omit the query notice and a declined save never reaches the file port', async (t) => {
-  const { call, approve, log } = await fixture(t);
+test('a non-web or cancelled download never reaches the file port', async (t) => {
+  const { call, log, ports } = await fixture(t);
   await assert.rejects(
-    call('browser_download', { url: 'file:///tmp/example' }),
-    { message: 'Download URLs must use HTTP(S) and omit fragments.' },
-    'reject a non-web URL before approval',
+    call('browser_download', { url: 'chrome://settings' }),
+    { message: 'Download requires a URL the browser allows.' },
+    'reject a URL the browser keeps to itself',
   );
-  const url = origin + '/archive';
-  const denied = assert.rejects(
-    call('browser_download', { url }),
-    { message: 'Save declined or cancelled.' },
-    'reject a declined download',
+  const abort = new AbortController();
+  ports.browser.hasAccess = async () => {
+    abort.abort();
+    return true;
+  };
+  await assert.rejects(
+    call('browser_download', { url: origin + '/archive' }, abort.signal),
+    { name: 'AbortError' },
+    'reject a download cancelled before it starts',
   );
-  const prompt = await approve(false);
-  await denied;
-  assert.equal(prompt.description, 'Save the file from ' + url, 'omit the query notice for plain URLs');
   assert.deepEqual(log, [], 'leave the file port untouched');
 });
 
-test('screenshot approval after pointer expiry returns the image without a pointer ID', async (t) => {
-  let capturedId;
-  const { call, approval, control, state } = await fixture(t, {
-    nativeInput: { pointer: async () => assert.fail('The pointer should never run.') },
-    capture: {
-      async screenshot({ pictureId }) {
-        capturedId = pictureId;
-        return { mimeType: 'image/jpeg', data: 'masked', pointerReady: true };
-      },
-    },
-  });
-  const screenshot = call('browser_screenshot');
-  const review = await approval();
-  assert.equal(review.preview, 'data:image/jpeg;base64,masked', 'review the captured image');
-  state.clock += 120_000;
-  control.finishApproval(review.id, true);
-  const result = await screenshot;
-  // Picture IDs use the same UUID shape exposed by the screenshot protocol.
-  assert.match(capturedId, /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/u);
-  assert.equal(result.screenshotId, undefined, 'omit the expired pointer ID');
-  assert.deepEqual(result.image, { mimeType: 'image/jpeg', data: 'masked' }, 'return the approved image');
-});
-
 test('a child tab with a committed web URL can share before it finishes loading', async (t) => {
-  const { control, ports, call, approve, tab } = await fixture(t);
+  const { control, ports, call, tab } = await fixture(t);
   const child = { id: tabId + 1, url: origin + '/child', status: 'loading' };
   const originalTab = ports.browser.tab;
   const operations = [];
@@ -300,21 +250,20 @@ test('a child tab with a committed web URL can share before it finishes loading'
     },
     async openTab(url, parent) {
       operations.push('open');
-      assert.equal(url, child.url, 'open the approved URL');
+      assert.equal(url, child.url, 'open the requested URL');
       assert.equal(parent, tab, 'use the shared tab as the parent');
       return { id: child.id };
     },
   });
-  const opened = call('browser_tab', { action: 'open', url: child.url });
-  await approve();
-  assert.deepEqual(await opened, { tabId: child.id, opened: true, shared: true, grouped: false }, 'return the share receipt');
+  const opened = await call('browser_tab', { action: 'open', url: child.url });
+  assert.deepEqual(opened, { tabId: child.id, opened: true, shared: true, grouped: false }, 'return the share receipt');
   assert.deepEqual(operations, ['open', 'lookup', 'lookup'], 'look up the child and recheck access before sharing');
   const shared = await control.call(owner, 'browser_list_tabs');
   assert.deepEqual(shared.tabs, [{ tabId, url: tab.url }, { tabId: child.id, url: child.url }], 'share both tabs');
 });
 
 test('a child tab is left unshared after a failed lookup or expired polling window', async (t) => {
-  const { control, ports, state, call, approve, tab } = await fixture(t);
+  const { control, ports, state, call, tab } = await fixture(t);
   const childId = tabId + 1;
   const originalTab = ports.browser.tab;
   ports.browser.openTab = async () => ({ id: childId });
@@ -322,15 +271,14 @@ test('a child tab is left unshared after a failed lookup or expired polling wind
   const lookups = [
     async () => { throw new Error('Tab disappeared'); },
     async () => {
-      state.clock += 4500;
+      state.clock += 30_000;
       return { id: childId, url: 'about:blank', status: 'loading' };
     },
   ];
   for (const lookup of lookups) {
     ports.browser.tab = async (id) => id === childId ? lookup() : originalTab(id);
-    const opened = call('browser_tab', { action: 'open', url: origin + '/child' });
-    await approve();
-    assert.deepEqual(await opened, {
+    const opened = await call('browser_tab', { action: 'open', url: origin + '/child' });
+    assert.deepEqual(opened, {
       tabId: childId,
       opened: true,
       shared: false,
@@ -342,19 +290,21 @@ test('a child tab is left unshared after a failed lookup or expired polling wind
 });
 
 test('opening a child tab rechecks the parent before opening and before committing the grant', async (t) => {
-  const { control, ports, call, approval, approve } = await fixture(t);
+  const { control, ports, call } = await fixture(t);
   const input = { action: 'open', url: origin + '/child' };
   const invalidateParentRefs = () => control.frameChanged({ tabId, frameId: 0, documentId: 'doc-7' });
   ports.browser.openTab = () => assert.fail('The parent changed before opening.');
-  const stale = assert.rejects(
+  let checks = 0;
+  ports.browser.hasAccess = async () => {
+    // The second permission check is the last read of the parent before the tab would open.
+    if (++checks === 2) invalidateParentRefs();
+    return true;
+  };
+  await assert.rejects(
     call('browser_tab', input),
     { message: 'The parent tab changed before the action.' },
-    'reject an approval made against the previous parent refs',
+    'reject a parent whose refs were replaced before opening',
   );
-  const review = await approval();
-  invalidateParentRefs();
-  control.finishApproval(review.id, true);
-  await stale;
 
   const child = { id: tabId + 1, url: input.url, status: 'complete' };
   const originalTab = ports.browser.tab;
@@ -365,14 +315,13 @@ test('opening a child tab rechecks the parent before opening and before committi
     return true;
   };
   ports.browser.groupTab = t.mock.fn();
-  const opened = call('browser_tab', input);
-  await approve();
-  assert.equal((await opened).shared, false, 'leave the child unshared when the parent changes during access');
+  const opened = await call('browser_tab', input);
+  assert.equal(opened.shared, false, 'leave the child unshared when the parent changes during access');
   assert.equal(ports.browser.groupTab.mock.callCount(), 0, 'do not group a child whose grant was interrupted');
 });
 
 test('scroll uses the inspected target on the current document', async (t) => {
-  const { ports, call, snapshot, approve, log } = await fixture(t);
+  const { ports, call, snapshot, log } = await fixture(t);
   const originalRun = ports.browser.runInPage;
   const responses = {
     'scroll-inspect': { label: 'Fixture pane' },
@@ -392,10 +341,8 @@ test('scroll uses the inspected target on the current document', async (t) => {
     'reject a stale scroll reference before probing',
   );
   for (const target of [undefined, ref]) {
-    const scroll = call('browser_scroll', { ...args, ...(target && { ref: target }) });
-    const prompt = await approve();
-    assert.equal(prompt.description, 'Scroll Fixture pane down by 300 pixels', 'describe what was inspected');
-    assert.deepEqual(await scroll, { tabId, dispatched: true }, 'dispatch the approved scroll');
+    const scroll = await call('browser_scroll', { ...args, ...(target && { ref: target }) });
+    assert.deepEqual(scroll, { tabId, dispatched: true }, 'dispatch the scroll');
     assert.deepEqual(log.splice(0), [
       { origin, ref: target, ...args, kind: 'scroll-inspect' },
       { origin, ref: target, ...args, kind: 'scroll', label: 'Fixture pane' },
@@ -404,7 +351,7 @@ test('scroll uses the inspected target on the current document', async (t) => {
 });
 
 test('browser history uses the tab port and keeps sharing across origins', async (t) => {
-  const { ports, call, snapshot, approve, tab, control, log } = await fixture(t);
+  const { ports, call, snapshot, tab, control, log } = await fixture(t);
   const elsewhere = 'https://elsewhere.test/previous';
   const history = [
     ['back', 'goBack', elsewhere],
@@ -412,16 +359,12 @@ test('browser history uses the tab port and keeps sharing across origins', async
     ['reload', 'reload', tab.url],
   ];
   for (const [direction, method, landed] of history) {
-    const from = tab.url;
     ports.browser[method] = t.mock.fn(async (id) => {
       assert.equal(id, tabId);
       tab.url = landed;
     });
     const ref = await snapshot();
-    const pending = call('browser_history', { direction });
-    const prompt = await approve();
-    assert.equal(prompt.description, direction === 'reload' ? 'Reload ' + from : `Go ${direction} from ${from}`);
-    assert.equal((await pending).dispatched, true);
+    assert.equal((await call('browser_history', { direction })).dispatched, true);
     assert.equal(ports.browser[method].mock.callCount(), 1);
     assert.deepEqual((await control.call(owner, 'browser_list_tabs')).tabs, [{ tabId, url: landed }]);
     await assert.rejects(call('browser_element', { ref }), /Stale/);
@@ -429,13 +372,13 @@ test('browser history uses the tab port and keeps sharing across origins', async
   assert.deepEqual(log, [], 'use no history probes in the page');
 });
 
-test('batches omit oversized observations and stop when a pending write has an uncertain receipt', async (t) => {
-  const { state, control, snapshot, approve, log } = await fixture(t);
+test('batches retain oversized observations and stop when a pending write has an uncertain receipt', async (t) => {
+  const { state, control, snapshot, log } = await fixture(t);
   const ref = await snapshot();
   state.findOversize = true;
   state.actError = new Error('Fixture transport disconnected');
   const checkpoints = [];
-  const batch = control.call(owner, 'browser_batch', {
+  const result = await control.call(owner, 'browser_batch', {
     args: { steps: [
       { name: 'browser_find', arguments: { tabId, query: 'a' } },
       { name: 'browser_click', arguments: { tabId, ref } },
@@ -443,46 +386,51 @@ test('batches omit oversized observations and stop when a pending write has an u
     ] },
     checkpoint: (progress, entry) => checkpoints.push([progress, entry]),
   });
-  await approve();
-  const result = await batch;
   assert.equal(result.complete, false);
-  assert.deepEqual(result.entries[0], { name: 'browser_find', omitted: true, tabId });
+  const [find] = result.entries;
+  assert.equal(find.name, 'browser_find');
+  assert.equal(find.omitted, true);
+  assert.equal(find.tabId, tabId);
+  assert.equal(find.result.omitted, true);
+  assert.equal(find.result.tabId, tabId);
+  assert.equal(find.result.untrustedPageContent, true);
+  const recovered = await control.call(owner, 'browser_artifact', {
+    args: { action: 'read', fileId: find.result.file.fileId, maxChars: 256 * 1024 },
+  });
+  const original = await control.call(owner, 'browser_find', { args: { tabId, query: 'a' } });
+  assert.deepEqual(JSON.parse(recovered.text), original);
+  assert.ok(Buffer.byteLength(JSON.stringify(find.result)) <= 128 * 1024);
   assert.equal(result.entries[1].result.dispatched, 'unknown');
   assert.equal(result.status, 'inspect_before_continuing');
   assert.equal(log.filter(({ kind }) => kind === 'act').length, 1);
-  assert.deepEqual(checkpoints, [[1, result.entries[0]], [2, result.entries[1]]]);
+  assert.deepEqual(checkpoints, [[1, { name: find.name, result: find.result }], [2, result.entries[1]]]);
 });
 
-for (const outcome of ['decline', 'cancel']) {
-  test(`batch checkpoints only completed steps before a second-step ${outcome}`, async (t) => {
-    const { tab, control, snapshot, approve, approval, log } = await fixture(t);
-    const ref = await snapshot();
-    const click = { name: 'browser_click', arguments: { tabId, ref } };
-    const type = { name: 'browser_type', arguments: { tabId, ref, text: 'fixture' } };
-    const signal = new AbortController();
-    const checkpoints = [];
-    const batch = control.call(owner, 'browser_batch', {
-      args: { steps: [click, type, click] }, signal: signal.signal, checkpoint: (progress, entry) => checkpoints.push([progress, entry]),
-    });
-    await approve();
-    assert.match((await approval()).description, /Replace text/);
-    const entries = [{ name: click.name, result: { tabId, action: 'click', dispatched: true } }];
-    assert.deepEqual(checkpoints, [[1, entries[0]]]);
-    if (outcome === 'cancel') signal.abort();
-    else await approve(false);
-    assert.deepEqual(await batch, { complete: false, entries, failedTool: type.name,
-      error: 'Action declined, cancelled, or timed out.' });
-    assert.deepEqual(checkpoints, [[1, entries[0]]]);
-    assert.deepEqual(control.stateFor(owner, tab).approvals, []);
-    assert.equal(log.filter(({ kind }) => kind === 'act').length, 1);
+test('batch checkpoints only completed steps before a second-step cancellation', async (t) => {
+  const { control, snapshot, log, ports } = await fixture(t);
+  const ref = await snapshot();
+  const click = { name: 'browser_click', arguments: { tabId, ref } };
+  const type = { name: 'browser_type', arguments: { tabId, ref, text: 'fixture' } };
+  const signal = new AbortController();
+  const run = ports.browser.runInPage;
+  let inspects = 0;
+  ports.browser.runInPage = async (id, documentId, operation) => {
+    if (operation.kind === 'inspect' && ++inspects === 2) signal.abort(new Error('Cancelled'));
+    return run(id, documentId, operation);
+  };
+  const checkpoints = [];
+  const result = await control.call(owner, 'browser_batch', {
+    args: { steps: [click, type, click] }, signal: signal.signal, checkpoint: (progress, entry) => checkpoints.push([progress, entry]),
   });
-}
+  const entries = [{ name: click.name, result: { tabId, action: 'click', dispatched: true } }];
+  assert.deepEqual(result, { complete: false, entries, failedTool: type.name, error: 'Cancelled' });
+  assert.deepEqual(checkpoints, [[1, entries[0]]]);
+  assert.equal(log.filter(({ kind }) => kind === 'act').length, 1);
+});
 
 test('batches checkpoint a stopping receipt and leave later steps untouched', async () => {
   for (const [name, result] of [
     ['browser_check', { checked: false }],
-    ['browser_navigate', { dispatched: true }],
-    ['browser_history', { dispatched: true }],
     ['browser_click', { dispatched: 'queued' }],
     ['browser_wait', { conditionMet: false }],
     ['browser_click', { requiresDialog: true }],
@@ -492,7 +440,7 @@ test('batches checkpoint a stopping receipt and leave later steps untouched', as
     const checkpoints = [];
     const run = async (name) => { visited.push(name); return result; };
     const entries = [{ name, result }];
-    assert.deepEqual(await batch(run, [step, step], { checkpoint: (progress, entry) => checkpoints.push([progress, entry]) }),
+    assert.deepEqual(await batch({ now: Date.now }, owner, { run, steps: [step, step], checkpoint: (progress, entry) => checkpoints.push([progress, entry]) }),
       { complete: false, entries, status: 'inspect_before_continuing' });
     assert.deepEqual(visited, [name]);
     assert.deepEqual(checkpoints, [[1, entries[0]]]);

@@ -1,23 +1,37 @@
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
-import { chmod, lstat, mkdir } from 'node:fs/promises';
+import { chmod, lstat, mkdir, unlink } from 'node:fs/promises';
 import net from 'node:net';
 import path from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { fitsMessage, fitToolReply } from '../protocol/replies.js';
+import { developerEvent } from '../protocol/developer-events.js';
+import { developerEventWriter } from './developer-events.mjs';
 import { readToolFailure, toolFailures } from '../protocol/errors.js';
 import { bridgeVersion } from '../protocol/tools.js';
-import { callWorkUnits, validatePlatformCall } from '../protocol/capabilities.js';
-import { callWorkUnitMs, defaultInboxWaitMs, maxCompoundReceiptBytes, maxTimerDelayMs } from '../protocol/limits.js';
+import { versionNote } from './version-mismatch.mjs';
+import {
+  browserSelectionError,
+  companionTools,
+  callWorkUnits,
+  validatePlatformCall,
+} from '../protocol/capabilities.js';
+import {
+  callWorkUnitMs,
+  defaultInboxWaitMs,
+  pdfFetchMs,
+  pdfReadMs,
+  maxCompoundReceiptBytes,
+  maxTimerDelayMs,
+} from '../protocol/limits.js';
 import { targetPlatform } from './registration/targets.mjs';
 import { socketPath } from './registration/socket-path.mjs';
+import { createKeychain } from './keychain.mjs';
 import { sendFiles } from './upload.mjs';
 import { encodeMessage, readMessages } from './wire.mjs';
 
 export { socketPath } from './registration/socket-path.mjs';
 
-const maxClients = 16;
-const maxPending = 12;
 const timeoutError = 'The browser call timed out. Inspect the page before retrying an action.';
 const partialTimeoutError = 'The browser call timed out. Delivery of the in-flight step is uncertain. Inspect the page before retrying.';
 
@@ -43,7 +57,7 @@ function receiveClientRequest(request, client, bridge) {
   if (request?.type !== 'call' || typeof request.id !== 'string' || client.requests.has(request.id)) return;
   let args;
   try {
-    if (client.requests.size >= maxPending) throw new Error('Too many pending browser tool calls.');
+    if (companionTools.has(request.name)) throw new Error(browserSelectionError);
     args = validatePlatformCall(bridge.platform, request.name, request.args);
   } catch (error) {
     response(client.connection, { id: request.id, error: error.message });
@@ -54,12 +68,21 @@ function receiveClientRequest(request, client, bridge) {
 
 function requestedDuration(name, args) {
   if (name === 'browser_chat_inbox') return args.waitMs ?? defaultInboxWaitMs;
-  if (name === 'browser_wait') return args.timeoutMs ?? 0;
+  if (['browser_wait', 'browser_extract', 'browser_evaluate'].includes(name)) return args.timeoutMs ?? 0;
+  // The typing driver sends one event sequence per code point and pauses only between characters.
+  if (name === 'browser_keyboard' && args.pacing) return ([...args.text].length - 1) * args.pacing;
   if (name === 'browser_diagnostics') return args.durationMs ?? 0;
   if (name === 'browser_batch') {
     return args.steps.reduce((total, step) => total + requestedDuration(step.name, step.arguments), 0);
   }
-  return 0;
+  return pdfDuration(name, args);
+}
+
+// A tab can show a very large PDF, which takes minutes to fetch and read.
+function pdfDuration(name, args) {
+  const pdfMs = pdfFetchMs + pdfReadMs;
+  if (name === 'browser_page_text') return pdfMs;
+  return name === 'browser_open' && args.read ? (args.urls?.length ?? 1) * pdfMs : 0;
 }
 
 function armDeadline(id, remaining, bridge) {
@@ -71,6 +94,38 @@ function armDeadline(id, remaining, bridge) {
     : setTimer(() => expireCall(id, bridge), remaining);
 }
 
+const callSteps = (name, args) =>
+  name === 'browser_batch' ? args.steps.map((step) => ({ name: step.name, args: step.arguments })) : [{ name, args }];
+
+const waitsForPerson = ({ name, args }) => name === 'browser_handoff' && args.action === 'wait';
+
+const uploadPaths = ({ name, args }) => (name === 'browser_upload' && args.paths) || [];
+
+// A human handoff may take longer than the ordinary browser tool deadline, so it has none.
+function callBudget(name, args) {
+  if (callSteps(name, args).some(waitsForPerson)) return Infinity;
+  // Leave room for every requested wait before applying the stalled-companion deadline.
+  return callWorkUnits(name, args) * callWorkUnitMs + requestedDuration(name, args);
+}
+
+// No call can stall while a card waits for the person. Each gets its full time again afterwards.
+function holdDeadlines({ waiting }, bridge) {
+  for (const [id, call] of bridge.pending) {
+    if (call.budget === Infinity) continue;
+    bridge.clearTimer(call.timer);
+    call.deadline = waiting ? Infinity : bridge.now() + call.budget;
+    if (!waiting) armDeadline(id, call.budget, bridge);
+  }
+}
+
+// Calls on one tab take turns, so a later call also has the time of those ahead of it.
+function queuedMs({ tabId }, client, { pending }) {
+  if (tabId === undefined) return 0;
+  const ahead = [...client.requests.values()].map((id) => pending.get(id));
+  const sameTab = ahead.filter((call) => call.args.tabId === tabId && call.budget !== Infinity);
+  return Math.max(0, ...sameTab.map(({ budget }) => budget));
+}
+
 function acceptCall({ requestId, name, args }, client, bridge) {
   const { now, pending, post } = bridge;
   const id = randomUUID();
@@ -80,25 +135,38 @@ function acceptCall({ requestId, name, args }, client, bridge) {
     response(client.connection, { id: requestId, error: 'The browser request exceeds the companion message size limit.' });
     return;
   }
-  // Leave room for every requested wait before applying the stalled-companion deadline.
-  const budget = callWorkUnits(name, args) * callWorkUnitMs + requestedDuration(name, args);
-  const call = { requestId, client, name, args, deadline: now() + budget, entries: [] };
+  const budget = callBudget(name, args) + queuedMs(args, client, bridge);
+  const call = { requestId, client, name, args, budget, deadline: now() + budget, entries: [] };
   pending.set(id, call);
   client.requests.set(requestId, id);
-  // A human handoff may take longer than the ordinary browser tool deadline.
-  if (name === 'browser_handoff' && args.action === 'wait') call.deadline = Infinity;
-  else armDeadline(id, budget, bridge);
-  if (name === 'browser_upload' && args.paths) void forwardUpload(message, call, bridge);
+  if (budget !== Infinity) armDeadline(id, budget, bridge);
+  const paths = callSteps(name, args).flatMap(uploadPaths);
+  if (paths.length) void forwardUpload(message, { paths, call }, bridge);
   else post(message);
 }
 
+// A large upload keeps its call alive while its pieces keep moving.
+function restartDeadline(id, call, bridge) {
+  // Waiting for a person has no deadline, and arriving pieces must not give it one.
+  if (call.deadline === Infinity) return;
+  const { now, clearTimer } = bridge;
+  clearTimer(call.timer);
+  call.deadline = now() + call.budget;
+  // A call that ended meanwhile has left the pending map, so no new timer is set for it.
+  armDeadline(id, call.budget, bridge);
+}
+
 // Local files travel ahead of the call in chunks, and the extension reassembles them by call ID.
-async function forwardUpload(message, call, bridge) {
-  const { id, owner, args } = message;
+async function forwardUpload(message, { paths, call }, bridge) {
+  const { id, owner } = message;
+  call.upload = new AbortController();
   const isLive = () => bridge.pending.get(id) === call;
   try {
-    const send = (part) => bridge.send({ ...part, owner, id });
-    if ((await sendFiles(args.paths, { isLive, send, open: bridge.open })) && isLive()) bridge.post(message);
+    const send = async (part) => {
+      await bridge.send({ ...part, owner, id }, call.upload.signal);
+      restartDeadline(id, call, bridge);
+    };
+    if ((await sendFiles(paths, { isLive, send, open: bridge.open })) && isLive()) bridge.post(message);
   } catch (error) {
     if (!isLive()) return;
     cancelCall(id, bridge);
@@ -110,6 +178,7 @@ function retireCall(id, { pending, clearTimer }) {
   const call = pending.get(id);
   if (!call) return;
   pending.delete(id);
+  call.upload?.abort();
   call.client.requests.delete(call.requestId);
   clearTimer(call.timer);
   return call;
@@ -154,6 +223,11 @@ function bindClients(state, clients, bridge) {
   return function acceptClient(connection) {
     state.connections.add(connection);
     let client;
+    let closing = false;
+    function end(message) {
+      closing = true;
+      connection.end(encodeMessage(message));
+    }
     connection.once('close', () => {
       state.connections.delete(connection);
       if (client) drop(client);
@@ -161,17 +235,19 @@ function bindClients(state, clients, bridge) {
     readMessages(connection, {
       onError: () => connection.destroy(),
       onMessage(request) {
+        if (closing) return;
         if (client) return receiveClientRequest(request, client, bridge);
         if (request?.type === 'probe') {
-          connection.end(encodeMessage({ type: 'presence', version: bridgeVersion, ready: state.ready }));
+          end({ type: 'presence', version: bridgeVersion, ready: state.ready });
           return;
         }
         if (request?.type !== 'session' && request?.type !== 'call') return;
-        if (!state.ready || clients.size >= maxClients) {
-          connection.end(encodeMessage({ type: 'unavailable', error: 'The Ainsep extension is not ready for another session.' }));
+        if (!state.ready) {
+          end({ type: 'unavailable', error: 'The Ainsep extension is not ready for another session.' });
           return;
         }
-        client = { owner: randomUUID(), connection, requests: new Map() };
+        const notify = developerEventWriter(connection, (event) => response(connection, event));
+        client = { owner: randomUUID(), connection, end, requests: new Map(), notify };
         clients.set(client.owner, client);
         post({ type: 'session-start', owner: client.owner, label: request.label });
         receiveClientRequest(request, client, bridge);
@@ -207,7 +283,7 @@ function matchesFormEntry(entry, field) {
   const { dispatched, observed, checked } = entry;
   return [true, false, 'queued', 'unknown'].includes(dispatched)
     && (observed === undefined || typeof observed === 'string')
-    && (checked === undefined || typeof checked === 'boolean')
+    && (checked === undefined || checked === null || typeof checked === 'boolean')
     && Object.keys(entry).every((key) => ['field', 'dispatched', 'observed', 'checked'].includes(key))
     && Buffer.byteLength(JSON.stringify(entry)) <= maxCompoundReceiptBytes;
 }
@@ -247,46 +323,154 @@ function receiveNativeReply(message, bridge) {
   }
   if (bridge.now() >= call.deadline) return expireCall(id, bridge);
   if (type === 'checkpoint') return;
+  if (!matchesTransition(call, message)) return;
   retireCall(id, bridge);
-  const errorDetails = readToolFailure(message.errorDetails);
-  response(call.client.connection, fitToolReply({
-    id: call.requestId, result: message.result, error: message.error, errorDetails,
-  }));
+  forwardResult(call, message, bridge);
 }
 
-function receiveNativeMessage(message, { state, clients, bridge, close }) {
-  if (message?.type === 'ready') {
-    if (message.version === bridgeVersion) {
-      state.ready = true;
-      bridge.post({ type: 'ready-confirmed', version: bridgeVersion });
-    } else close();
+function matchesTransition(call, { transition, owner }) {
+  return transition === undefined || (transition === true && owner === call.client.owner);
+}
+
+function forwardResult(call, message, bridge) {
+  const { connection, owner } = call.client;
+  const errorDetails = readToolFailure(message.errorDetails);
+  const reply = fitToolReply({ id: call.requestId, result: message.result, error: message.error, errorDetails });
+  if (message.transition !== true) return response(connection, reply);
+  connection.write(encodeMessage(reply), (error) => {
+    if (!error) bridge.post({ type: 'result-forwarded', id: message.id, owner });
+  });
+}
+
+function receiveReady({ version }, { state, bridge, close, note }) {
+  if (version !== bridgeVersion) {
+    note.write(version);
+    return close();
+  }
+  note.clear();
+  state.ready = true;
+  bridge.post({ type: 'ready-confirmed', version: bridgeVersion });
+}
+
+function receiveNativeMessage(message, context) {
+  const { clients, bridge } = context;
+  if (message?.type === 'ready') return receiveReady(message, context);
+  if (message?.type === 'session-stop') closeClient(clients, message, bridge);
+  if (message?.type === 'result' || message?.type === 'checkpoint') receiveNativeReply(message, bridge);
+  if (message?.type === 'approvals') holdDeadlines(message, bridge);
+}
+
+function receiveNativeTraffic(message, context) {
+  const { clients, bridge, keychain } = context;
+  // Key storage answers only the extension. Socket clients have no route to this stream.
+  if (message?.type === 'secret') return void keychain.handle(message).then(bridge.post);
+  if (message?.type === 'developer-event') {
+    const event = developerEvent(message);
+    if (event) clients.get(message.owner)?.notify(event);
     return;
   }
-  if (sessionClosures.has(message?.type)) closeClient(clients, message, bridge);
-  if (message?.type === 'result' || message?.type === 'checkpoint') receiveNativeReply(message, bridge);
+  receiveNativeMessage(message, context);
 }
 
-const sessionClosures = new Map([
-  ['session-rejected', 'The browser has too many sessions.'],
-  ['session-stop', 'The user stopped this browser session.'],
-]);
-
-function closeClient(clients, { type, owner }, bridge) {
+function closeClient(clients, { owner }, bridge) {
   const client = clients.get(owner);
   if (!client) return;
-  const error = sessionClosures.get(type);
   for (const id of client.requests.values()) retireCall(id, bridge);
-  client.connection.end(encodeMessage({ type: 'unavailable', error }));
+  client.end({ type: 'unavailable', error: 'This browser session was stopped.' });
+}
+
+function listenOnce(server, socket) {
+  return new Promise((resolve, reject) => {
+    function onListening() {
+      server.off('error', onError);
+      resolve();
+    }
+
+    function onError(error) {
+      server.off('listening', onListening);
+      reject(error);
+    }
+
+    server.once('listening', onListening);
+    server.once('error', onError);
+    server.listen(socket);
+  });
+}
+
+async function statSocket(path) {
+  try {
+    return await lstat(path, { bigint: true });
+  } catch (error) {
+    if (error.code === 'ENOENT') return null;
+    throw error;
+  }
+}
+
+/** @returns {Promise<'live' | 'stale' | 'missing'>} */
+function probeSocket(path, confirmListener) {
+  return new Promise((resolve) => {
+    const probe = net.createConnection(path);
+
+    function finish(result) {
+      probe.off('connect', onConnect);
+      probe.off('error', onError);
+      probe.destroy();
+      resolve(result);
+    }
+
+    function onConnect() {
+      confirmListener();
+      finish('live');
+    }
+
+    function onError(error) {
+      if (error.code === 'ECONNREFUSED') finish('stale');
+      else if (error.code === 'ENOENT') finish('missing');
+      else finish('live');
+    }
+
+    // A reset can arrive while the probe is closing.
+    probe.on('error', () => {});
+    probe.once('error', onError);
+    probe.once('connect', onConnect);
+  });
+}
+
+function sameSocket(before, after) {
+  return after?.isSocket() && after.dev === before.dev && after.ino === before.ino && after.ctimeNs === before.ctimeNs;
+}
+
+async function reclaimStaleSocket(path, confirmListener) {
+  const before = await statSocket(path);
+  if (!before) return 'retry';
+  if (!before.isSocket()) throw new Error(`The path ${path} exists and is not a companion socket.`);
+
+  const result = await probeSocket(path, confirmListener);
+  if (result === 'live') return 'live';
+  if (result === 'missing') return 'retry';
+
+  // A different process may have replaced the path since the refused connection.
+  if (!sameSocket(before, await statSocket(path))) return 'live';
+  try {
+    await unlink(path);
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+  }
+  return 'retry';
 }
 
 async function listen(server, socket, close) {
-  await new Promise((resolve, reject) => {
-    server.once('error', reject);
-    server.listen(socket, () => {
-      server.off('error', reject);
-      resolve();
+  try {
+    await listenOnce(server, socket);
+  } catch (error) {
+    if (error.code !== 'EADDRINUSE') throw error;
+    // Only a successful connection confirms a listener for the CLI diagnostic.
+    const result = await reclaimStaleSocket(socket, () => {
+      error.companionListening = true;
     });
-  });
+    if (result === 'live') throw error;
+    await listenOnce(server, socket);
+  }
   server.on('error', close);
   try { await chmod(socket, 0o600); } catch (error) { close(); throw error; }
 }
@@ -305,6 +489,7 @@ async function listen(server, socket, close) {
 /**
  * @param {CompanionEndpointOptions & {
  *   open?: Parameters<typeof sendFiles>[1]['open'],
+ *   keychain?: ReturnType<typeof createKeychain>,
  *   onClose?: () => void,
  *   now?: () => number,
  *   setTimeout?: typeof setTimeout,
@@ -313,16 +498,17 @@ async function listen(server, socket, close) {
  */
 export async function startCompanion({ input = process.stdin, output = process.stdout, profile, browser = 'chrome',
   socketDirectory, socket = socketPath(profile, socketDirectory, browser), onClose = () => {},
-  now = () => performance.now(), setTimeout: setTimer = setTimeout, clearTimeout: clearTimer = clearTimeout, open } = {}) {
+  now = () => performance.now(), setTimeout: setTimer = setTimeout, clearTimeout: clearTimer = clearTimeout, open,
+  keychain = createKeychain() } = {}) {
   const platform = targetPlatform(browser);
   await verifyDirectory(socket);
   const clients = new Map();
   const state = { ready: false, connections: new Set() };
   let closed = false;
-  const post = (message) => response(output, message, true);
+  const post = (message) => closed || response(output, message, true);
   // Waiting for the browser to drain stdout keeps a large file from piling up in memory.
-  const send = async (message) => {
-    if (!post(message)) await once(output, 'drain');
+  const send = async (message, signal) => {
+    if (!post(message)) await once(output, 'drain', { signal });
   };
   const bridge = { platform, pending: new Map(), post, send, open, now, setTimer, clearTimer };
 
@@ -331,18 +517,20 @@ export async function startCompanion({ input = process.stdin, output = process.s
   function close() {
     if (closed) return;
     closed = true;
+    for (const id of bridge.pending.keys()) retireCall(id, bridge);
     for (const connection of state.connections) connection.destroy();
     server.close(onClose);
   }
 
   await listen(server, socket, close);
   input.once('end', close);
-  output.once('error', close);
+  output.on('error', close);
+  output.once('close', close);
   readMessages(input, {
     native: true,
     onError: close,
-    onMessage: (message) => receiveNativeMessage(message, { state, clients, bridge, close }),
+    onMessage: (message) => receiveNativeTraffic(message, { state, clients, bridge, close, keychain, note: versionNote(socket) }),
   });
-  post({ type: 'hello', version: bridgeVersion, confirmsReady: true });
+  post({ type: 'hello', version: bridgeVersion, confirmsReady: true, keychain: keychain.available });
   return { close };
 }

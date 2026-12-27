@@ -1,10 +1,8 @@
-import { createGifEncoder } from '../visual/gif.js';
+import { createGifEncoder, gifEdge } from '../visual/gif.js';
 import { clipCaption, drawVisualOverlays } from '../visual/visual-overlays.js';
 
-// Match the sidebar's clip resolution, bitrate and storage budget.
-const gifEdge = 260;
+// Match the sidebar's clip bitrate.
 const webmBitrate = 640_000;
-const maxClipBytes = 12 * 1024 * 1024;
 // GIF delays are measured in centiseconds, so 100 matches the one-second sampling interval.
 const gifDelay = 100;
 
@@ -38,19 +36,16 @@ function webmEncoder(canvas, MediaRecorder) {
   const chunks = [];
   const done = Promise.withResolvers();
   const recorder = new MediaRecorder(stream, { mimeType: 'video/webm', videoBitsPerSecond: webmBitrate });
-  let bytes = 0;
   recorder.ondataavailable = ({ data }) => {
     chunks.push(data);
-    bytes += data.size;
   };
   recorder.onstop = () => done.resolve(new Blob(chunks, { type: 'video/webm' }));
   recorder.onerror = () => done.reject(new Error('The WebM encoder stopped.'));
   done.promise.catch(() => {});
-  // Request chunks every second so the existing clip budget can be checked as it grows.
+  // Request chunks every second so a long clip leaves the encoder's buffer as it records.
   recorder.start(1000);
   return {
     sample() {
-      if (bytes >= maxClipBytes) throw new Error('Clip reached its size limit.');
       track.requestFrame();
     },
     async finish() {
@@ -92,13 +87,19 @@ async function finishMedia(clip) {
   return blob;
 }
 
+function verifyRecovery(clip, input) {
+  if (!clip?.sessionKey || clip.sessionKey !== input?.sessionKey) {
+    throw new Error('No recording with this ID belongs to this session.');
+  }
+}
+
 export function createClipEncoder(ports) {
   const clips = new Map();
 
   async function finish(id, clip) {
     if (!clip.finished) {
       // Keep the encoded blob for repeat exports. Encoder resources and URLs have separate lifetimes.
-      clip = { finished: finishMedia(clip), urls: new Set() };
+      clip = { finished: finishMedia(clip), sessionKey: clip.sessionKey, urls: new Set() };
       clips.set(id, clip);
     }
     const { size: bytes, type: mimeType } = await clip.finished;
@@ -134,6 +135,7 @@ export function createClipEncoder(ports) {
     }
     if (operation === 'discard') return discard(id, clip);
     if (operation === 'revoke') return revoke(clip, url);
+    if (operation === 'recover') verifyRecovery(clip, input);
     if (!clip) throw new Error('The recording encoder was closed.');
     if (operation === 'prepare') return prepare(id, clip);
     if (operation === 'add') {

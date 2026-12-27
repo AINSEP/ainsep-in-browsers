@@ -1,7 +1,7 @@
 [
   {
     "tool": "browser_request_tab",
-    "ui": "Activate the page to share. In the sidebar's Tab sharing requested card, choose Share with MCP session or Transfer to MCP session for the requesting session."
+    "ui": "An agent can start using an open tab by its tabId. To hand over a tab yourself, activate the page to share. In the sidebar's Tab sharing requested card, choose Share with MCP session or Transfer to MCP session for the requesting session."
   },
   {
     "tool": "browser_open",
@@ -9,15 +9,15 @@
   },
   {
     "tool": "browser_list_tabs",
-    "reason": "The sidebar shows ownership for the current tab under Settings > Current tab. It has no combined list of tabs shared with a session."
+    "reason": "The Agents view shows tabs shared with each agent and their site icons. Settings > Current tab shows the ownership of the tab the user is looking at. That tab is marked active in the open-tab tool list. The browser's own tab strip and tab search show every open tab."
   },
   {
     "tool": "browser_chat_inbox",
-    "reason": "The MCP inbox remains available, but the Chat composer is disabled and cannot send new messages."
+    "ui": "Use Send selection, Pick element or Send page picture on an agent card. The page context menu also sends selected text, elements or pictures. The Agents view delivers the content. The Chat composer talks to a saved model, not to a connected agent."
   },
   {
     "tool": "browser_chat_reply",
-    "reason": "The MCP tool can store replies in the window transcript, but the sidebar does not display them while Chat is disabled. The Agents tab shows live browser steps."
+    "reason": "The MCP tool can store replies in the window transcript, which the sidebar shows only while Chat is on with a saved model key. The Agents tab shows live browser steps."
   },
   {
     "tool": "browser_snapshot",
@@ -25,15 +25,19 @@
   },
   {
     "tool": "browser_extract",
-    "reason": "Read or copy the titles, text, headings, links, and tables directly from the page. The sidebar has no control for assembling named fields from a page, element, or frame."
+    "reason": "Read or copy the titles, text, headings, links, tables, and records directly from the page. The sidebar has no control for assembling named fields from a page, element, or frame."
   },
   {
     "tool": "browser_click",
-    "ui": "Click, double-click, or right-click the target control directly on the page."
+    "ui": "Click, double-click, right-click or middle-click the target control on the page. Hold Shift, Control, Command or Alt to modify the click. A download started by the page appears in the browser's downloads; the MCP receipt reports its path and size when available and gives a watch ID for delayed starts."
+  },
+  {
+    "tool": "browser_dismiss",
+    "ui": "Use the cookie banner or overlay controls on the page to decline, accept or close it."
   },
   {
     "tool": "browser_type",
-    "ui": "Focus the text field, select its contents, and type the replacement without submitting the form."
+    "ui": "Focus the text field or editor, select its contents or go to the end, and type or paste text. Press Enter afterward when the field calls for it."
   },
   {
     "tool": "browser_press",
@@ -45,11 +49,11 @@
   },
   {
     "tool": "browser_history",
-    "ui": "Use the browser's Back, Forward, or Reload button in the shared tab. Open sidebar Activity for saved task history."
+    "ui": "Use tab navigation controls, sidebar Activity, browser History or the browser’s bookmark manager."
   },
   {
     "tool": "browser_select",
-    "ui": "Open the dropdown on the page and select the option by its displayed label."
+    "ui": "Open the dropdown on the page and select the option by its displayed label, or open the calendar and select the day. In a multiple-choice list, hold Command or Control to select several options."
   },
   {
     "tool": "browser_fill_form",
@@ -65,15 +69,19 @@
   },
   {
     "tool": "browser_upload",
-    "ui": "Choose files in the page’s file picker. The sidebar’s Attach files control can stage files for the agent."
+    "ui": "Choose files in the page’s file picker, or drag them from the desktop onto the page’s drop area. The sidebar’s Attach files control can stage files for the agent."
+  },
+  {
+    "tool": "browser_artifact",
+    "reason": "The sidebar shows staged attachment names under Settings > Current tab. Listing, reading or formatting saved download, extraction and attachment artifacts has no sidebar control. MCP can also compare two retained masked screenshots."
   },
   {
     "tool": "browser_screenshot",
-    "ui": "In Chrome, share the tab with the sidebar, choose Settings > Current tab > Screenshot to see the masked viewport image there. Choose Download screenshot to save it. Region, element, and full-page capture have no dedicated sidebar controls."
+    "ui": "In Chrome, share the tab with the sidebar, choose Settings > Current tab > Screenshot to see the masked viewport image there. Choose Download screenshot to save it. Region, element, full-page capture, change outlines and encoding options have no dedicated sidebar controls."
   },
   {
     "tool": "browser_pointer",
-    "ui": "On the live page, move the pointer to the location shown in the screenshot and click, double-click, right-click, hover, or drag directly."
+    "ui": "On the live page, move the pointer to the location shown in the screenshot and click, double-click, right-click, middle-click, hover or drag directly, with modifier keys when needed."
   },
   {
     "tool": "browser_record",
@@ -81,7 +89,11 @@
   },
   {
     "tool": "browser_shortcuts",
-    "ui": "Open Settings > Shortcuts and workflows to save prompts, edit or delete shortcuts, and replay workflows. Run saved prompts from a connected MCP client while sidebar Chat is disabled."
+    "ui": "Use the sidebar to create and schedule page checks, record workflows, and run saved shortcuts."
+  },
+  {
+    "tool": "browser_settings",
+    "ui": "Use Settings for the companion profile, language, appearance and desktop alerts, the main tabs, and the Follow and Stop buttons in the Agents view. Use browser_settings to give the session’s activity groups a custom title."
   },
   {
     "tool": "list_connected_browsers",
@@ -97,7 +109,7 @@
   },
   {
     "tool": "browser_handoff",
-    "ui": "When the session requests a handoff, read the Your input is needed card, complete the step in the active tab, then choose Continue. The card is the visible indication that the tab is paused. Whole-task pause and resume remain MCP controls while sidebar Chat is disabled."
+    "ui": "When the session requests a handoff, read the Your input is needed card, complete the step in the active tab, then choose Continue. The card is the visible indication that the tab is paused. Desktop alerts for requests and finished tasks start on. When alerts are off, choose Enable alerts in the card or in Settings. Pausing and resuming an agent’s whole task remain MCP controls. The Chat composer can pause its own model task."
   },
   {
     "tool": "browser_navigate",
@@ -121,11 +133,11 @@
   },
   {
     "tool": "browser_element",
-    "ui": "Look at the control and its state directly, or choose Inspect in the sidebar for its role and label. Hover over a link to see its destination in the browser. Reopen Inspect to refresh the outline after navigating or when a control changes."
+    "ui": "Look at the control and its state directly, or choose Inspect in the sidebar for its role and label. Hover over a link to see its destination in the browser. Reopen Inspect to refresh the outline after navigating or when a control changes. Use the computed styles panel or the element inspector outline."
   },
   {
     "tool": "browser_wait",
-    "ui": "Watch the page for the control or text to appear, disappear or become enabled. Use Find in page for known text, the address bar for a navigation, the Downloads view for a file, and the Network developer tools for request activity."
+    "ui": "Watch the page for the control or text to appear, disappear or become enabled. Use Find in page for known text, the address bar for a navigation or destination, the Downloads view for a file, and the Network developer tools for request activity."
   },
   {
     "tool": "browser_verify",
@@ -133,7 +145,8 @@
   },
   {
     "tool": "browser_page_metrics",
-    "reason": "The sidebar has no aggregate page metrics view. Browser developer tools expose timing, viewport, and resource information in separate views."
+    "reason": "The sidebar has no aggregate page metrics view. Browser developer tools expose timing, viewport, and resource information in separate views.",
+    "ui": "Use browser Developer Tools to inspect viewport, timing and available Core Web Vitals."
   },
   {
     "tool": "browser_tab",
@@ -145,7 +158,8 @@
   },
   {
     "tool": "browser_diagnostics",
-    "reason": "The sidebar has no control to take a bounded sample of console and network activity. Users can observe these events directly in Chrome's Console and Network developer tools."
+    "reason": "The sidebar has no control to take a bounded sample of console and network activity. Users can observe these events directly in Chrome's Console and Network developer tools.",
+    "ui": "Use the Network, Console and Performance panels in browser Developer Tools."
   },
   {
     "tool": "browser_pdf",
@@ -156,8 +170,12 @@
     "ui": "Open the file's URL to download it, or use Save link as on a link to the file."
   },
   {
+    "tool": "browser_fetch",
+    "reason": "Open the resource in the signed-in browser tab. The MCP tool reads the response without opening a separate page."
+  },
+  {
     "tool": "browser_batch",
-    "reason": "Users can perform the steps in order or replay a saved workflow for supported actions. The sidebar has no control to submit an ad hoc batch of tool reads and writes."
+    "reason": "Users can perform the steps in order or replay a saved workflow for supported actions. The sidebar has no control to submit an ad hoc batch of tool reads and writes. The MCP batch includes forms, coordinate actions, page reads and screenshots."
   },
   {
     "tool": "browser_release_tab",
@@ -165,15 +183,19 @@
   },
   {
     "tool": "browser_evaluate",
-    "ui": "Open the browser's developer tools on the page and run the script in the Console panel."
+    "ui": "Open the browser's developer tools on the page and run the script in the Console panel. The MCP tool can pass an exact ref to the script and retain its complete output."
+  },
+  {
+    "tool": "browser_webmcp",
+    "reason": "Use the site’s controls for its own features. The sidebar does not enumerate or call the native site registrations."
   },
   {
     "tool": "browser_console",
-    "ui": "Open the browser's developer tools on the page and read the Console panel."
+    "ui": "Use the Console panel to watch page messages. Chrome’s Sources panel can add logpoints."
   },
   {
     "tool": "browser_network",
-    "ui": "Open the browser's developer tools on the page and read the Network panel."
+    "ui": "Use the browser’s Network panel to inspect requests and export a HAR. Developer Tools can block requests and override responses where supported."
   },
   {
     "tool": "browser_page_text",
@@ -185,14 +207,30 @@
   },
   {
     "tool": "browser_keyboard",
-    "ui": "Click into the page or field, then press the keys or type the text on the keyboard."
+    "ui": "Click into the page or field, then press the keys or type the text on the keyboard, pacing characters when the page reacts to each key."
   },
   {
     "tool": "browser_mouse",
-    "ui": "Use the mouse or trackpad on the page to click, double-click, right-click, hover, drag or scroll at that position."
+    "ui": "Use the mouse or trackpad on the page to click, double-click, right-click, middle-click, hover, drag or scroll. Press a button and keep it held while moving, then release it."
   },
   {
     "tool": "browser_read_page",
-    "ui": "Open the browser's developer tools on the page and read its accessibility tree in the Accessibility pane or panel."
+    "ui": "Open the browser's developer tools on the page and read its accessibility tree in the Accessibility pane or panel. MCP reads eligible content across open and closed shadow roots."
+  },
+  {
+    "tool": "browser_clipboard",
+    "ui": "Copy text in any app to replace the clipboard, or paste it into a text field to read it."
+  },
+  {
+    "tool": "browser_emulate",
+    "ui": "Use Chrome DevTools Device Toolbar, Sensors, Rendering, Performance and Network controls for emulation."
+  },
+  {
+    "tool": "browser_storage",
+    "ui": "Use Application in Chrome Developer Tools or Storage in Firefox Developer Tools to inspect and edit site storage."
+  },
+  {
+    "tool": "browser_webauthn",
+    "ui": "Use Chrome DevTools WebAuthn to add and manage a virtual test authenticator."
   }
 ]

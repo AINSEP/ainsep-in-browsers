@@ -41,15 +41,15 @@ function assertManifestAccess(browser, manifest, approved) {
 
 for (const browser of ['chrome', 'firefox']) {
   test(`${browser} manifest permissions match the reviewed allowlist`, async () => {
-    const manifest = await generateManifest(extension, browser, version);
+    const manifest = await generateManifest(extension, browser, { version });
     const approved = allowlist[browser];
     for (const key of keys) assertPermissions({ browser, key }, manifest[key] ?? [], approved?.[key]);
     assertManifestAccess(browser, manifest, approved);
   });
 
   test(`${browser} can connect and schedule a retry without requesting a permission`, async () => {
-    const { permissions, optional_permissions } = await generateManifest(extension, browser, version);
-    for (const permission of ['nativeMessaging', 'alarms']) {
+    const { permissions, optional_permissions = [] } = await generateManifest(extension, browser, { version });
+    for (const permission of ['nativeMessaging', 'alarms', 'notifications', 'cookies', 'history', 'bookmarks']) {
       assert.ok(permissions.includes(permission));
       assert.ok(!optional_permissions.includes(permission));
     }

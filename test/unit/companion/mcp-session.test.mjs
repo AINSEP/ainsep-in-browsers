@@ -60,7 +60,7 @@ async function fixture(t, browser = 'chrome', { profile, timing = {} } = {}) {
   const result = (id) => find(() => replies.get(id));
   const request = (id, method, params) => { begin(id, method, params); return result(id); };
   const tool = (id, name, args) => begin(id, 'tools/call', { name, arguments: args });
-  return { start, request, tool, result, send, messages, replies, received, socket };
+  return { start, request, tool, result, send, messages, replies, received, socket, mcp, mcpOut };
 }
 
 test('MCP reports JSON-RPC errors, advertises its platform tools, and rejects invalid calls before they reach the browser', async (t) => {
@@ -105,7 +105,7 @@ test('MCP cancellation, disconnect, and recovery never replay pending writes', a
   tool(2, 'browser_list_tabs', {});
   const first = await find(() => messages.find(({ type }) => type === 'call'));
   await request(2, 'tools/call', { name: 'browser_list_tabs' });
-  assert.match((await result(2)).result.content[0].text, /duplicate request ID/);
+  assert.match((await result(2)).result.content[0].text, /Duplicate request ID/);
   replies.delete(2);
   send({ jsonrpc: '2.0', method: 'notifications/cancelled', params: { requestId: 2 } });
   await find(() => messages.find(({ type, id }) => type === 'cancel' && id === first.id));
@@ -154,6 +154,52 @@ test('MCP reports invalid request shapes and a named offline connection without 
 
 const ref = '00000000-0000-4000-8000-000000000000:1';
 const tabId = 7;
+
+test('MCP progress is opt-in, increases on pending calls, and stops on every terminal path', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const { start, request, result, send, received, messages, mcp } = await fixture(t);
+  const host = await start();
+  await request(1, 'initialize');
+  const calls = [
+    [2, 'browser_wait', { tabId, query: 'Ready', timeoutMs: 90_000 }, 0],
+    [3, 'browser_chat_inbox', { waitMs: 90_000 }, 'inbox'],
+    [4, 'browser_list_tabs', {}, undefined],
+    [5, 'browser_snapshot', { tabId }, { invalid: true }],
+  ];
+  for (const [id, name, args, progressToken] of calls) {
+    send({ jsonrpc: '2.0', id, method: 'tools/call', params: { name, arguments: args, _meta: { progressToken } } });
+  }
+  const forwarded = () => messages.filter(({ type }) => type === 'call');
+  await find(() => forwarded().length === calls.length);
+  const progress = () => received.filter(({ method }) => method === 'notifications/progress').map(({ params }) => params);
+  assert.deepEqual(progress(), []);
+  t.mock.timers.tick(20_000);
+  assert.deepEqual(progress().map(({ progressToken, progress }) => [progressToken, progress]), [[0, 1], ['inbox', 1]]);
+  t.mock.timers.tick(20_000);
+  assert.deepEqual(progress().slice(2).map(({ progressToken, progress }) => [progressToken, progress]), [[0, 2], ['inbox', 2]]);
+  host.reply({ type: 'result', id: forwarded()[0].id, result: { conditionMet: true } });
+  await result(2);
+  send({ jsonrpc: '2.0', method: 'notifications/cancelled', params: { requestId: 3 } });
+  await find(() => messages.some(({ type }) => type === 'cancel'));
+  t.mock.timers.tick(20_000);
+  assert.equal(progress().length, 4);
+
+  const params = { name: 'browser_list_tabs', _meta: { progressToken: 'other' } };
+  send({ jsonrpc: '2.0', id: 6, method: 'tools/call', params });
+  await find(() => forwarded().length === 5);
+  await host.close();
+  await result(6);
+  t.mock.timers.tick(20_000);
+  assert.equal(progress().length, 4);
+
+  await start();
+  send({ jsonrpc: '2.0', id: 7, method: 'tools/call', params });
+  await find(() => forwarded().length === 6);
+  mcp.close();
+  t.mock.timers.tick(20_000);
+  assert.equal(progress().length, 4);
+});
+
 const readStep = { name: 'browser_list_tabs', arguments: {} };
 const clickStep = { name: 'browser_click', arguments: { tabId, ref } };
 const typeStep = { name: 'browser_type', arguments: { tabId, ref, text: 'fixture' } };
@@ -400,7 +446,7 @@ test('the host keeps the latest valid batch prefix and rejects unrelated or inva
       null, { ...next, name: clickStep.name }, { name: typeStep.name, omitted: true, tabId: '7' },
       { name: typeStep.name, omitted: true, other: true }, { name: typeStep.name, omitted: true, tabId, other: true },
       { name: typeStep.name, extra: true, result: {} }, { name: typeStep.name, extra: true },
-      ...[null, true, [], { text: '🌲'.repeat(275) }].map((result) => ({ name: typeStep.name, result })),
+      ...[null, true, [], { text: '🌲'.repeat(32_768) }].map((result) => ({ name: typeStep.name, result })),
     ].map((entry) => checkpoint([...longer, entry])),
   ]) host.reply(message);
   clock.advance(330_000);
@@ -415,7 +461,7 @@ test('invalid form checkpoints cannot replace prior receipts', async (t) => {
   for (const second of [
     { field: 3, dispatched: true }, { field: 2, dispatched: 1 }, { field: 2, dispatched: false, observed: 3 },
     { field: 2, dispatched: true, checked: 'yes' }, { field: 2, dispatched: true, submittedText: 'private' },
-    { field: 2, dispatched: true, observed: '🌲'.repeat(275) },
+    { field: 2, dispatched: true, observed: '🌲'.repeat(32_768) },
   ]) host.reply(checkpoint([formEntry, second]));
   const entries = [formEntry, { field: 2, dispatched: false, checked: true }];
   clock.advance(220_000, false);
@@ -440,11 +486,11 @@ test('a checkpoint arriving at the deadline is included in the single partial re
   assertTerminal(session, true);
 });
 
-test('a batch keeps all eight maximum-size receipts through the companion deadline', async (t) => {
+test('a batch keeps eight receipts that use all of its room through the companion deadline', async (t) => {
   const count = 8;
   const { host, checkpoint, result, clock } = await timedCall(t, 'browser_batch', { args: { steps: Array(count).fill(clickStep) } });
-  const receipt = { text: '🌲'.repeat(272) + 'x' };
-  assert.equal(Buffer.byteLength(JSON.stringify(receipt)), 1100);
+  const receipt = { text: '🌲'.repeat(10_237) + 'x' };
+  assert.equal(Buffer.byteLength(JSON.stringify(receipt)), 40 * 1024);
   const entries = Array(count).fill({ name: clickStep.name, result: receipt });
   for (const [index, entry] of entries.entries()) {
     const message = checkpoint([entry], { progress: index + 1 });
@@ -480,7 +526,7 @@ test('the host refuses an older extension handshake', async (t) => {
   const { start, messages, request } = await fixture(t);
   const host = await start(1);
   await host.closed;
-  assert.deepEqual(messages, [{ type: 'hello', version: bridgeVersion, confirmsReady: true }]);
+  assert.deepEqual(messages, [{ type: 'hello', version: bridgeVersion, confirmsReady: true, keychain: process.platform === 'darwin' }]);
   await request(1, 'initialize');
   assert.match((await request(2, 'tools/call', { name: readStep.name })).result.content[0].text, /connect the local companion/);
 });
@@ -496,7 +542,7 @@ test('a timed-out typed form keeps each validated field outcome', async (t) => {
   host.reply(checkpoint([first, second]));
   for (const invalid of [
     { ...third, field: 4 },
-    { ...third, error: 'x'.repeat(1200) },
+    { ...third, error: 'x'.repeat(200_000) },
     { ...third, error: false },
     { ...third, value: 'unexpected' },
     { field: 3, dispatched: 1, error: 'bad dispatch' },
@@ -568,4 +614,63 @@ test('the native request envelope reports a size error without dropping the conn
   assert.equal(call.name, name);
   host.reply({ type: 'result', id: call.id, result: { dispatched: true } });
   assertStructured(await pending, { dispatched: true });
+});
+
+test('a detached checkbox keeps its unknown state in a timeout checkpoint',async t=>{
+ const {host,checkpoint,result,clock}=await timedCall(t,'browser_fill_form',{args:formArgs});
+ const entries=[formEntry,{field:2,dispatched:true,checked:null}];
+ host.reply(checkpoint(entries,{entries}));
+ clock.advance(220_000);
+ assert.deepEqual((await result(2)).result.structuredContent.entries,entries);
+});
+
+test('MCP delivers validated console events only for its native owner and honors logging level', async (t) => {
+  const { start, request, tool, result, messages, received } = await fixture(t);
+  const host = await start();
+  const initialized = await request(1, 'initialize');
+  assert.deepEqual(initialized.result.capabilities.logging, {});
+  await request(2, 'logging/setLevel', { level: 'error' });
+  assert.equal((await request(3, 'logging/setLevel', { level: 'invalid' })).error.code, -32602);
+  tool(4, 'browser_console', { tabId: 7, action: 'subscribe' });
+  const call = await find(() => messages.find(({ type }) => type === 'call'));
+  const subscriptionId = '12345678-1234-4234-9234-123456789012';
+  const generation = '00000000-0000-4000-8000-000000000000';
+  const event = { type: 'developer-event', tabId: 7, subscriptionId, generation, sequence: 1, owner: call.owner };
+  host.reply({ ...event, owner: 'different-owner', entry: { source: 'page', level: 'error', text: 'wrong' } });
+  host.reply({ ...event, sequence: -1, entry: { source: 'page', level: 'error', text: 'wrong' } });
+  host.reply({ ...event, entry: { source: 'page', level: 'info', text: 'filtered' } });
+  host.reply({ ...event, sequence: 2, entry: { source: 'page', level: 'error', text: 'expected' } });
+  host.reply({ ...event, sequence: 3, gap: true, after: 2 });
+  host.reply({ type: 'result', id: call.id, result: { subscriptionId } });
+  assert.equal((await result(4)).result.structuredContent.subscriptionId, subscriptionId);
+  const logs = received.filter(({ method }) => method === 'notifications/message').map(({ params }) => params);
+  assert.equal(logs.length, 2);
+  assert.equal(logs[0].data.text, 'expected');
+  assert.equal(logs[0].data.browser, 'chrome');
+  assert.equal(logs[1].data.gap, true);
+  assert.equal(logs[1].level, 'error');
+  assert.ok(logs.every(({ data }) => data.untrustedPageContent));
+});
+
+test('MCP discards a malformed unsolicited event on its socket without dropping the pending tool reply', async (t) => {
+  const { request, received, socket, mcp, mcpOut } = await fixture(t);
+  readMessages(mcpOut, { onError: assert.fail, onMessage(message) {
+    if (message.id === 2) mcp.close();
+  } });
+  const server = net.createServer((channel) => readMessages(channel, { onError: assert.fail, onMessage(message) {
+    if (message.type !== 'call') return;
+    const malformed = { type: 'developer-event', tabId: 7, subscriptionId: 'invalid', sequence: 1 };
+    const late = {
+      ...malformed, sequence: 2, subscriptionId: '12345678-1234-4234-9234-123456789012',
+      generation: '00000000-0000-4000-8000-000000000000', entry: { source: 'page', level: 'error', text: 'late' },
+    };
+    const reply = { type: 'result', id: message.id, result: { tabs: [] } };
+    channel.write(Buffer.concat([malformed, reply, late].map((event) => encodeMessage(event))));
+  } }));
+  await new Promise((ready) => server.listen(socket, ready));
+  t.after(() => new Promise((done) => server.close(done)));
+  await request(1, 'initialize');
+  const response = await request(2, 'tools/call', { name: 'browser_list_tabs', arguments: {} });
+  assert.deepEqual(response.result.structuredContent, { tabs: [] });
+  assert.equal(received.some(({ method }) => method === 'notifications/message'), false);
 });

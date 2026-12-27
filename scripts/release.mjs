@@ -55,7 +55,8 @@ async function sharedArchive(staging, { portable, chromeZip, firefoxZip, entries
   const files = [...entries, 'extensions/chrome.zip', 'extensions/firefox.xpi'].sort();
   for (const file of files) await utimes(join(directory, file), epoch, epoch);
   // Use only regular ustar files so the standalone Node bootstrap can read it without system tools.
-  run('tar', ['--format=ustar', '-cf', tar, ...files], { cwd: directory });
+  // BSD tar otherwise inserts AppleDouble metadata records that the standalone installer cannot read.
+  run('tar', ['--format=ustar', '-cf', tar, ...files], { cwd: directory, extraEnv: { COPYFILE_DISABLE: '1' } });
   const bytes = gzipSync(await readFile(tar));
   await writeFile(archive, bytes);
   const digest = createHash('sha256').update(bytes).digest('hex');
@@ -68,7 +69,7 @@ async function smokeArchives(staging, { storeName, localName, testChromium }) {
   run('unzip', ['-q', join(staging, storeName), '-d', installed], { cwd: staging });
   run('unzip', ['-q', join(staging, localName), '-d', portable], { cwd: staging });
   const test = join(portable, 'test/e2e/smoke.mjs');
-  await copyFiles(portable, root, { entries: ['test/e2e/smoke.mjs', 'scripts/test-browser.mjs'] });
+  await copyFiles(portable, root, { entries: ['test/e2e/smoke.mjs', 'test/e2e/sidebar-preferences.mjs', 'test/fixtures/pseudo-language.mjs', 'scripts/test-browser.mjs'] });
   run(process.execPath, [test], {
     cwd: portable,
     extraEnv: { AINSEP_EXTENSION_DIR: installed, AINSEP_CHROME: testChromium },
@@ -131,9 +132,7 @@ async function stagePackages(staging, { version, extensionFiles, companionFiles,
       ...portablePluginFiles,
     ],
   });
-  if (extensionFiles.includes('protocol/tools.js')) {
-    await verifyToolsVersion(extension, version);
-  }
+  await verifyToolsVersion(extension, version);
   return { store, firefox, agent, local };
 }
 

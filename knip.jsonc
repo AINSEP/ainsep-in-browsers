@@ -5,7 +5,7 @@
     "src/{chrome,firefox}/{background,panel}.js",
     "src/chrome/offscreen/downloads.js",
     // Browser adapters serialize these functions for execution in the page.
-    "src/core/page/{page,frame-geometry,page-text}.js",
+    "src/core/page/{page,frame-geometry,page-text,context-pointer}.js",
     "src/chrome/visual/visual-pointer.js",
     "src/companion/ainsep.mjs",
     "apps/chrome-native-host/ainsep.mjs",
@@ -32,5 +32,6 @@
     "scripts/coverage/loader.mjs": ["exports"],
   },
   // scripts/lint-firefox.mjs launches web-ext by its computed executable path.
-  "ignoreDependencies": ["web-ext"],
+  // The package.json override for web-ext's linter refers to the domutils entry.
+  "ignoreDependencies": ["domutils", "web-ext"],
 }

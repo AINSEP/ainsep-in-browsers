@@ -53,3 +53,8 @@ test('manifest generation reads the dev key only for Chrome development builds',
     ],
   );
 });
+
+test('direct generation rejects missing and nonnumeric versions before reading overlays', async () => {
+  for (const version of [undefined, 'dev'])
+    await assert.rejects(generateManifest('/source', 'chrome', { version }), /versioned Manifest V3/);
+});

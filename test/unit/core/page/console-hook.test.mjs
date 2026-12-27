@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { runInNewContext } from 'node:vm';
 import test from 'node:test';
 import { hookPageConsole, relayPageConsole } from '../../../../src/core/page/console-hook.js';
 
@@ -69,7 +70,7 @@ test('the hook reports console calls once and still calls the page console', (t)
       ['error', 'failed 3'],
     ],
   );
-  assert.equal(page.entries[5].text.length, 2000, 'long messages are shortened in the page');
+  assert.equal(page.entries[5].text.length, 2500, 'long messages arrive whole');
   assert.ok(page.entries.every(({ timestamp }) => Number.isFinite(timestamp)));
   assert.deepEqual(
     page.calls.map(([method, self, args]) => [method, self, args.length]),
@@ -84,6 +85,13 @@ test('the hook reports console calls once and still calls the page console', (t)
       ['assert', page.pageConsole, 3],
     ],
   );
+});
+
+test('the hook gives maps and sets their type and size', (t) => {
+  const page = fakePage(t);
+  hookPageConsole(page.eventName);
+  page.pageConsole.log(new Map([['a', 1]]), new Set([1, 2]));
+  assert.equal(page.entries[0].text, 'Map(1) Set(2)');
 });
 
 test('the hook reads the calling script position from a Firefox stack', (t) => {
@@ -175,4 +183,29 @@ test('the relay prefers the browser namespace', (t) => {
   relayPageConsole(eventName, 'fixture-type');
   target.dispatchEvent(new CustomEvent(eventName, { detail: '1' }));
   assert.deepEqual(sent, [{ type: 'fixture-type', entry: 1 }]);
+});
+
+test('console observation tolerates proxies, nested logs and cross-realm errors and stops on request', (t) => {
+  const { eventName, entries, calls, pageConsole, target } = fakePage(t);
+  hookPageConsole(eventName, false);
+  hookPageConsole(eventName);
+  const p = Proxy.revocable({}, {});
+  p.revoke();
+  pageConsole.log(p.proxy);
+  pageConsole.log({
+    toJSON() {
+      pageConsole.info('nested');
+      return 1;
+    },
+  });
+  pageConsole.warn(runInNewContext('new Error("other realm")'));
+  assert.equal(calls.length, 4);
+  assert.equal(entries.length, 2);
+  assert.match(entries[1].text, /other realm/);
+  hookPageConsole(eventName, false);
+  pageConsole.log('silent');
+  target.dispatchEvent(new Event('error'));
+  target.dispatchEvent(new Event('unhandledrejection'));
+  assert.equal(calls.length, 5);
+  assert.equal(entries.length, 2);
 });

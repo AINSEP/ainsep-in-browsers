@@ -2,6 +2,7 @@ import { realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { validateProfileAlias } from '../protocol/profile.js';
+import { firefoxAddonId } from '../protocol/targets.js';
 import { startCompanion } from './companion.mjs';
 import { installPlan, registerBrowsers, registrationPlan, unregisterBrowser } from './install.mjs';
 import { serveMcp } from './mcp.mjs';
@@ -84,7 +85,7 @@ function browserPlans(values, extensionId) {
   }
   const options = registrationOptions({ ...values, browser: undefined });
   return browsers.map((browser) => {
-    const id = browserTarget(browser).platform === 'firefox' ? 'ainsep-in-firefox@ainsep.local' : values['chrome-id'];
+    const id = browserTarget(browser).platform === 'firefox' ? firefoxAddonId : values['chrome-id'];
     return installPlan({ ...options, browser, extensionId: extensionId ?? id, entry: fileURLToPath(import.meta.url) });
   });
 }
@@ -140,7 +141,9 @@ async function locate(args) {
 function launchMcp(args) {
   const { values } = parseArgs({ args, options: browserOptions });
   profile = namedProfile(values.profile);
-  serveMcp({ profile, browser: browserTarget(/** @type {string | undefined} */ (values.browser)).name, socketDirectory: configuredSocketDirectory() });
+  const mcp = serveMcp({ profile, browser: browserTarget(/** @type {string | undefined} */ (values.browser)).name, socketDirectory: configuredSocketDirectory() });
+  process.once('SIGINT', mcp.close);
+  process.once('SIGTERM', mcp.close);
 }
 
 function usage() {
@@ -173,11 +176,12 @@ export function isMain(url) {
 }
 
 export async function main([mode, ...args] = process.argv.slice(2)) {
+  profile = '';
   try {
     await runMode(mode, args);
   } catch (error) {
     const endpoint = profile ? ` for profile “${profile}”` : '';
-    console.error(error.code === 'EADDRINUSE' ? `An Ainsep companion is already listening${endpoint}. Disconnect that companion or choose a different alias.` : error.message);
+    console.error(error.companionListening ? `An Ainsep companion is already listening${endpoint}. Disconnect that companion or choose a different alias.` : error.message);
     process.exitCode = 1;
   }
 }

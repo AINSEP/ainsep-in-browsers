@@ -9,7 +9,7 @@ const tabId = 7;
 const origin = 'https://fixture.test';
 const scope = { tabId, origin, documentId: 'doc' };
 const mainContext = { id: 1, uniqueId: 'main-context', auxData: { frameId: 'root', isDefault: true } };
-const setup = ['attach', 'Page.getFrameTree', 'Runtime.disable', 'Runtime.enable'];
+const setup = ['attach', 'Page.getFrameTree', 'Runtime.enable'];
 
 function fakeChrome(reply = () => ({})) {
   const state = {
@@ -79,8 +79,21 @@ test('evaluation runs once like the DevTools console and returns a primitive as 
     allowUnsafeEvalBlockedByCSP: true,
     timeout: 30_000,
   });
-  assert.deepEqual(methods(), [...setup, 'Runtime.evaluate', 'Runtime.releaseObjectGroup', 'detach']);
+  assert.deepEqual(methods(), [
+    ...setup,
+    'Runtime.evaluate',
+    'Runtime.releaseObjectGroup',
+    'Runtime.disable',
+    'detach',
+  ]);
   assert.equal(events.size, 0);
+});
+
+test('a caller with longer work sets its own evaluation timeout', async () => {
+  const { calls, run } = fakeChrome(evaluating({ result: { type: 'number', value: 1 } }));
+  await run('slow()', { timeoutMs: 90_000 });
+  const [, options] = calls.find(([method]) => method === 'Runtime.evaluate');
+  assert.equal(options.timeout, 90_000);
 });
 
 test('plain objects and arrays are copied by value without running the script again', async () => {
@@ -97,6 +110,24 @@ test('plain objects and arrays are copied by value without running the script ag
     returnByValue: true,
   });
   assert.equal(methods().filter((method) => method === 'Runtime.evaluate').length, 1);
+});
+
+test('collections list their items beside the description Chrome gives them', async () => {
+  for (const [subtype, description, value] of [
+    ['map', 'Map(1)', [['a', 1]]],
+    ['set', 'Set(2)', [1, 2]],
+    ['typedarray', 'Uint8Array(2)', [3, 4]],
+  ]) {
+    const { calls, run } = fakeChrome((method) => {
+      if (method === 'Runtime.evaluate')
+        return { result: { type: 'object', subtype, objectId: 'items', description, className: 'Items' } };
+      if (method === 'Runtime.callFunctionOn')
+        return { result: { type: 'object', subtype: 'array', description: 'Array', value } };
+    });
+    assert.deepEqual(await run(), { type: 'object', subtype, description, value: JSON.stringify(value) });
+    const [, copy] = calls.find(([method]) => method === 'Runtime.callFunctionOn');
+    assert.equal(copy.functionDeclaration, 'function () { return [...this]; }');
+  }
 });
 
 test('objects that cannot be copied fall back to their description', async () => {
@@ -157,10 +188,10 @@ test('page exceptions are returned as results', async () => {
 });
 
 test('long values are cut to the reply bound and marked truncated', async () => {
-  const { run } = fakeChrome(evaluating({ result: { type: 'string', value: `é"${'x'.repeat(70_000)}` } }));
+  const { run } = fakeChrome(evaluating({ result: { type: 'string', value: `é"${'x'.repeat(300_000)}` } }));
   const result = await run();
   assert.equal(result.truncated, true);
-  assert.ok(Buffer.byteLength(JSON.stringify(result.value)) <= 64 * 1024, 'the encoded value fits the bound');
+  assert.ok(Buffer.byteLength(JSON.stringify(result.value)) <= 256 * 1024, 'the encoded value fits the bound');
   assert.ok(result.value.startsWith('"é\\"xxx'), 'the start of the value is kept');
 });
 
@@ -188,7 +219,7 @@ test('evaluation requires a context for the verified main frame', async () => {
   const { run, state, events, methods } = fakeChrome();
   state.contexts = [];
   await assert.rejects(run(), /could not identify the shared page/);
-  assert.deepEqual(methods(), [...setup, 'detach']);
+  assert.deepEqual(methods(), [...setup, 'Runtime.disable', 'detach']);
   assert.equal(events.size, 0);
 });
 
@@ -201,7 +232,7 @@ test('a replacement context during verification does not get the requested scrip
     emit('Runtime.executionContextCreated', { context: { ...mainContext, uniqueId: 'next-context' } });
   };
   await assert.rejects(run('1', { check }), /could not identify the shared page/);
-  assert.deepEqual(methods(), [...setup, 'detach']);
+  assert.deepEqual(methods(), [...setup, 'Runtime.disable', 'detach']);
 });
 
 test('a main context cleared during verification is unavailable even before webNavigation reports the new page', async () => {
@@ -211,7 +242,7 @@ test('a main context cleared during verification is unavailable even before webN
     if (++checks === 2) emit('Runtime.executionContextsCleared');
   };
   await assert.rejects(run('1', { check }), /could not identify the shared page/);
-  assert.deepEqual(methods(), [...setup, 'detach']);
+  assert.deepEqual(methods(), [...setup, 'Runtime.disable', 'detach']);
 });
 
 test('navigation at dispatch uses the original unique context and never retries evaluation', async () => {
@@ -222,7 +253,13 @@ test('navigation at dispatch uses the original unique context and never retries 
     throw new Error('Cannot find context with specified id');
   });
   await assert.rejects(run(), /Cannot find context/);
-  assert.deepEqual(methods(), [...setup, 'Runtime.evaluate', 'Runtime.releaseObjectGroup', 'detach']);
+  assert.deepEqual(methods(), [
+    ...setup,
+    'Runtime.evaluate',
+    'Runtime.releaseObjectGroup',
+    'Runtime.disable',
+    'detach',
+  ]);
 });
 
 test('cancelling after attach and before sending the script does not terminate execution', async () => {
@@ -231,7 +268,7 @@ test('cancelling after attach and before sending the script does not terminate e
     if (method === 'Runtime.enable') abort.abort(new Error('Cancelled'));
   });
   await assert.rejects(run('1', { signal: abort.signal }), /Cancelled/);
-  assert.deepEqual(methods(), [...setup, 'detach']);
+  assert.deepEqual(methods(), [...setup, 'Runtime.disable', 'detach']);
   assert.equal(events.size, 0);
 });
 
@@ -245,7 +282,13 @@ test('cancelling a running script terminates it before detaching and tolerates a
   await setImmediate();
   abort.abort(new Error('Cancelled'));
   await setImmediate();
-  assert.deepEqual(methods(), [...setup, 'Runtime.evaluate', 'Runtime.terminateExecution', 'detach']);
+  assert.deepEqual(methods(), [
+    ...setup,
+    'Runtime.evaluate',
+    'Runtime.terminateExecution',
+    'Runtime.disable',
+    'detach',
+  ]);
   finished.resolve({ exceptionDetails: { text: 'Execution was terminated' } });
   await assert.rejects(running, /Cancelled/, 'report the cancellation instead of the terminated run');
   assert.equal(methods().includes('Runtime.releaseObjectGroup'), false, 'a closed lease sends nothing more');
@@ -264,14 +307,17 @@ test('cancelling after the evaluation result arrives does not terminate executio
   abort.abort(new Error('Cancelled'));
   copy.resolve({ result: { type: 'object', value: { a: 1 } } });
   await assert.rejects(running, /Cancelled/);
-  assert.deepEqual(methods(), [...setup, 'Runtime.evaluate', 'Runtime.callFunctionOn', 'detach']);
+  assert.deepEqual(methods(), [...setup, 'Runtime.evaluate', 'Runtime.callFunctionOn', 'Runtime.disable', 'detach']);
 });
 
 test('evaluation leaves Runtime enabled for active logging and disables it for a dialog-only session', async () => {
   const { api, run, methods } = fakeChrome(evaluating({ result: { type: 'undefined' } }));
   const watch = await acquireDebugger(api, { tabId, kind: 'watch' });
   const log = await acquireDebugger(api, { tabId, kind: 'log' });
+  await log.acquireDomain('Runtime').ready;
   await run();
+  assert.equal(methods().filter((method) => method === 'Runtime.enable').length, 1);
+  assert.equal(methods().includes('Runtime.disable'), false);
   assert.equal(methods().at(-1), 'Runtime.releaseObjectGroup');
   await log.close();
 
@@ -279,4 +325,29 @@ test('evaluation leaves Runtime enabled for active logging and disables it for a
   assert.equal(methods().at(-1), 'Runtime.disable');
   await watch.close();
   assert.equal(methods().at(-1), 'detach');
+});
+
+test('an aborted evaluation releases objects on a shared debugger', async () => {
+  const finished = Promise.withResolvers();
+  const { api, methods, run } = fakeChrome((method) => (method === 'Runtime.evaluate' ? finished.promise : undefined));
+  const watch = await acquireDebugger(api, { tabId, kind: 'watch' });
+  const abort = new AbortController();
+  const running = run('1', { signal: abort.signal });
+  await setImmediate();
+  abort.abort(new Error('Cancelled'));
+  await setImmediate();
+  assert.deepEqual(methods().slice(-3), [
+    'Runtime.terminateExecution',
+    'Runtime.releaseObjectGroup',
+    'Runtime.disable',
+  ]);
+  finished.resolve({ result: { type: 'undefined' } });
+  await assert.rejects(running, /Cancelled/);
+  await watch.close();
+});
+
+test('the Chrome evaluator supplies the complete serialization to generated output', async () => {
+  const value = 'a'.repeat(300_000);
+  const { run } = fakeChrome(evaluating({ result: { type: 'string', value } }));
+  assert.equal((await run('document.title', { complete: true })).value, JSON.stringify(value));
 });

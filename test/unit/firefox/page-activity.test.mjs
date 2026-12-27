@@ -66,14 +66,18 @@ test('Firefox starts tracking by watching requests and hooking the page console'
     {
       target,
       injectImmediately: true,
-      args: ['ainsep-console-entry', 'ainsep-console-entry'],
+      args: ['ainsep-console-entry', true],
       world: 'MAIN',
       func: hookPageConsole,
     },
   ]);
   assert.equal(firefox.api.webRequest.onCompleted.size(), 1);
   assert.equal(firefox.api.runtime.onMessage.size(), 1);
-  assert.equal(firefox.api.webNavigation.onCommitted.size(), 1);
+  assert.equal(
+    firefox.api.webNavigation.onCommitted.size(),
+    0,
+    'the background routes commits to this activity instance',
+  );
 
   firefox.api.webRequest.onBeforeRequest.emit({
     requestId: '1',
@@ -83,7 +87,9 @@ test('Firefox starts tracking by watching requests and hooking the page console'
     documentUrl: `${origin}/page`,
     timeStamp: 5,
   });
-  assert.deepEqual(read(devtools, 'network').entries, [{ url: `${origin}/api`, method: 'GET', type: 'XHR' }]);
+  const [{ requestId, ...request }] = read(devtools, 'network').entries;
+  assert.equal(typeof requestId, 'string');
+  assert.deepEqual(request, { url: `${origin}/api`, method: 'GET', type: 'XHR' });
 
   await devtools.stopLog(tabId);
   await devtools.stopLog(tabId);
@@ -129,12 +135,12 @@ test('console entries come only from the extension relay in the tracked top-leve
   });
   assert.deepEqual(
     { ...entries[1], text: entries[1].text.length, url: entries[1].url.length },
-    { level: 'other', text: 2001, url: 1001, timestamp: 42 },
+    { level: 'other', text: 2500, url: 1500, timestamp: 42 },
   );
   assert.deepEqual(entries[2], { level: 'other', text: '', timestamp: 42 });
   assert.deepEqual(entries[3], { level: 'other', text: 'empty url', timestamp: 42 });
-  assert.equal(entries.length, 4);
-  assert.equal(activity.read(tabId, { origin: 'https://other.test', kind: 'console' }).entries.length, 1);
+  assert.equal(entries[4].text, 'other site', 'the read covers every site the tab showed');
+  assert.equal(entries.length, 5);
 });
 
 test('later top-level pages of a tracked tab are hooked as soon as they commit', async () => {
@@ -201,11 +207,12 @@ test('two tracked tabs share the listeners until the last one stops', async () =
 
 test('a start that fails after the tab was released leaves the release in place', async () => {
   let fail;
-  const firefox = fakeFirefox(
-    () =>
-      new Promise((_resolve, reject) => {
-        fail = reject;
-      }),
+  const firefox = fakeFirefox(({ args }) =>
+    args[1] === false
+      ? Promise.resolve([])
+      : new Promise((_resolve, reject) => {
+          fail = reject;
+        }),
   );
   const activity = createPageActivity(firefox.api);
   const starting = activity.start({ ...scope, getFrames: firefox.api.webNavigation.getAllFrames });
@@ -237,7 +244,7 @@ test('Firefox diagnostics samples only the shared page and returns redacted aggr
   await devtools.startLog(scope);
   const call = diagnostics({ ...scope, documentSignal, detail: true, durationMs: 250 });
   await new Promise((resolve) => setImmediate(resolve));
-  for (let count = 0; count < 27; count++) {
+  for (let count = 0; count < 1001; count++) {
     api.runtime.onMessage.emit(message({ level: 'warning', timestamp: 110, text: 'private console text' }), sender());
   }
   api.runtime.onMessage.emit(message({ level: 'error', timestamp: 90, exception: true }), sender());
@@ -262,7 +269,7 @@ test('Firefox diagnostics samples only the shared page and returns redacted aggr
   const { detail, ...summary } = await call;
   assert.deepEqual(summary, {
     sampledMilliseconds: 250,
-    console: { levels: { warning: 27 }, uncaughtExceptions: 1 },
+    console: { levels: { warning: 1001 }, uncaughtExceptions: 1 },
     network: {
       requests: 5,
       pending: 1,
@@ -274,7 +281,7 @@ test('Firefox diagnostics samples only the shared page and returns redacted aggr
     },
     truncated: false,
   });
-  assert.equal(detail.console.length, 24);
+  assert.equal(detail.console.length, 1000);
   assert.equal(detail.truncated, true);
   assert.deepEqual(
     detail.network.map(({ outcome }) => outcome),
@@ -372,4 +379,124 @@ test('a request registration failure rolls back the partial watch and permits re
     [1, 1, 1, 1, 1, 1],
   );
   await activity.stop(tabId);
+});
+
+test('the last observer disables the page hook even if the relay was still opening', async () => {
+  const gate = Promise.withResolvers();
+  const { api, injections } = fakeFirefox(({ func }) => (func === relayPageConsole ? gate.promise : []));
+  const one = createPageActivity(api);
+  const two = createPageActivity(api);
+  const target = { ...scope, getFrames: api.webNavigation.getAllFrames };
+  const starts = [one.start(target), two.start(target)];
+  await new Promise((resolve) => setImmediate(resolve));
+  await one.stop(tabId);
+  assert.equal(injections.length, 2);
+  await two.stop(tabId);
+  assert.deepEqual(injections.at(-1).args, ['ainsep-console-entry', false]);
+  gate.resolve([]);
+  await Promise.all(starts);
+  assert.equal(injections.length, 3);
+});
+
+test('a failed request watch cannot release another observer’s console hook', async (t) => {
+  const { api, injections } = fakeFirefox();
+  const target = { ...scope, getFrames: api.webNavigation.getAllFrames };
+  const live = createPageActivity(api);
+  await live.start(target);
+  const other = createPageActivity(api);
+  t.mock.method(api.webRequest.onHeadersReceived, 'addListener', () => {
+    throw new Error('Watch failed');
+  });
+  await assert.rejects(other.start(target), /Watch failed/);
+  assert.equal(injections.length, 2);
+  await live.stop(tabId);
+  assert.deepEqual(injections.at(-1).args, ['ainsep-console-entry', false]);
+});
+
+test('cancelling before or during scope verification leaves Firefox tracking idle', async () => {
+  const firefox = fakeFirefox();
+  const abort = new AbortController();
+  const getFrames = firefox.api.webNavigation.getAllFrames;
+  firefox.api.webNavigation.getAllFrames = async () => {
+    abort.abort(new Error('Cancelled while verifying'));
+    return getFrames();
+  };
+  const { devtools } = createFirefoxPorts(firefox.api);
+  await assert.rejects(devtools.startLog({ ...scope, signal: AbortSignal.abort() }), { name: 'AbortError' });
+  await assert.rejects(devtools.startLog({ ...scope, signal: abort.signal }), /Cancelled while verifying/);
+  assert.equal(devtools.tracking(tabId), false);
+  assert.deepEqual(firefox.injections, []);
+});
+
+test('stopping a routed Firefox log waits for the pending hook before disabling it', async () => {
+  const entered = Promise.withResolvers();
+  const injected = Promise.withResolvers();
+  const firefox = fakeFirefox(({ world, target, args }) => {
+    if (world === 'MAIN' && target.frameIds && args[1]) {
+      entered.resolve();
+      return injected.promise;
+    }
+    return [];
+  });
+  const { devtools } = createFirefoxPorts(firefox.api);
+  await devtools.startLog(scope);
+  devtools.navigationCommitted({ tabId, frameId: 0 });
+  await entered.promise;
+  const stopped = devtools.stopLog(tabId);
+  assert.equal(devtools.tracking(tabId), false);
+  assert.equal(firefox.injections.at(-1).args[1], true, 'leave the hook alone while its earlier install is pending');
+  injected.resolve([]);
+  await stopped;
+  assert.deepEqual(firefox.injections.at(-1).args, ['ainsep-console-entry', false]);
+  devtools.navigationCommitted({ tabId, frameId: 0 });
+  assert.deepEqual(
+    firefox.injections.at(-1).args,
+    ['ainsep-console-entry', false],
+    'released logs ignore later commits',
+  );
+});
+
+test('Firefox observes the richest request records and scopes route controls and console cursors to its tracker', async () => {
+  const firefox = fakeFirefox();
+  const { devtools } = createFirefoxPorts(firefox.api);
+  let serial = 0;
+  await devtools.startLog({ ...scope, href: origin + '/', newId: () => 'public-' + ++serial });
+  const controller = new AbortController();
+  assert.equal(devtools.networkRoutes(tabId), undefined);
+  const stop = await devtools.openNetworkRoutes({ tabId, signal: controller.signal, newId: () => 'route' });
+  const entry = devtools.networkRoutes(tabId).add({ url: origin + '/blocked', action: 'block' });
+  assert.equal(entry.routeId, 'route');
+  firefox.api.webRequest.onBeforeRequest.emit({
+    requestId: 'blocking-request',
+    type: 'xmlhttprequest',
+    url: origin + '/blocked',
+    documentUrl: origin + '/',
+    method: 'GET',
+    timeStamp: 1200,
+  });
+  assert.equal((await devtools.networkRecords(tabId, {}))[0].route.action, 'block');
+  const events = [];
+  const feed = devtools.consoleFeed(tabId);
+  feed.subscribe({ emit: (event) => events.push(event) });
+  firefox.api.runtime.onMessage.emit(firefox.message({ text: 'first', level: 'log' }), firefox.sender());
+  firefox.api.runtime.onMessage.emit(firefox.message({ text: 'second', level: 'log' }), firefox.sender());
+  const console = read(devtools, 'console', { cursor: true, after: 0, limit: 1 });
+  assert.equal(console.nextSequence, 1);
+  assert.equal(console.highWaterMark, 2);
+  assert.equal(events[1].entry.text, 'second');
+  const stopReplacement = await devtools.openNetworkRoutes({ tabId, signal: controller.signal, newId: () => 'next' });
+  const replacement = devtools.networkRoutes(tabId);
+  stop();
+  assert.equal(devtools.networkRoutes(tabId), replacement);
+  stopReplacement();
+  assert.equal(devtools.networkRoutes(tabId), undefined);
+  await assert.rejects(
+    devtools.openNetworkRoutes({
+      tabId,
+      signal: AbortSignal.abort(new Error('cancelled')),
+      newId: () => 'other',
+    }),
+    /cancelled/,
+  );
+  await devtools.stopLog(tabId);
 });

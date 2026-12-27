@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { bindPanelConnections } from '../../../src/core/panel-router.js';
+import { createPageSharing } from '../../../src/core/page-sharing.js';
 import { createController } from '../../../src/core/controller/index.js';
 import { capabilityProfile } from '../../../src/protocol/capabilities.js';
+import { keyStore, sampleEntry } from '../../fixtures/model-keys.mjs';
 
 const tab = { id: 7, url: 'https://fixture.test/' };
 const panel = 'panel:fixture';
@@ -40,14 +42,12 @@ function fixture(t, { recording = true, setup } = {}) {
       'call',
       'waitForTask',
       'share',
-      'shareEmbeddedFromPanel',
       'attachFiles',
       'stop',
       'release',
       'finishApproval',
       'resumeHandoff',
     ),
-    embeddedFrames: t.mock.fn(async () => ['embedded']),
     stateFor: t.mock.fn((owner, active) => ({ owner, active })),
   };
   const workflows = {
@@ -69,6 +69,7 @@ function fixture(t, { recording = true, setup } = {}) {
     profile: t.mock.fn(async () => 'fixture'),
   };
   const browser = { activeTab: t.mock.fn(async () => tab), hasAccess: t.mock.fn(async () => true) };
+  const notifications = { allowed: t.mock.fn(async () => true) };
   const capabilities = { validateCall: t.mock.fn((_name, args) => args) };
   const services = {
     panels: new Set(),
@@ -78,6 +79,7 @@ function fixture(t, { recording = true, setup } = {}) {
     visual,
     native,
     browser,
+    notifications,
     capabilities,
   };
   setup?.(services);
@@ -87,25 +89,25 @@ function fixture(t, { recording = true, setup } = {}) {
 }
 
 test('panel state includes the active tab and recovers independently from read failures', async (t) => {
-  const { port, controller, workflows, native, browser, visual } = fixture(t);
+  const { port, workflows, native, browser, notifications, visual } = fixture(t);
   assert.deepEqual(
     (await port.request('state', { windowId: 5 })).result,
     {
       owner: panel,
       active: tab,
       running: { tasks: 0, agents: 0, workflows: 0, recordings: 1 },
-      embeds: ['embedded'],
       nativeStatus: 'Disconnected',
       nativeEnabled: false,
       companionProfile: 'fixture',
       hasSiteAccess: true,
+      alerts: true,
       visualActive: true,
       workflows: { paused: false },
     },
     'assemble all panel state',
   );
   assert.deepEqual(browser.activeTab.mock.calls[0].arguments, [5], 'read the panel window');
-  for (const fn of [controller.embeddedFrames, workflows.state, native.profile, browser.hasAccess]) {
+  for (const fn of [workflows.state, native.profile, browser.hasAccess, notifications.allowed]) {
     fn.mock.mockImplementation(async () => {
       throw new Error('unavailable');
     });
@@ -117,24 +119,34 @@ test('panel state includes the active tab and recovers independently from read f
       owner: panel,
       active: tab,
       running: { tasks: 0, agents: 0, workflows: 0, recordings: 0 },
-      embeds: [],
       nativeStatus: 'Disconnected',
       nativeEnabled: false,
       companionProfile: undefined,
       hasSiteAccess: false,
+      alerts: false,
       visualActive: false,
       workflows: undefined,
     },
     'fall back only for unavailable services',
   );
-  browser.activeTab.mock.mockImplementation(async () => ({ ...tab, url: 'about:blank' }));
-  assert.equal((await port.request('state')).result.hasSiteAccess, false, 'skip site permission on non-web tabs');
+  browser.activeTab.mock.mockImplementation(async () => ({ ...tab, url: 'chrome://newtab/' }));
+  assert.equal((await port.request('state')).result.hasSiteAccess, false, 'skip site permission on browser pages');
   browser.activeTab.mock.mockImplementation(async () => undefined);
-  assert.deepEqual((await port.request('state')).result.embeds, [], 'skip frame reads if there is no active tab');
+  assert.equal(
+    (await port.request('state')).result.hasSiteAccess,
+    false,
+    'report no site permission without an active tab',
+  );
+});
+
+test('panel state forwards the direction of a companion mismatch', async (t) => {
+  const { native, port } = fixture(t);
+  Object.assign(native, { status: 'Companion version mismatch', newerCompanion: true });
+  assert.equal((await port.request('state')).result.newerCompanion, true);
 });
 
 test('panel commands forward ownership, active tab, and boolean choices', async (t) => {
-  const { port, controller, native, browser } = fixture(t);
+  const { port, controller, native } = fixture(t);
   const files = [{ name: 'fixture.txt' }];
   const details = { tabId: tab.id, origin: 'https://fixture.test' };
   const calls = [
@@ -142,14 +154,9 @@ test('panel commands forward ownership, active tab, and boolean choices', async 
       'share',
       { ...details, owner: 'agent' },
       controller.share,
-      [{ id: 1, type: 'share', ...details, owner: 'agent', panel, panelDocumentId: undefined }],
+      [{ id: 1, type: 'share', ...details, owner: 'agent', panel }],
     ],
-    [
-      'share',
-      details,
-      controller.share,
-      [{ id: 1, type: 'share', ...details, owner: panel, panel, panelDocumentId: undefined }],
-    ],
+    ['share', details, controller.share, [{ id: 1, type: 'share', ...details, owner: panel, panel }]],
     ['attachments', { ...details, files }, controller.attachFiles, [tab.id, details.origin, files]],
     ['release', { tabId: tab.id }, controller.release, [tab.id]],
     ['review', { approvalId: 'approval', allow: true }, controller.finishApproval, ['approval', true]],
@@ -165,39 +172,38 @@ test('panel commands forward ownership, active tab, and boolean choices', async 
     assert.deepEqual(await port.request(command, fields), { id, result: undefined }, `acknowledge ${command}`);
     const expected = command === 'share' ? [{ ...args[0], id }] : args;
     assert.deepEqual(
-      handler.mock.calls.slice(count).map(({ arguments: forwarded }) => forwarded),
+      handler.mock.calls.slice(count).map(({ arguments: forwarded }) => forwarded.slice(0, args.length)),
       [expected],
     );
   }
-  for (const [offset, enabled] of [true, false].entries()) {
-    const id = calls.length + offset + 1;
-    const frame = { tabId: tab.id, rootDocumentId: 'root', documentId: 'child', origin: 'https://peer.test' };
-    const fields = { ...frame, windowId: 5, owner: 'spoofed', panelDocumentId: 'forged', enabled: enabled ? true : 1 };
-    assert.deepEqual(await port.request('share-embedded', fields), { id, result: undefined });
-    assert.deepEqual(
-      controller.shareEmbeddedFromPanel.mock.calls[offset].arguments,
-      [
-        { ...frame, enabled },
-        { owner: panel, documentId: undefined },
-      ],
-      'take authority from the connection and require explicit true to enable a grant',
-    );
-  }
-  assert.deepEqual(browser.activeTab.mock.calls.at(-1).arguments, [5], 'check the requested window');
-  assert.equal(
-    (await port.request('share-embedded', { tabId: 8 })).error,
-    'The active tab changed.',
-    'reject embedded grants for a different active tab',
-  );
+  const behind = await port.request('resume-handoff', { tabId: tab.id + 1, handoffId: 'behind' });
+  assert.equal(behind.error, undefined, 'resume a tab that is not in front');
+  assert.deepEqual(controller.resumeHandoff.mock.calls.at(-1).arguments, ['behind', tab.id + 1]);
   controller.resumeHandoff = undefined;
   assert.equal(
     (await port.request('resume-handoff', { tabId: tab.id })).error,
-    'No handoff is pending.',
+    'noPendingHandoff',
     'report unavailable handoff support',
   );
   for (const type of [null, 'toString']) {
-    assert.equal((await port.request(type)).error, 'Unknown panel request.', 'reject invalid commands');
+    assert.equal((await port.request(type)).error, 'unknownPanelRequest', 'reject invalid commands');
   }
+});
+
+test('a large sidebar selection arrives in parts and is attached once', async (t) => {
+  const { port, controller } = fixture(t);
+  const file = { id: '1', index: 0 };
+  await port.request('attachment-part', {
+    part: { ...file, type: 'upload-file', name: 'large.txt', mimeType: 'text/plain' },
+  });
+  for (const data of ['Zml4', 'dHVyZQ=='])
+    await port.request('attachment-part', { part: { ...file, type: 'upload-chunk', data } });
+  await port.request('attachments', { tabId: tab.id, origin: 'https://fixture.test', upload: '1' });
+  assert.deepEqual(controller.attachFiles.mock.calls[0].arguments, [
+    tab.id,
+    'https://fixture.test',
+    [{ name: 'large.txt', mimeType: 'text/plain', data: 'Zml4dHVyZQ==' }],
+  ]);
 });
 
 test('workflow and recording commands pass only the requested settings to their ports', async (t) => {
@@ -323,7 +329,7 @@ test('a reopened sidebar rejoins its running task and sends chat commands to the
   });
   assert.deepEqual((await port.request('state', { windowId: 7 })).result.tasks, []);
   await port.request('start-chat', { windowId: 7, prompt: 'Fixture' });
-  assert.deepEqual(tasks.start.mock.calls[0].arguments, [{ windowId: 7, owner, prompt: 'Fixture' }]);
+  assert.deepEqual(tasks.start.mock.calls[0].arguments, [{ windowId: 7, owner, prompt: 'Fixture', keyId: undefined }]);
   await port.request('clear-chat', { windowId: 7 });
   assert.deepEqual(tasks.clear.mock.calls[0].arguments, [7]);
   await port.request('stop');
@@ -387,10 +393,11 @@ test('closing a sidebar preserves its running task grant until the task owner di
   await assert.rejects(controller.call(panel, 'browser_list_tabs'), /disconnected/i);
 });
 
-test('Stop all reports actual work and a client stop targets only that session', async (t) => {
+test('Stop all includes connected idle and waiting sessions, and single Stop targets its session', async (t) => {
   const agents = [
     { id: 'agent:active', acting: true },
     { id: 'agent:idle', acting: false },
+    { id: 'agent:waiting', acting: false },
   ];
   const { port, native, controller, visual } = fixture(t, {
     setup({ workflows, controller }) {
@@ -398,15 +405,53 @@ test('Stop all reports actual work and a client stop targets only that session',
       controller.stateFor.mock.mockImplementation(() => ({ agents }));
     },
   });
-  const counts = { tasks: 0, agents: 1, workflows: 2, recordings: 2 };
+  const counts = { tasks: 0, agents: 3, workflows: 2, recordings: 2 };
   assert.deepEqual((await port.request('state')).result.running, counts);
   await port.request('stop-agent', { owner: 'agent:idle' });
-  assert.deepEqual(native.stopClient.mock.calls[0].arguments, ['agent:idle']);
+  assert.equal(native.stopClient.mock.calls[0].arguments[0], 'agent:idle');
   assert.equal(controller.stop.mock.callCount(), 0);
   assert.deepEqual((await port.request('stop')).result, counts);
-  assert.deepEqual(native.stopClient.mock.calls[1].arguments, ['agent:active']);
+  assert.deepEqual(
+    native.stopClient.mock.calls.slice(1).map(({ arguments: [owner] }) => owner),
+    agents.map(({ id }) => id),
+  );
   assert.equal(controller.stop.mock.callCount(), 1);
   assert.equal(visual.stopAll.mock.callCount(), 1);
+});
+
+test('Follow routes the selected owner and pressed state', async (t) => {
+  const setFollow = t.mock.fn((_owner, enabled) => ({ enabled }));
+  const { port } = fixture(t, { setup: ({ controller }) => Object.assign(controller, { setFollow }) });
+  const owner = 'agent:fixture';
+  assert.deepEqual((await port.request('follow-agent', { owner, enabled: true })).result, { enabled: true });
+  assert.deepEqual((await port.request('follow-agent', { owner })).result, { enabled: false });
+  assert.deepEqual(
+    setFollow.mock.calls.map(({ arguments: args }) => args),
+    [
+      [owner, true],
+      [owner, false],
+    ],
+  );
+});
+
+test('Agents page controls route delivery to the selected recipient in the sidebar’s window', async (t) => {
+  const send = t.mock.fn(async () => ({ id: 'page' }));
+  const takeNotice = t.mock.fn(() => 'pageSendComplete');
+  const { port } = fixture(t, { setup: (services) => Object.assign(services, { pageSharing: { send, takeNotice } }) });
+  const fields = { windowId: 7, owner: 'agent:chosen' };
+  for (const [type, mode] of [
+    ['send-selection', 'selection'],
+    ['pick-element', 'pick'],
+    ['send-page-picture', 'picture'],
+  ]) {
+    assert.deepEqual((await port.request(type, fields)).result, { id: 'page' });
+    const [{ signal, ...request }] = send.mock.calls.at(-1).arguments;
+    assert.deepEqual(request, { ...fields, mode });
+    assert.equal(signal instanceof AbortSignal, mode !== 'selection');
+  }
+  const { result } = await port.request('state', fields);
+  assert.equal(result.pageSendNotice, 'pageSendComplete');
+  assert.deepEqual(takeNotice.mock.calls[0].arguments, [7]);
 });
 
 test('a sidebar follows successive task owners and unregisters each previous owner', async (t) => {
@@ -427,4 +472,123 @@ test('a sidebar follows successive task owners and unregisters each previous own
     controller.disconnect.mock.calls.map(({ arguments: [id] }) => id),
     [panel, 'panel:second', owner],
   );
+});
+
+test('a detached panel cannot cause a second rejection on a failed request', async (t) => {
+  const { port } = fixture(t);
+  port.post.mock.mockImplementation(() => {
+    throw new Error('detached');
+  });
+  assert.equal((await port.request('unknown')).error, 'unknownPanelRequest');
+  assert.equal(port.post.mock.callCount(), 1);
+});
+
+test('the sidebar posts a profile receipt before running its reconnect effect', async (t) => {
+  const { port, native } = fixture(t);
+  const receipt = { profile: 'fixture', saved: true, reconnecting: true };
+  const reconnect = t.mock.fn(() => {
+    assert.deepEqual(port.post.mock.calls.at(-1).arguments[0].result, receipt);
+  });
+  native.setProfile.mock.mockImplementation((_profile, afterReply) => {
+    afterReply(reconnect);
+    return receipt;
+  });
+  assert.deepEqual((await port.request('companion-profile', { profile: 'fixture' })).result, receipt);
+  assert.equal(reconnect.mock.callCount(), 1);
+});
+
+test('accepted sidebar stops still close their sessions if the workflow pause stalls', async (t) => {
+  const timers = new Map();
+  let nextTimer = 0;
+  const { port, native, workflows, controller } = fixture(t, {
+    setup(services) {
+      services.timers = {
+        setTimeout(run, delay) {
+          assert.equal(delay, 1000);
+          timers.set(++nextTimer, run);
+          return nextTimer;
+        },
+        clearTimeout(timer) {
+          timers.delete(timer);
+        },
+      };
+    },
+  });
+  const pending = Promise.withResolvers();
+  workflows.pause.mock.mockImplementation(() => pending.promise);
+  controller.stateFor.mock.mockImplementation(() => ({ agents: [{ id: 'agent:idle' }] }));
+  const close = t.mock.fn();
+  native.stopClient.mock.mockImplementation((_owner, afterReply) => {
+    afterReply(close);
+    return true;
+  });
+  const request = port.request('stop');
+  assert.equal(close.mock.callCount(), 0);
+  port.close();
+  for (const run of timers.values()) run();
+  assert.equal(close.mock.callCount(), 1);
+  pending.resolve();
+  assert.equal(await request, undefined);
+  assert.equal(close.mock.callCount(), 1);
+});
+
+test('panel state names a profile change that failed, including one to the default profile', async (t) => {
+  const { port, native } = fixture(t);
+  native.profileFailure = '';
+  assert.equal((await port.request('state')).result.companionProfileFailed, '');
+});
+
+test('cancelling a waiting element picker stops it on the page', async (t) => {
+  const owner = 'agent:recipient';
+  const page = { id: 7, windowId: 2, url: 'https://fixture.test/' };
+  const frame = { frameId: 0, documentId: 'main', documentLifecycle: 'active', url: page.url };
+  const runInPage = t.mock.fn(async (_id, _document, { kind }) =>
+    kind === 'share-pick-stop' ? { closed: true } : new Promise(() => {}),
+  );
+  const sendPage = t.mock.fn();
+  const pageSharing = createPageSharing(
+    {
+      browser: { activeTab: async () => page, frames: async () => [frame], runInPage },
+      controller: { stateFor: () => ({ agents: [{ id: owner }] }) },
+      agentChat: { sendPage },
+      notify() {},
+    },
+    { newId: () => 'picker' },
+  );
+  const { port } = fixture(t, {
+    setup: (services) => {
+      services.pageSharing = pageSharing;
+    },
+  });
+  const picking = port.request('pick-element', { windowId: 2, owner }, 41);
+  await new Promise((resolve) => setImmediate(resolve));
+  const kinds = () => runInPage.mock.calls.map(({ arguments: [, , { kind }] }) => kind);
+  assert.equal(kinds().includes('share-pick-stop'), false);
+  await port.request('cancel', { callId: 41 });
+  assert.equal((await picking).result, null);
+  assert.equal(kinds().includes('share-pick-stop'), true);
+  assert.equal(sendPage.mock.callCount(), 0);
+});
+
+test('the panel manages saved keys and no reply carries a key value', async (t) => {
+  const { keys } = keyStore();
+  const { port } = fixture(t, { setup: (services) => Object.assign(services, { modelKeys: keys }) });
+  const first = (await port.request('key-save', sampleEntry)).result.keyId;
+  const second = (await port.request('key-save', { ...sampleEntry, name: 'Home' })).result.keyId;
+  await port.request('key-default', { keyId: second });
+  const state = (await port.request('state', { windowId: 5 })).result;
+  assert.equal(state.keys.defaultId, second);
+  assert.deepEqual(
+    state.keys.entries.map(({ name }) => name),
+    ['Work', 'Home'],
+  );
+  await port.request('key-delete', { keyId: first });
+  assert.equal((await keys.list()).entries.length, 1);
+  assert.equal((await port.request('key-delete', { keyId: 'gone' })).error, undefined);
+  assert.equal((await port.request('key-default', { keyId: 'gone' })).error, 'That saved key no longer exists.');
+  assert.doesNotMatch(JSON.stringify(port.post.mock.calls), /sample-secret/);
+  t.mock.method(keys, 'list', async () => {
+    throw new Error('Storage unavailable');
+  });
+  assert.equal('keys' in (await port.request('state', { windowId: 5 })).result, false);
 });

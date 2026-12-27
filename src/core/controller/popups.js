@@ -1,16 +1,22 @@
 import { safeUrl } from '../urls.js';
-import { getShared, release, TabReleasedError } from './sessions.js';
+import { noticePopupOpened } from './click-navigation.js';
+import { forgetLoadFailure } from './load-failures.js';
+import { getShared, replaceShare, TabReleasedError } from './sessions.js';
 import { shareLoadedTab } from './sites.js';
 
-export function popupOpened({ tabs }, { openerTabId, tabId }) {
-  tabs.get(openerTabId)?.popups.add(tabId);
+export function popupOpened(context, { openerTabId, tabId }) {
+  const opener = context.tabs.get(openerTabId);
+  if (!opener) return;
+  opener.popups.add(tabId);
+  noticePopupOpened(context.clickNavigations, openerTabId, tabId);
 }
 
-export function tabClosed(context, tabId) {
-  const state = context.tabs.get(tabId);
-  if (state) state.closed = true;
-  for (const state of context.tabs.values()) state.popups.delete(tabId);
-  release(context, tabId);
+export function tabClosed(context, tabId, replacement) {
+  for (const state of context.tabs.values()) {
+    if (state.popups.delete(tabId) && replacement !== undefined) state.popups.add(replacement);
+  }
+  forgetLoadFailure(context, tabId);
+  replaceShare(context, tabId, replacement);
 }
 
 export async function popupAction(context, owner, { input, signal }) {

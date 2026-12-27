@@ -74,7 +74,18 @@ test('the CLI reads added source from HEAD at the Git merge base comparison', ()
     result.calls,
     [
       ['merge-base', '--end-of-options', 'origin/topic', 'HEAD'],
-      ['diff', '--unified=0', '--no-color', `${mergeBase}...HEAD`, '--', 'src', 'apps'],
+      [
+        'diff',
+        '--no-ext-diff',
+        '--src-prefix=a/',
+        '--dst-prefix=b/',
+        '--unified=0',
+        '--no-color',
+        `${mergeBase}...HEAD`,
+        '--',
+        'src',
+        'apps',
+      ],
       ['show', '--end-of-options', `HEAD:${js}`],
       ['show', '--end-of-options', `HEAD:${mjs}`],
     ],
@@ -253,4 +264,19 @@ test('leading block comments explain code on the same line', () => {
 test('a returned array is a literal and a computed access is an index', () => {
   const result = checkSource(['function values() { return [42]; }', 'const value = values()[42];']);
   assert.deepEqual(result.output, [finding(1, 'magic number'), 'Why-comments: 1 finding(s).']);
+});
+
+test('plain regex calls and injected or optional timers need explanations', () => {
+  const result = checkSource([
+    'RegExp(pattern);',
+    'setTimeout?.(callback, 0);',
+    'clock.setTimer(callback, 1);',
+    'const timer = setTimeout;',
+  ]);
+  assert.deepEqual(result.output, [
+    finding(1, 'regular expression'),
+    finding(2, 'literal delay'),
+    finding(3, 'literal delay'),
+    'Why-comments: 3 finding(s).',
+  ]);
 });

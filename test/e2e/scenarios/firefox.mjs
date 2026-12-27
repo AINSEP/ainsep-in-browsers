@@ -6,14 +6,14 @@ import { join, resolve } from 'node:path';
 import { pointAt } from './controls.mjs';
 import { installPdfPicker } from './firefox-pdf.mjs';
 import { configureNativeLauncher } from './package.mjs';
+import { pageExpression } from './page-check.mjs';
 import { openBrowserRpc } from './rpc.mjs';
 import { waitForSpawn } from './runtime.mjs';
 
-async function registerHost(session, extensionId) {
+async function registerHost(session, extensionId, profile = session.profileAlias) {
   const { packageFiles, scratch } = session;
   const { installPlan, registerBrowser } = packageFiles.install;
   // Firefox looks up native hosts in its home directory. Use the disposable session directory.
-  const profile = session.profileAlias;
   const plan = installPlan({ extensionId, entry: packageFiles.entry, profile, browser: 'firefox', home: scratch });
   const { entry } = await registerBrowser(plan);
   await configureNativeLauncher(plan.launcher, entry, session);
@@ -67,6 +67,8 @@ async function createDriverSession(address, { profile, executable, runtime, scen
   const alwaysMatch = {
     browserName: 'firefox',
     webSocketUrl: true,
+    // WebDriver closes page dialogs by default, so a scenario about an open dialog has to opt out.
+    ...(scenario.keepsDialogs && { unhandledPromptBehavior: { default: 'ignore', beforeUnload: 'ignore' } }),
     'moz:firefoxOptions': { binary: executable, args },
   };
   const sessionsUrl = `http://${address}/session`;
@@ -88,7 +90,29 @@ async function createDriverSession(address, { profile, executable, runtime, scen
     if (!result.ok) throw new Error(`geckodriver could not close its session (HTTP ${result.status}).`);
   });
   if (scenario.pdfPicker) await installPdfPicker(url, { scratch, signal: runtime.signal });
-  return value.capabilities.webSocketUrl;
+  return { url, websocket: value.capabilities.webSocketUrl };
+}
+
+function firefoxChromeContext(url, signal) {
+  async function command(endpoint, body) {
+    const response = await fetch(url + endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+      signal,
+    });
+    const { value } = await response.json();
+    if (!response.ok) throw new Error(value.message);
+    return value;
+  }
+  return async (script, args) => {
+    await command('/moz/context', { context: 'chrome' });
+    try {
+      return await command('/execute/async', { script, args });
+    } finally {
+      await command('/moz/context', { context: 'content' });
+    }
+  };
 }
 
 async function startProtocol(session) {
@@ -98,10 +122,28 @@ async function startProtocol(session) {
   const executable = process.env.AINSEP_FIREFOX ?? '/Applications/Firefox.app/Contents/MacOS/firefox';
   const { child, address } = launchDriver(session, driver);
   await waitForSpawn(child, runtime.signal);
-  const endpoint = await runtime.waitFor(address, 'geckodriver to listen', 45_000);
-  const websocket = await createDriverSession(endpoint, { ...session, executable: resolve(executable) });
+  const endpoint = await runtime.startup(child, address, 'geckodriver to listen');
+  const { url, websocket } = await createDriverSession(endpoint, { ...session, executable: resolve(executable) });
   assert.equal(new URL(websocket).hostname, '127.0.0.1', 'Expected a loopback WebDriver BiDi endpoint.');
-  return openBrowserRpc(websocket, runtime);
+  const send = await openBrowserRpc(websocket, runtime);
+  return { send, chromeContext: firefoxChromeContext(url, runtime.signal) };
+}
+
+function sendEscape(send, context) {
+  return send('input.performActions', {
+    context,
+    actions: [
+      {
+        type: 'key',
+        id: 'keyboard',
+        actions: [
+          // WebDriver's private-use key code for Escape dismisses the native menu.
+          { type: 'keyDown', value: '\uE00C' },
+          { type: 'keyUp', value: '\uE00C' },
+        ],
+      },
+    ],
+  });
 }
 
 function bindContext(send, context) {
@@ -110,7 +152,7 @@ function bindContext(send, context) {
     // Transfer JSON by value so BiDi and CDP expose the same plain data to the scenarios.
     const result = await send('script.evaluate', {
       target: { context },
-      expression: `(async () => JSON.stringify(await (${expression})))()`,
+      expression: `(async () => JSON.stringify(await ${pageExpression(expression)}))()`,
       awaitPromise: true,
     });
     if (result.type === 'exception') throw new Error(result.exceptionDetails.text);
@@ -118,6 +160,7 @@ function bindContext(send, context) {
   }
   async function click(selector, options) {
     const { x, y } = await evaluate(pointAt(selector, options));
+    const button = options?.contextMenu ? 2 : 0;
     await send('input.performActions', {
       context,
       actions: [
@@ -127,14 +170,32 @@ function bindContext(send, context) {
           parameters: { pointerType: 'mouse' },
           actions: [
             { type: 'pointerMove', origin: 'viewport', x, y },
-            { type: 'pointerDown', button: 0 },
-            { type: 'pointerUp', button: 0 },
+            { type: 'pointerDown', button },
+            { type: 'pointerUp', button },
           ],
         },
       ],
     });
   }
-  return { evaluate, click, navigate, close: () => send('browsingContext.close', { context }) };
+  async function watchPrompt() {
+    let opened;
+    const event = 'browsingContext.userPromptOpened';
+    send.on(event, (params) => {
+      if (params.context === context) opened = params;
+    });
+    await send('session.subscribe', { events: [event], contexts: [context] });
+    return () => opened;
+  }
+  const answerPrompt = (accept) => send('browsingContext.handleUserPrompt', { context, accept });
+  return {
+    evaluate,
+    click,
+    navigate,
+    watchPrompt,
+    answerPrompt,
+    escape: () => sendEscape(send, context),
+    close: () => send('browsingContext.close', { context }),
+  };
 }
 
 async function openContext(send, url) {
@@ -167,24 +228,38 @@ export async function startFirefox(session, manifest) {
   const extensionUuid = randomUUID();
   await writePreferences(session, { extensionId, extensionUuid });
   const { profile, entry } = await registerHost(session, extensionId);
-  const send = await startProtocol(session);
+  if (session.scenario.reconnectProfile) await registerHost(session, extensionId, session.scenario.reconnectProfile);
+  const { send, chromeContext } = await startProtocol(session);
   const installed = await send('webExtension.install', { extensionData: { type: 'path', path: session.extension } });
   assert.equal(installed.extension, extensionId, 'Firefox installed an unexpected extension.');
   const openPanel = () =>
     openContext(send, `moz-extension://${extensionUuid}/${manifest.sidebar_action.default_panel}`);
-  async function findPage(url) {
+  const pageIds = async () =>
+    new Set((await send('browsingContext.getTree', {})).contexts.map(({ context }) => context));
+  async function findPage(url, existing = new Set()) {
     const { context } = await session.runtime.waitFor(async () => {
       const { contexts } = await send('browsingContext.getTree', {});
-      return contexts.find((entry) => entry.url === url);
+      return contexts.find((entry) => entry.url === url && !existing.has(entry.context));
     }, 'the agent-opened Firefox tab');
     return bindContext(send, context);
   }
   return {
+    pageIds,
     findPage,
     openPanel,
     entry,
     target: 'firefox',
     profile,
     nativeHost: nativeHost(session, { entry, profile }),
+    firefoxEndBackground: () =>
+      chromeContext(
+        `
+      const [id, done] = arguments;
+      const extension = WebExtensionPolicy.getByID(id).extension;
+      extension.terminateBackground({ ignoreDevToolsAttached: true, disableResetIdleForTest: true })
+        .then(() => done(extension.backgroundState), (error) => done(error.message));
+    `,
+        [extensionId],
+      ),
   };
 }

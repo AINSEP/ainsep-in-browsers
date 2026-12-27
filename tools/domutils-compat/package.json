@@ -1,0 +1,12 @@
+{
+  "name": "domutils-compat",
+  "version": "1.0.0",
+  "description": "Patched domutils 4 with the domhandler guards that domutils 3 exported, for web-ext's linter.",
+  "private": true,
+  "type": "module",
+  "exports": "./index.js",
+  "dependencies": {
+    "domhandler": "^5.0.3",
+    "domutils-patched": "npm:domutils@^4.1.2"
+  }
+}

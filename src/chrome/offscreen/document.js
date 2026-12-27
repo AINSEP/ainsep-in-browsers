@@ -1,4 +1,4 @@
-const offscreenPage = 'platform/offscreen/downloads.html';
+export const offscreenPage = 'platform/offscreen/downloads.html';
 
 export function createOffscreenDocument(api) {
   let creatingDocument;
@@ -14,8 +14,9 @@ export function createOffscreenDocument(api) {
         if (!contexts.length) {
           await api.offscreen.createDocument({
             url: offscreenPage,
-            reasons: ['BLOBS'],
-            justification: 'Encode masked clips and prepare temporary local file URLs.',
+            reasons: ['BLOBS', 'CLIPBOARD'],
+            justification:
+              'Encode masked clips, prepare local file URLs, use the clipboard and receive long model replies.',
           });
         }
       })().finally(() => {

@@ -87,6 +87,29 @@ export function htmlParsingSinks(frame, range, element, parser, input) {
   frame.srcdoc = '<p>literal</p>';
 }
 
+// ruleid: ainsep-pasted-content-scope
+function pastedContent(markup) {
+  // ok: ainsep-dynamic-html
+  return new DOMParser().parseFromString(markup, 'text/html');
+}
+
+export function cleanedMarkup(markup) {
+  // ruleid: ainsep-dynamic-html
+  const { body } = new DOMParser().parseFromString(markup, 'text/html');
+  // ok: ainsep-pasted-content-scope
+  return [body, pastedContent(markup)];
+}
+
+export const cleanedElsewhere = (markup) => {
+  // ruleid: ainsep-dynamic-html
+  return new DOMParser().parseFromString(markup, 'text/html');
+};
+
+export function insertCleaned(element, markup) {
+  // ruleid: ainsep-dynamic-html
+  element.innerHTML = pastedContent(markup);
+}
+
 export function debuggerCommands(debuggerApi, target, send, sendCommand, lease, parameters) {
   // ruleid: ainsep-cdp-code-strings
   debuggerApi.sendCommand(target, 'Runtime.evaluate', parameters);
@@ -102,6 +125,11 @@ export function debuggerCommands(debuggerApi, target, send, sendCommand, lease, 
   sendCommand(target, 'Runtime.compileScript', parameters);
   // ruleid: ainsep-cdp-code-strings
   lease.sendCommand('Runtime.callFunctionOn');
+  // ok: ainsep-cdp-code-strings
+  // ruleid: ainsep-logpoint-compile-scope
+  lease.send('Runtime.compileScript', { expression, sourceURL: '', persistScript: false });
+  // ruleid: ainsep-cdp-code-strings
+  lease.send('Runtime.compileScript', { expression, sourceURL: '', persistScript: true });
   // ok: ainsep-cdp-code-strings
   debuggerApi.sendCommand(target, 'Runtime.enable');
   // ok: ainsep-cdp-code-strings
@@ -476,3 +504,12 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
   // ok: ainsep-offscreen-download-sender
   reply({});
 });
+
+function logpointScope(lease, debuggerApi, target, parameters) {
+  // ruleid: ainsep-cdp-logpoint-adapter-scope
+  lease.send('Debugger.setBreakpointByUrl', parameters);
+  // ruleid: ainsep-cdp-logpoint-adapter-scope
+  debuggerApi.sendCommand(target, 'Debugger.setBreakpointByUrl', parameters);
+  // ok: ainsep-cdp-logpoint-adapter-scope
+  lease.send('Debugger.removeBreakpoint', parameters);
+}

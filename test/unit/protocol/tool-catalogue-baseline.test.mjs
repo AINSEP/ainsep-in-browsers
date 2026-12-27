@@ -12,6 +12,16 @@ test('the Chrome and Firefox tool catalogues match the Phase 1 baseline', async 
   assert.deepEqual(current, baseline);
 });
 
+test('only tools whose own actions delete stored data are destructive', () => {
+  const destructive = (platform) =>
+    platformTools(platform)
+      .filter((tool) => tool.annotations.destructiveHint)
+      .map((tool) => tool.name);
+  const firefox = ['browser_shortcuts', 'browser_fetch', 'browser_storage'];
+  assert.deepEqual(destructive('firefox'), firefox);
+  assert.deepEqual(destructive('chrome'), [...firefox, 'browser_webauthn']);
+});
+
 for (const platform of ['chrome', 'firefox']) {
   test(`${platform} scales compound deadlines with all validated steps and fields`, () => {
     const tabId = 7;
@@ -43,6 +53,9 @@ for (const platform of ['chrome', 'firefox']) {
     assert.equal(count('browser_batch', { steps: [reads[0], actions[0], actions[1]] }), 3);
     assert.equal(count('browser_batch', { steps: [...reads, ...actions] }), reads.length + actions.length);
     assert.equal(count('browser_snapshot', { tabId }), 1);
+    const url = 'https://fixture.test';
+    assert.equal(count('browser_open', { url }), 1);
+    assert.equal(count('browser_open', { urls: [url, url, url], read: 'text' }), 3);
     const fields = Array.from({ length: 8 }, (_, index) => ({
       ref: `${snapshotId}:${index + 1}`,
       kind: 'text',
@@ -52,6 +65,16 @@ for (const platform of ['chrome', 'firefox']) {
     assert.equal(count('browser_fill_form', { tabId, fields }), 8);
     const typedFields = fields.map(({ ref }) => ({ ref, value: 'Updated' }));
     assert.equal(count('browser_form_fill', { tabId, fields: typedFields }), 8);
+    assert.equal(
+      count('browser_batch', {
+        steps: [
+          reads[0],
+          { name: 'browser_fill_form', arguments: { tabId, fields: fields.slice(0, 2) } },
+          { name: 'browser_form_fill', arguments: { tabId, fields: typedFields } },
+        ],
+      }),
+      11,
+    );
   });
 }
 
@@ -63,3 +86,14 @@ test('Chrome native pointer steps each contribute to a batch deadline', () => {
   ];
   assert.equal(callWorkUnits('browser_batch', validatePlatformCall('chrome', 'browser_batch', { steps })), 2);
 });
+
+for (const platform of ['chrome', 'firefox']) {
+  test(`${platform} counts an Enter after typing as a second unit of work`, () => {
+    const args = { tabId: 7, selector: 'input', text: 'note', enter: true };
+    const name = 'browser_type';
+    const count = (tool, input) => callWorkUnits(tool, validatePlatformCall(platform, tool, input));
+    assert.equal(count(name, { ...args, enter: false }), 1);
+    assert.equal(count(name, args), 2);
+    assert.equal(count('browser_batch', { steps: [{ name, arguments: args }] }), 2);
+  });
+}

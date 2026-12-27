@@ -33,12 +33,12 @@ test('text input inserts with the editing command or by replacing the selection'
     throw new Error('Unsupported command');
   };
   get('mail').focus();
-  assert.equal(run({ kind: 'text', text: 'a' }).inserted, true);
+  assert.equal(run({ kind: 'text', text: 'a' }).inserted, false);
   assert.equal(get('mail').value, '', 'a field without a selection takes no range edit');
   get('locked').focus();
   assert.equal(run({ kind: 'text', text: 'a' }).inserted, false);
   editable(get('rich')).focus();
-  assert.equal(run({ kind: 'text', text: 'b' }).inserted, true);
+  assert.equal(run({ kind: 'text', text: 'b' }).inserted, false);
   assert.deepEqual(commands, [
     ['insertText', 'X'],
     ['insertText', 'typed'],
@@ -269,4 +269,11 @@ test('Space activates checkable controls and navigation keys scroll the page els
   }
   assert.deepEqual(key(' ', undefined), ['scroll']);
   assert.deepEqual(key('F5'), []);
+});
+
+test('Enter leaves a readonly textarea unchanged', (t) => {
+  const { get, run } = page(t, '<textarea id="notes" readonly>Locked</textarea>');
+  get('notes').focus();
+  run({ kind: 'keys', presses: [press('Enter')] });
+  assert.equal(get('notes').value, 'Locked');
 });

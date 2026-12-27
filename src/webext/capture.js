@@ -14,46 +14,144 @@ async function maskRegions(api, { tabId, documentId }, options) {
   return capture.result;
 }
 
-const maxFullPageImageDimension = 2200;
+// Screenshots cover only secrets, so the probe also runs in each document that a frame shows.
+async function maskPage(api, target, options) {
+  const mask = await maskRegions(api, target, options);
+  if (!mask.frames) return mask;
+  const { tabId } = target;
+  const tree = await api.webNavigation.getAllFrames({ tabId });
+  return addFrameMasks(api, { tabId, frameId: 0, tree }, mask);
+}
+
+async function addFrameMasks(api, { tabId, frameId, tree }, { frames: owners, ...mask }) {
+  if (!owners) return mask;
+  const children = tree.filter((frame) => frame.parentFrameId === frameId);
+  const inner = await Promise.all(children.map((child) => maskFrame(api, { tabId, frameId: child.frameId, tree })));
+  return { ...mask, rects: [...mask.rects, ...frameMasks(owners, inner, mask)] };
+}
+
+// Answers undefined for a document that the browser does not let an extension probe, such as a data: frame.
+async function maskFrame(api, { tabId, frameId, tree }) {
+  try {
+    const [reply] = await api.scripting.executeScript({
+      target: { tabId, frameIds: [frameId] },
+      func: operateOnDocument,
+      // The frame ID names the document, and a frame of any site is covered the same way.
+      args: [{ kind: 'mask', origin: 'null', inFrame: true }],
+    });
+    if (!reply?.result || reply.result.error) return undefined;
+    return await addFrameMasks(api, { tabId, frameId, tree }, reply.result);
+  } catch {
+    return undefined;
+  }
+}
+
+// Places the masks of each frame's document over that frame. A document that matched no frame element, such as one in
+// a shadow tree, belongs to one of the unmatched elements, so those stay visible only if no such document hides
+// anything.
+function frameMasks(owners, documents, bounds) {
+  const found = new Map(documents.filter((entry) => entry?.index >= 0).map((entry) => [entry.index, entry]));
+  const unmatched = owners.filter((owner) => !found.has(owner.index));
+  const placed = owners.filter((owner) => found.has(owner.index));
+  const claimed = new Set(placed.map((owner) => found.get(owner.index)));
+  const spare = documents.filter((entry) => !claimed.has(entry));
+  const clean = spare.length >= unmatched.length && spare.every((entry) => entry && !entry.rects.length);
+  return [
+    ...placed.flatMap((owner) => placedMasks(owner, found.get(owner.index).rects, bounds)),
+    ...(clean ? [] : unmatched.flatMap((owner) => owner.whole)),
+  ];
+}
+
+function placedMasks({ origin, whole }, rects, { width, height, documentSize }) {
+  if (!rects.length) return [];
+  if (!origin) return whole;
+  const limit = documentSize ?? { width, height };
+  return rects.flatMap(([x, y, across, down]) => {
+    const left = Math.max(0, origin[0] + x);
+    const top = Math.max(0, origin[1] + y);
+    const right = Math.min(limit.width, origin[0] + x + across);
+    const bottom = Math.min(limit.height, origin[1] + y + down);
+    return right > left && bottom > top ? [[left, top, right - left, bottom - top]] : [];
+  });
+}
+
+// Model providers reject an image with a longer side.
+const maxFullPageImageDimension = 8000;
 // Output pixels of padding around each mask cover antialiased field edges.
 const maskPadding = 4;
-// A viewport image or region keeps at most 900 pixels on its long edge.
-const maxViewportImageDimension = 900;
+// Model providers reject a longer side once a conversation holds many images.
+export const maxViewportImageDimension = 2000;
 // Base64 needs four characters for every three bytes.
 const base64Size = (bytes) => 4 * Math.ceil(bytes / 3);
 
-export function fullPageClip({ documentSize, x, y, width, height, pixelRatio }) {
+export function fullPageClip({ documentSize, x, y, width, height, pixelRatio }, captureScale) {
   const pageWidth = documentSize?.width;
   const pageHeight = documentSize?.height;
-  // Device pixel ratios above 4 are outside the displays the capture budget is sized for.
-  if (!fitsDocument({ x, y, width, height }, pageWidth, pageHeight) || !(pixelRatio > 0 && pixelRatio <= 4)) {
-    throw new Error(
-      'This document is too large or has unsupported geometry for full-page capture. Try a viewport screenshot.',
-    );
+  if (!fitsDocument({ x, y, width, height }, pageWidth, pageHeight) || !(pixelRatio > 0)) {
+    throw new Error('This document has unsupported geometry for full-page capture. Try a viewport screenshot.');
   }
   return {
     x: 0,
     y: 0,
     width: pageWidth,
     height: pageHeight,
-    scale: Math.min(1, maxFullPageImageDimension / (Math.max(pageWidth, pageHeight) * pixelRatio)),
+    scale: pageCaptureScale({ pageWidth, pageHeight, pixelRatio }, captureScale),
   };
 }
 
-// The largest page either browser renders into one image without running out of graphics memory.
-const maxPageWidth = 4096;
-const maxPageHeight = 12_000;
-const maxPageArea = 24_000_000;
+function pageCaptureScale({ pageWidth, pageHeight, pixelRatio }, captureScale) {
+  if (captureScale === 'device') return 1;
+  if (captureScale === 'css') return Math.min(1, 1 / pixelRatio);
+  return Math.min(1, maxFullPageImageDimension / (Math.max(pageWidth, pageHeight) * pixelRatio));
+}
 
 function fitsDocument({ x, y, width, height }, pageWidth, pageHeight) {
   return (
     [pageWidth, pageHeight].every(Number.isSafeInteger) &&
     [x, y].every(Number.isFinite) &&
-    !(x < 0 || y < 0 || x + width > pageWidth || y + height > pageHeight) &&
-    pageWidth <= maxPageWidth &&
-    pageHeight <= maxPageHeight &&
-    pageWidth * pageHeight <= maxPageArea
+    // At a browser zoom, the viewport has a fractional size and the document size is rounded to whole pixels.
+    !(x < 0 || y < 0 || x + width >= pageWidth + 1 || y + height >= pageHeight + 1)
   );
+}
+
+// A browser cannot render a much larger rectangle in one piece, so a larger page is captured in tiles.
+const maxTileSide = 4096;
+// The largest canvas the browsers can create.
+const maxCanvasSide = 32_767;
+const maxCanvasPixels = 268_435_456;
+
+function tileClips({ x, y, width, height, scale }, side) {
+  const tiles = [];
+  for (let top = 0; top < height; top += side) {
+    for (let left = 0; left < width; left += side) {
+      const size = { width: Math.min(side, width - left), height: Math.min(side, height - top) };
+      tiles.push({ x: x + left, y: y + top, ...size, scale });
+    }
+  }
+  return tiles;
+}
+
+/**
+ * Captures a whole document and joins its tiles into one bitmap. density is the output pixels for each CSS pixel.
+ * @param {(tile: {x: number, y: number, width: number, height: number, scale: number}) => Promise<ImageBitmap>} capture
+ */
+export async function stitchCapture(clip, density, capture) {
+  const width = Math.round(clip.width * density);
+  const height = Math.round(clip.height * density);
+  const tiles = tileClips(clip, Math.floor(maxTileSide / Math.max(1, density)));
+  if (tiles.length === 1) return capture(tiles[0]);
+  if (Math.max(width, height) > maxCanvasSide || width * height > maxCanvasPixels) {
+    throw new Error('This page is larger than a browser canvas at this scale. Use scale fit.');
+  }
+  const canvas = new OffscreenCanvas(width, height);
+  const context = canvas.getContext('2d');
+  for (const tile of tiles) {
+    const bitmap = await capture(tile);
+    const [left, top] = [(tile.x - clip.x) * density, (tile.y - clip.y) * density];
+    context.drawImage(bitmap, left, top, tile.width * density, tile.height * density);
+    bitmap.close();
+  }
+  return createImageBitmap(canvas);
 }
 
 // Browsers limit layout coordinates to signed 16-bit values.
@@ -117,7 +215,7 @@ function paintMasks(context, { rects, source, canvas, clipped }) {
   const yScale = source.yScale * yRatio;
   const xShift = source.left * xRatio;
   const yShift = source.top * yRatio;
-  let regionsMasked = 0;
+  const maskRects = [];
   context.fillStyle = '#14201e';
   for (const [x, y, width, height] of rects) {
     const left = Math.floor(x * xScale - xShift) - maskPadding;
@@ -126,21 +224,36 @@ function paintMasks(context, { rects, source, canvas, clipped }) {
     const bottom = Math.ceil((y + height) * yScale - yShift) + maskPadding;
     if (clipped && !overlapsCanvas({ left, top, right, bottom }, canvas)) continue;
     context.fillRect(left, top, right - left, bottom - top);
-    regionsMasked++;
+    maskRects.push({ x: left, y: top, width: right - left, height: bottom - top });
   }
-  return regionsMasked;
+  return maskRects;
 }
 
-function drawMaskedImage(bitmap, { fullPage, before, clip, clipped }) {
-  // Cropping first lets a small region keep its native pixels instead of shrinking with the whole viewport.
+function outputDimensions(source, { before, clip, clipped, fullPage, settings }) {
+  if (settings?.scale === 'css' || settings?.scale === 'device') {
+    const geometry = clipped ?? clip;
+    const ratio = settings.scale === 'css' ? 1 : before.pixelRatio;
+    return { width: Math.ceil(geometry.width * ratio), height: Math.ceil(geometry.height * ratio) };
+  }
+  // Crop before fitting, so a small region keeps its available source resolution.
   const maxDimension = fullPage ? maxFullPageImageDimension : maxViewportImageDimension;
-  const source = sourcePixels(bitmap, clip, clipped);
   const scale = Math.min(1, maxDimension / Math.max(source.width, source.height));
-  const canvas = new OffscreenCanvas(Math.ceil(source.width * scale), Math.ceil(source.height * scale));
+  return { width: Math.ceil(source.width * scale), height: Math.ceil(source.height * scale) };
+}
+
+function drawMaskedCapture(bitmap, options) {
+  const { clip, clipped, before } = options;
+  const source = sourcePixels(bitmap, clip, clipped);
+  const { width, height } = outputDimensions(source, options);
+  const canvas = new OffscreenCanvas(width, height);
   const context = canvas.getContext('2d');
-  context.drawImage(bitmap, source.left, source.top, source.width, source.height, 0, 0, canvas.width, canvas.height);
-  const regionsMasked = paintMasks(context, { rects: before.rects, source, canvas, clipped });
-  return { canvas, regionsMasked };
+  context.drawImage(bitmap, source.left, source.top, source.width, source.height, 0, 0, width, height);
+  const maskRects = paintMasks(context, { rects: before.rects, source, canvas, clipped });
+  return { canvas, maskRects, regionsMasked: maskRects.length };
+}
+
+export function hasExplicitEncoding(settings) {
+  return Boolean(settings && (settings.format || settings.quality !== undefined || settings.scale));
 }
 
 function encodeImageBytes(masked) {
@@ -157,46 +270,112 @@ const firstQuality = 0.58;
 const retryQuality = 0.48;
 const maxShrinkRatio = 0.82;
 const shrinkMargin = 0.95;
-const maxShrinkAttempts = 6;
+// Each attempt removes at least a third of the pixels, so this many reaches the smallest budget from any canvas.
+const maxShrinkAttempts = 30;
 
-async function shrinkToBudget(canvas, { imageBytes, verify }) {
-  let blob = await canvas.convertToBlob({ type: 'image/jpeg', quality: firstQuality });
+async function encodeCanvas(canvas, type, quality) {
+  const blob = await canvas.convertToBlob({ type, ...(type !== 'image/png' && { quality }) });
+  if (blob.type !== type) throw new Error(`The browser did not encode the requested ${type} image.`);
+  return blob;
+}
+
+function smallerCanvas(canvas, ratio) {
+  const smaller = new OffscreenCanvas(
+    Math.max(1, Math.floor(canvas.width * ratio)),
+    Math.max(1, Math.floor(canvas.height * ratio)),
+  );
+  smaller.getContext('2d').drawImage(canvas, 0, 0, smaller.width, smaller.height);
+  return smaller;
+}
+
+async function shrinkToBudget(canvas, { imageBytes, verify, mimeType, original }) {
+  let blob = original;
   for (let attempt = 0; base64Size(blob.size) > imageBytes && attempt < maxShrinkAttempts; attempt++) {
     verify();
     const ratio = Math.min(maxShrinkRatio, Math.sqrt(imageBytes / base64Size(blob.size)) * shrinkMargin);
-    const smaller = new OffscreenCanvas(
-      Math.max(1, Math.floor(canvas.width * ratio)),
-      Math.max(1, Math.floor(canvas.height * ratio)),
-    );
-    smaller.getContext('2d').drawImage(canvas, 0, 0, smaller.width, smaller.height);
-    canvas = smaller;
-    blob = await canvas.convertToBlob({ type: 'image/jpeg', quality: retryQuality });
+    canvas = smallerCanvas(canvas, ratio);
+    blob = await encodeCanvas(canvas, mimeType, retryQuality);
   }
   if (base64Size(blob.size) > imageBytes) throw new Error('The masked image exceeds the tool size limit.');
   return { canvas, blob };
 }
 
+export async function encodeCapturePreview(canvas, { mimeType, imageBytes, verify = () => {} }) {
+  const original = await encodeCanvas(canvas, mimeType, firstQuality);
+  const fitted = await shrinkToBudget(canvas, { mimeType, imageBytes, original, verify });
+  const data = btoa(encodeImageBytes(new Uint8Array(await fitted.blob.arrayBuffer())));
+  return { width: fitted.canvas.width, height: fitted.canvas.height, mimeType, data };
+}
+
+function scaledMasks(rects, from, to) {
+  return rects.map(({ x, y, width, height }) => ({
+    x: (x * to.width) / from.width,
+    y: (y * to.height) / from.height,
+    width: (width * to.width) / from.width,
+    height: (height * to.height) / from.height,
+  }));
+}
+
+function capturedPixels(drawn, { before, clipped, clip, settings }) {
+  if (!settings?.compare) return undefined;
+  return {
+    canvas: drawn.canvas,
+    masks: drawn.maskRects,
+    geometry: {
+      x: before.x,
+      y: before.y,
+      viewportWidth: before.width,
+      viewportHeight: before.height,
+      pixelRatio: before.pixelRatio,
+      area: clipped ?? { x: 0, y: 0, width: clip.width, height: clip.height },
+      width: drawn.canvas.width,
+      height: drawn.canvas.height,
+    },
+  };
+}
+
+async function retainedCapture(drawn, { original, fitted, settings }) {
+  const explicit = hasExplicitEncoding(settings);
+  if (!settings?.retain && !(explicit && fitted.blob !== original)) return;
+  const { canvas, blob } = explicit ? { canvas: drawn.canvas, blob: original } : fitted;
+  return {
+    width: canvas.width,
+    height: canvas.height,
+    bytes: new Uint8Array(await blob.arrayBuffer()),
+    masks: scaledMasks(drawn.maskRects, drawn.canvas, canvas),
+  };
+}
+
+async function encodeMaskedCapture(drawn, options) {
+  const { imageBytes, verify, settings } = options;
+  const mimeType = 'image/' + (settings?.format ?? 'jpeg');
+  // The tool’s integer quality is expressed as a percentage, unlike convertToBlob’s fraction.
+  const quality = settings?.quality === undefined ? firstQuality : settings.quality / 100;
+  const original = await encodeCanvas(drawn.canvas, mimeType, quality);
+  const fitted = await shrinkToBudget(drawn.canvas, { imageBytes, verify, mimeType, original });
+  const encoded = encodeImageBytes(new Uint8Array(await fitted.blob.arrayBuffer()));
+  const retained = await retainedCapture(drawn, { original, fitted, settings });
+  verify();
+  return { canvas: fitted.canvas, encoded, mimeType, retained, settings };
+}
+
 // Masks, scales and encodes a captured bitmap whose pixels cover clip. The bitmap is closed afterwards.
-export async function renderCapture(
-  bitmap,
-  /** @type {{fullPage: boolean, before: object, clip: object, clipped: object, imageBytes: number, verify: Function, checkBitmap?: Function}} */ {
-    fullPage,
-    before,
-    clip,
-    clipped,
-    imageBytes,
-    verify,
-    checkBitmap,
-  },
-) {
+// A bitmap holds graphics memory until it is closed, so a check that fails after the capture must release it.
+export async function closingOnFailure(bitmap, work) {
   try {
-    checkBitmap?.(bitmap);
-    const drawn = drawMaskedImage(bitmap, { fullPage, before, clip, clipped });
-    verify();
-    const { canvas, blob } = await shrinkToBudget(drawn.canvas, { imageBytes, verify });
-    const encoded = encodeImageBytes(new Uint8Array(await blob.arrayBuffer()));
-    verify();
-    return { canvas, regionsMasked: drawn.regionsMasked, encoded };
+    return await work();
+  } catch (error) {
+    bitmap.close();
+    throw error;
+  }
+}
+
+export async function renderCapture(bitmap, options) {
+  try {
+    const drawn = drawMaskedCapture(bitmap, options);
+    options.verify();
+    const encoded = await encodeMaskedCapture(drawn, options);
+    return { ...encoded, regionsMasked: drawn.regionsMasked, pixels: capturedPixels(drawn, options) };
   } finally {
     bitmap.close();
   }
@@ -218,32 +397,42 @@ export function verifyCaptureGeometry(before, after) {
   }
 }
 
-/** @param {{canvas: OffscreenCanvas, regionsMasked: number, encoded: string, viewport: object, clipped: object, pointer?: object}} rendered */
+/** @param {{canvas: OffscreenCanvas, regionsMasked: number, encoded: string, mimeType: string, viewport: object, clipped: object, pointer?: object, retained?: object, settings?: object, pixels?: object}} rendered */
 export function captureImage(
-  { canvas, regionsMasked, encoded, viewport, clipped, pointer },
+  { canvas, regionsMasked, encoded, mimeType, viewport, clipped, pointer, retained, settings, pixels },
   { fullPage, before, initialPicture, finalPicture },
 ) {
   return {
-    mimeType: 'image/jpeg',
+    mimeType,
     data: btoa(encoded),
     width: canvas.width,
     height: canvas.height,
     regionsMasked,
     viewport,
-    ...(fullPage && { documentSize: before.documentSize, scroll: { x: before.x, y: before.y } }),
+    ...(settings && { scale: settings.scale ?? 'fit', pixelRatio: before.pixelRatio }),
+    ...(retained && { retained }),
+    ...(pixels && { pixels }),
     ...(clipped && { region: clipped }),
     ...(pointer && { pointer }),
-    ...(!fullPage && initialPicture?.ready && finalPicture?.ready && { pointerReady: true }),
-    ...(before.target && { target: before.target }),
+    ...capturePageDetails(before, { fullPage, initialPicture, finalPicture }),
   };
 }
 
-export function maskCapture(api, { tabId, origin, pictureId, elementRef }, { currentDocument, captureId }) {
+function capturePageDetails(before, { fullPage, initialPicture, finalPicture }) {
+  return {
+    ...(fullPage && { documentSize: before.documentSize, scroll: { x: before.x, y: before.y } }),
+    ...(!fullPage && initialPicture?.ready && finalPicture?.ready && { pointerReady: true }),
+    ...(before.target && { target: before.target }),
+    ...(before.warning && { warning: before.warning }),
+  };
+}
+
+export function maskCapture(api, { tabId, pictureId, elementRef }, { currentDocument, captureId, currentOrigin }) {
   return (phase) =>
-    maskRegions(
+    maskPage(
       api,
       { tabId, documentId: currentDocument },
-      { origin, pictureId, elementRef, ...(captureId && { fullPage: { id: captureId, phase } }) },
+      { origin: currentOrigin, pictureId, elementRef, ...(captureId && { fullPage: { id: captureId, phase } }) },
     );
 }
 
@@ -260,7 +449,8 @@ export function bindCaptureFrame(
   },
   capture,
 ) {
-  return async function frame(currentDocument = documentId, readPointer) {
+  // A recording that follows the tab passes the next document and its site.
+  return async function frame(currentDocument = documentId, readPointer, currentOrigin = origin) {
     let replaced = false;
     const captureId = fullPage ? crypto.randomUUID() : undefined;
     function onCommitted(details) {
@@ -274,13 +464,13 @@ export function bindCaptureFrame(
     api.webNavigation.onCommitted.addListener(onCommitted);
     let image;
     try {
-      image = await capture({ currentDocument, verify, readPointer, captureId });
+      image = await capture({ currentDocument, currentOrigin, verify, readPointer, captureId });
     } finally {
       if (captureId)
         await maskRegions(
           api,
           { tabId, documentId: currentDocument },
-          { origin, fullPage: { id: captureId, phase: 'cancel' } },
+          { origin: currentOrigin, fullPage: { id: captureId, phase: 'cancel' } },
         ).catch(() => {});
       api.webNavigation.onCommitted.removeListener(onCommitted);
     }

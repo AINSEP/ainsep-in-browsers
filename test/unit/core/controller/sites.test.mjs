@@ -51,13 +51,15 @@ async function nextPoll(timers, beforePoll = () => {}) {
   assert.fail('The tab was not polled again.');
 }
 
-test('browser_open shares new sites without a review and preserves pending manual share requests', async (t) => {
+test('browser_open shares new sites at once and preserves pending manual share requests', async (t) => {
   const { controller, browser, panel } = await controllerFixture(t);
   const { opened, grouped, pages } = openedTabs(browser);
   controller.connect('agent:fixture', 'Agent');
   await controller.call('agent:fixture', 'browser_request_tab');
+  const { sessionKey, ...receipt } = await open(controller, { as: 'agent:fixture' });
+  assert.ok(sessionKey);
   assert.deepEqual(
-    await open(controller, { as: 'agent:fixture' }),
+    receipt,
     { tabId: 100, url: site + '/start', opened: true, shared: true, grouped: true },
     'share the committed tab without waiting for it to finish loading',
   );
@@ -70,16 +72,41 @@ test('browser_open shares new sites without a review and preserves pending manua
 
   const other = await open(controller, { as: 'agent:fixture', url: 'https://other.test/report?private=1' });
   assert.equal(other.shared, true);
-  assert.equal(other.url, 'https://other.test/report', 'omit private URL parts from the receipt');
-  assert.deepEqual(panel().approvals, []);
+  assert.equal(other.url, 'https://other.test/report?private=1', 'show the whole address in the receipt');
   assert.deepEqual(opened, [site + '/start', 'https://other.test/report?private=1']);
   assert.deepEqual(
     (await controller.call('agent:fixture', 'browser_list_tabs')).tabs.map(({ tabId: id }) => id),
     [...pages.keys()],
     'give the agent only its own tabs',
   );
-  await assert.rejects(open(controller, { url: 'file:///fixture' }), { message: 'Open an HTTP(S) web page.' });
-  await assert.rejects(open(controller, { signal: AbortSignal.abort() }), { message: 'The session is disconnected.' });
+  await assert.rejects(open(controller, { url: 'chrome://settings' }), {
+    message: 'Open a page the browser allows.',
+  });
+  await assert.rejects(open(controller, { signal: AbortSignal.abort() }), {
+    name: 'AbortError',
+    message: 'This operation was aborted',
+  });
+});
+
+test('browser_open uses the window of the latest tab the session still has', async (t) => {
+  const { controller, browser } = await controllerFixture(t);
+  const { pages } = openedTabs(browser);
+  const as = 'agent:fixture';
+  controller.connect(as, 'Agent');
+  const openTab = browser.openBackgroundTab;
+  const windows = [];
+  browser.openBackgroundTab = async (url, windowId) => {
+    windows.push(windowId);
+    const opened = await openTab(url);
+    pages.get(opened.id).windowId = 10 + windows.length;
+    return opened;
+  };
+  for (let count = 0; count < 3; count++) await open(controller, { as });
+  pages.get(102).lookup = () => {
+    throw new Error('The tab closed.');
+  };
+  await open(controller, { as });
+  assert.deepEqual(windows, [undefined, 11, 12, 12], 'ignore the tab another session shares and one that closed');
 });
 
 test('browser_open waits for a web URL and shares a committed redirect destination', async (t) => {
@@ -99,6 +126,14 @@ test('browser_open waits for a web URL and shares a committed redirect destinati
   assert.deepEqual(listed.tabs.at(-1), { tabId: 100, url: target });
 });
 
+test('browser_open shares a blank page at once when that is the page asked for', async (t) => {
+  const { controller, browser } = await controllerFixture(t);
+  openedTabs(browser);
+  const receipt = await open(controller, { url: 'about:blank' });
+  assert.equal(receipt.shared, true);
+  assert.equal(receipt.url, 'about:blank');
+});
+
 test('browser_open reports the opened tab when lookup, access, or the load window fails', async (t) => {
   const { controller, browser, timers, state } = await controllerFixture(t);
   const { pages, grouped } = openedTabs(browser);
@@ -112,7 +147,7 @@ test('browser_open reports the opened tab when lookup, access, or the load windo
     [
       'expired load window',
       (page) => {
-        state.now += 4500;
+        state.now += 30_000;
         return { ...page, url: 'about:blank' };
       },
     ],
@@ -138,7 +173,7 @@ test('browser_open reports the opened tab when lookup, access, or the load windo
 });
 
 test('browser_open does not commit after Stop, disconnect, or cancellation', async (t) => {
-  const { controller, browser, panel } = await controllerFixture(t);
+  const { controller, browser } = await controllerFixture(t);
   const { pages } = openedTabs(browser);
   const access = browser.hasAccess;
   for (const interrupt of ['stop', 'disconnect', 'abort']) {
@@ -168,15 +203,14 @@ test('browser_open does not commit after Stop, disconnect, or cancellation', asy
       interrupt,
     );
   }
-  assert.deepEqual(panel().approvals, []);
 });
 
 test('navigation keeps the tab shared across origins, clears refs, and skips cross-origin recording', async (t) => {
   const entries = [];
-  const { controller, browser, tab, root, call, panel } = await controllerFixture(
+  const { controller, browser, tab, root, call } = await controllerFixture(
     t,
     {},
-    { reviewActions: false, onOperation: (entry) => entries.push(entry) },
+    { onOperation: (entry) => entries.push(entry) },
   );
   const destination = site + '/landing';
   browser.navigate = async (id, url) => {
@@ -191,11 +225,10 @@ test('navigation keeps the tab shared across origins, clears refs, and skips cro
   await assert.rejects(call('browser_element', { ref }), /Stale/);
   assert.equal((await call('browser_snapshot')).frames[0].title, 'root');
   assert.deepEqual(entries, []);
-  assert.deepEqual(panel().approvals, []);
 });
 
 test('browser_tab open shares a child at its committed origin, then focuses and closes it directly', async (t) => {
-  const { controller, browser, call, panel } = await controllerFixture(t, {}, { reviewActions: false });
+  const { controller, browser, call } = await controllerFixture(t, {});
   const child = { id: tabId + 1, url: site + '/child', status: 'loading', windowId: 1 };
   const read = browser.tab;
   browser.tab = async (id) => (id === child.id ? child : read(id));
@@ -218,5 +251,52 @@ test('browser_tab open shares a child at its committed origin, then focuses and 
   assert.deepEqual(browser.focusTab.mock.calls[0].arguments, [child.id]);
   assert.deepEqual(browser.closeTab.mock.calls[0].arguments, [child.id]);
   assert.equal((await controller.call(owner, 'browser_list_tabs')).tabs.length, 1);
-  assert.deepEqual(panel().approvals, []);
+});
+
+test('a redirect between the two share lookups retries with the new origin', async (t) => {
+  const { controller, browser, timers } = await controllerFixture(t);
+  openedTabs(browser);
+  const lookup = browser.tab;
+  let reads = 0;
+  const target = 'https://redirect.test/done';
+  browser.tab = async (id) => {
+    const tab = await lookup(id);
+    return id === 100 && reads++ > 0 ? { ...tab, url: target } : tab;
+  };
+  const pending = open(controller);
+  await nextPoll(timers);
+  assert.equal((await pending).url, target);
+});
+
+test('an abort during agent grouping rolls back only the new grant', async (t) => {
+  const { controller, browser } = await controllerFixture(t);
+  openedTabs(browser);
+  const as = 'agent:abort';
+  controller.connect(as, 'Agent');
+  const abort = new AbortController();
+  browser.groupTab = async () => {
+    abort.abort();
+    return true;
+  };
+  assert.deepEqual(await open(controller, { as, signal: abort.signal }), {
+    tabId: 100,
+    opened: true,
+    shared: false,
+    observed: unsharedObservation,
+  });
+  assert.deepEqual((await controller.call(as, 'browser_list_tabs')).tabs, [], 'roll back the new grant');
+});
+
+test('a replacement cannot inherit a still unconfirmed share during grouping', async (t) => {
+  const { controller, browser } = await controllerFixture(t);
+  const { pages } = openedTabs(browser);
+  const as = 'agent:opening';
+  controller.connect(as, 'Opening agent');
+  browser.groupTab = async (tab) => {
+    pages.set(101, { ...tab, id: 101 });
+    controller.tabClosed(tab.id, 101);
+    return true;
+  };
+  assert.equal((await open(controller, { as })).shared, false);
+  assert.deepEqual((await controller.call(as, 'browser_list_tabs')).tabs, []);
 });

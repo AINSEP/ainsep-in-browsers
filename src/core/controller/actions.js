@@ -1,11 +1,21 @@
 import { BrowserToolError, staleRefError, toolFailures } from '../../protocol/errors.js';
-import { safeUrl, webUrl } from '../urls.js';
-import { clickReceipt, watchClickNavigation } from './click-navigation.js';
-import { ask } from './approvals.js';
+import { webUrl } from '../urls.js';
+import { clickOutcome, watchActivation } from './click-downloads.js';
+import { leavePage } from './leaving.js';
+import { forgetLoadFailure } from './load-failures.js';
 import { assertNoObservedDialog, documentScope, frameScope, mapPoint } from './scopes.js';
-import { getShared, record, release, tabChanged } from './sessions.js';
+import { pickFromControl } from './pick.js';
+import {
+  getShared,
+  getSharedForNavigation,
+  record,
+  releaseIfCurrent,
+  TabReleasedError,
+  tabChanged,
+} from './sessions.js';
 import { shareLoadedTab, unsharedTabReceipt } from './sites.js';
-import { uploadFiles } from './upload-sources.js';
+import { chooserUpload, uploadFiles } from './upload-sources.js';
+import { recordStep } from './workflow-step.js';
 
 export const actionNames = Object.freeze({
   browser_click: 'click',
@@ -16,21 +26,35 @@ export const actionNames = Object.freeze({
   browser_check: 'check',
 });
 
+// One whole sentence per action. An action word placed inside a translated sentence would stay English.
+export const actionActivityKeys = Object.freeze({
+  click: 'activityClick',
+  type: 'activityType',
+  select: 'activitySelect',
+  upload: 'activityUpload',
+  press: 'activityPress',
+  check: 'activityCheck',
+});
+
 export async function act(context, owner, toolCall) {
   const { input: args, signal } = toolCall;
-  const { browser, dialogs } = context;
+  const { browser, dialogs, nativeInput } = context;
   const { tabId, ref } = args;
   const { state, url } = await getShared(context, owner, tabId);
   const resolved = await resolveAction(context, owner, { state, toolCall });
-  const { entry, action, files, preview } = resolved;
+  const { entry, action, files } = resolved;
   const frame = entry.embedded ? await frameScope(context, owner, { tabId, target: entry }) : undefined;
   const request = actionRequest(resolved, ref, args);
   const target = await browser.runInPage(tabId, entry.documentId, { ...request, kind: 'inspect' });
-  const description = describeAction(resolved, target, args);
-  if (!(await ask(context, { owner, tabId, origin: entry.origin, description, preview, signal })))
-    throw new Error('Action declined, cancelled, or timed out.');
+  if (args.chooser && !nativeInput?.upload)
+    throw new Error('This browser cannot attach files through a page control. Upload to the file input directly.');
   const current = await getShared(context, owner, tabId);
-  checkApprovedAction(current, state, { ...resolved, args, signal });
+  checkCurrentAction(current, state, { ...resolved, signal });
+  if (args.chooser) {
+    const receipt = await chooserUpload(context, owner, { tabId, ref, entry, target, files, signal });
+    recordStep(context, { tabId, action, entry, target, url, args, result: receipt });
+    return receipt;
+  }
   let requireLocalPoint;
   if (frame) {
     await frame.check();
@@ -40,45 +64,60 @@ export async function act(context, owner, toolCall) {
     signal?.throwIfAborted();
   }
   assertNoObservedDialog(dialogs, tabId);
-  const result = await dispatchAction(context, {
-    tabId,
-    entry,
-    action,
-    target,
-    signal,
-    request: { ...request, kind: 'act', signature: target.signature, text: args.text, files, requireLocalPoint },
-  });
+  const pick = (signal) => pickFromControl(context, owner, { tabId, entry, args, signal });
+  const result = await dispatchAction(
+    context,
+    {
+      tabId,
+      entry,
+      action,
+      target,
+      signal,
+      request: { ...request, kind: 'act', signature: target.signature, text: args.text, files, requireLocalPoint },
+    },
+    pick,
+  );
   if (result.dispatched !== 'unknown') recordAction(context, { tabId, action, entry, target, url, args, result });
   return { tabId, action, ...result };
 }
 
-async function dispatchAction(context, { tabId, entry, action, target, signal, request }) {
-  const { browser, dialogs } = context;
-  const opening = dialogs?.opening(tabId);
-  const navigation = watchClickNavigation(context, { tabId, action, role: target.role }, signal);
+async function dispatchAction(context, scope, pick) {
+  const opening = context.dialogs?.opening(scope.tabId);
+  try {
+    const outcome = await dispatchPress(context, scope, opening);
+    return outcome.picker ? await racePicker(pick, opening, scope.signal) : outcome;
+  } finally {
+    opening?.close();
+  }
+}
+
+async function dispatchPress(context, { tabId, entry, action, target, signal, request }, opening) {
+  const { browser } = context;
+  const { role, destination } = target;
+  const control = { tabId, action, key: request.key, origin: entry.site, role, destination };
+  const activation = watchActivation(context, control, signal);
   try {
     const dispatch = browser.runInPage(tabId, entry.documentId, request);
-    const result = opening ? await raceDialog(dispatch, opening) : await dispatch;
-    return await clickReceipt(result, navigation);
+    const result = await raceDialog(dispatch, opening);
+    return await clickOutcome(result, activation);
   } catch (error) {
     if (error.name === 'PageOperationError') throw error;
-    return await clickReceipt(
+    return await clickOutcome(
       {
         dispatched: 'unknown',
         observed: 'The document stopped responding. Inspect the page before retrying.',
       },
-      navigation,
+      activation,
     );
   } finally {
-    opening?.close();
-    navigation?.close();
+    activation.stop();
   }
 }
 
 /**
  * @typedef {{name: string, mimeType: string, data: string}} ActionFile
- * @typedef {{refs: Map<string, ActionReference>, entry: ActionReference, action: string, files?: ActionFile[], preview?: string}} ResolvedAction
- * @typedef {{origin: string, documentId: string, embedded?: boolean}} ActionReference
+ * @typedef {{refs: Map<string, ActionReference>, entry: ActionReference, action: string, files?: ActionFile[], verifyFiles?: () => boolean}} ResolvedAction
+ * @typedef {{origin: string, site: string, documentId: string, embedded?: boolean}} ActionReference
  */
 
 /** @returns {Promise<ResolvedAction>} */
@@ -93,25 +132,36 @@ async function resolveAction(context, owner, { state, toolCall }) {
 
 /** @param {Pick<ResolvedAction, 'entry' | 'action' | 'files'>} resolved */
 function actionRequest({ entry, action, files }, ref, args) {
-  const request = { origin: entry.origin, action, ref, label: args.label, key: args.key, checked: args.checked };
-  if (files) request.files = files.map(({ name, mimeType }) => ({ name, mimeType }));
+  const request = {
+    origin: entry.origin,
+    action,
+    ref,
+    label: args.label,
+    key: args.key,
+    checked: args.checked,
+    ...(args.labels && { labels: args.labels }),
+    ...(args.date && { date: args.date }),
+    ...(args.chooser && { chooser: true }),
+    ...(args.drop && { drop: true }),
+    ...(args.consentSave && { consentSave: args.consentSave }),
+    ...(args.append && { append: true }),
+    ...(args.enterToken && { enterToken: args.enterToken }),
+    ...(args.format && { format: args.format }),
+    ...(files && { files: files.map(({ name, mimeType }) => ({ name, mimeType })) }),
+  };
   return request;
 }
 
-function checkApprovedAction(
+function checkCurrentAction(
   current,
   state,
-  /** @type {Pick<ResolvedAction, 'refs' | 'files'> & {args: {fileIds?: string[]}, signal?: AbortSignal}} */ {
-    refs,
-    files,
-    args,
-    signal,
-  },
+  /** @type {Pick<ResolvedAction, 'refs' | 'verifyFiles'> & {signal?: AbortSignal}} */ { refs, verifyFiles, signal },
 ) {
-  if (current.state !== state || state.refs !== refs || signal?.aborted)
+  signal?.throwIfAborted();
+  if (current.state !== state || state.refs !== refs)
     throw new BrowserToolError('The page or session changed before the action.', toolFailures.navigation);
-  if (args.fileIds?.some((id, index) => state.files.get(id) !== files[index])) {
-    throw new Error('The attachments changed while approval was pending.');
+  if (verifyFiles && !verifyFiles()) {
+    throw new Error('The attachments changed before the action.');
   }
 }
 
@@ -126,20 +176,8 @@ function embeddedActionRequest(request, target) {
   };
 }
 
-/** @param {Pick<ResolvedAction, 'action' | 'files'>} resolved */
-function describeAction({ action, files }, target, args) {
-  const element = `${target.role} “${target.label}”`;
-  return {
-    type: () => `Replace text in ${element} with “${args.text.slice(0, 180)}${args.text.length > 180 ? '…' : ''}”`,
-    select: () => `Select “${args.label}” in ${element}`,
-    upload: () => `Attach ${files.map(({ name }) => name).join(', ')} to ${element}`,
-    click: () => `Click ${element}`,
-    press: () => `Press ${args.key} on ${element}`,
-    check: () => `${args.checked ? 'Check' : 'Uncheck'} ${element}`,
-  }[action]();
-}
-
 function raceDialog(dispatch, opening) {
+  if (!opening) return dispatch;
   return Promise.race([
     dispatch,
     opening.result.then(() => ({
@@ -150,45 +188,50 @@ function raceDialog(dispatch, opening) {
   ]);
 }
 
-function recordAction(context, { tabId, action, entry, target, url, args, result }) {
-  const { onOperation } = context;
-  record(context, `${action[0].toUpperCase() + action.slice(1)} dispatched on ${entry.origin}.`);
-  if (
-    !entry.embedded &&
-    result.dispatched === true &&
-    !['press', 'check'].includes(action) &&
-    !url.search &&
-    !url.hash
-  ) {
-    onOperation({
-      tabId,
-      origin: url.origin,
-      action,
-      path: url.pathname,
-      role: target.role,
-      label: target.label,
-      option: args.label,
-    });
+async function racePicker(pick, opening, signal) {
+  signal?.throwIfAborted();
+  const stop = new AbortController();
+  const gate = signal ? AbortSignal.any([signal, stop.signal]) : stop.signal;
+  const cancelled = Promise.withResolvers();
+  const cancel = () => cancelled.reject(signal.reason);
+  signal?.addEventListener('abort', cancel, { once: true });
+  try {
+    // Keep the dialog watch through cleanup, which can itself run page handlers.
+    return await Promise.race([raceDialog(pick(gate), opening), cancelled.promise]);
+  } finally {
+    // A page step can finish after the receipt. The picker must issue no further selection steps.
+    stop.abort();
+    signal?.removeEventListener('abort', cancel);
   }
+}
+
+function recordAction(context, { tabId, action, entry, target, url, args, result }) {
+  record(context, actionActivityKeys[action], { origin: entry.site });
+  // Typing presses Enter only after the text is verified.
+  const sent = { ...args, enter: args.enter && result.verified };
+  recordStep(context, { tabId, action, entry, target, url, args: sent, result });
 }
 
 export async function navigate(context, owner, { input: { tabId, url: destination }, signal }) {
   const { browser, onOperation } = context;
-  const { state, url } = await getShared(context, owner, tabId);
+  const { state, url } = await getSharedForNavigation(context, owner, tabId);
   const next = webUrl(destination);
-  if (!next) throw new Error('Navigation needs an HTTP(S) web page.');
-  const description = `Open ${safeUrl(next.href)}`;
-  if (!(await ask(context, { owner, tabId, origin: url.origin, description, signal })))
-    throw new Error('Navigation declined, cancelled, or timed out.');
-  const current = await getShared(context, owner, tabId);
-  if (current.state !== state || current.url.href !== url.href || signal?.aborted) {
-    throw new BrowserToolError('The page or session changed before navigation.', toolFailures.navigation);
-  }
-  tabChanged(context, tabId, { status: 'loading' });
-  await browser.navigate(tabId, next.href);
-  record(context, `Navigation requested to ${next.origin}.`);
-  if (next.origin === url.origin && !next.search && !next.hash)
-    onOperation({ tabId, origin: url.origin, action: 'navigate', path: next.pathname });
+  if (!next) throw new Error('Navigation needs a page the browser allows.');
+  const leave = async () => {
+    const current = await getSharedForNavigation(context, owner, tabId);
+    signal?.throwIfAborted();
+    if (current.state !== state || current.url.href !== url.href) {
+      throw new BrowserToolError('The page or session changed before navigation.', toolFailures.navigation);
+    }
+    tabChanged(context, tabId, { status: 'loading' });
+    forgetLoadFailure(context, tabId);
+    await browser.navigate(tabId, next.href);
+  };
+  const prompt = await leavePage(context, owner, { tabId, leave, signal });
+  if (prompt) return { tabId, ...prompt };
+  record(context, 'activityNavigation', { origin: next.origin });
+  if (next.origin === url.origin)
+    onOperation({ tabId, origin: url.origin, action: 'navigate', path: `${next.pathname}${next.search}${next.hash}` });
   return { tabId, dispatched: true, observed: 'The browser accepted the navigation. Take a snapshot after it loads.' };
 }
 
@@ -200,24 +243,14 @@ export async function scroll(context, owner, { input: { tabId, direction, pixels
     ? await frameScope(context, owner, { tabId, target: reference, preparedScope: scope })
     : scope;
   const { origin, documentId, check } = frame;
+  const site = reference?.site ?? scope.origin;
   const target = reference?.documentId ?? documentId;
   const input = { origin, ref, direction, pixels };
   const { label } = await browser.runInPage(tabId, target, { ...input, kind: 'scroll-inspect' });
-  if (
-    !(await ask(context, {
-      owner,
-      tabId,
-      origin,
-      description: `Scroll ${label} ${direction} by ${pixels} pixels`,
-      signal,
-    }))
-  ) {
-    throw new Error('Scrolling declined, cancelled, or timed out.');
-  }
   await check();
   signal?.throwIfAborted();
   const result = await browser.runInPage(tabId, target, { ...input, kind: 'scroll', label });
-  record(context, `Scroll dispatched on ${origin}.`);
+  record(context, 'activityScroll', { origin: site });
   return { tabId, ...result };
 }
 
@@ -232,15 +265,17 @@ const historyMethods = { back: 'goBack', forward: 'goForward', reload: 'reload' 
 
 export async function history(context, owner, { input: { tabId, direction }, signal }) {
   const { browser } = context;
-  const { origin, href, check } = await documentScope(context, owner, tabId);
-  const description = direction === 'reload' ? `Reload ${safeUrl(href)}` : `Go ${direction} from ${safeUrl(href)}`;
-  if (!(await ask(context, { owner, tabId, origin, description, signal })))
-    throw new Error('Navigation declined, cancelled, or timed out.');
-  await check();
-  signal?.throwIfAborted();
-  tabChanged(context, tabId, { status: 'loading' });
-  await browser[historyMethods[direction]](tabId);
-  record(context, `History navigation requested on ${origin}.`);
+  const { origin, check } = await documentScope(context, owner, tabId);
+  const leave = async () => {
+    await check();
+    signal?.throwIfAborted();
+    tabChanged(context, tabId, { status: 'loading' });
+    forgetLoadFailure(context, tabId);
+    await browser[historyMethods[direction]](tabId);
+  };
+  const prompt = await leavePage(context, owner, { tabId, leave, signal });
+  if (prompt) return { tabId, ...prompt };
+  record(context, 'activityHistoryNavigation', { origin });
   return { tabId, dispatched: true, observed: 'The browser accepted the navigation. Take a snapshot after it loads.' };
 }
 
@@ -248,15 +283,11 @@ export async function changeTab(context, owner, { input: { tabId, action, url: d
   const { browser, tabs } = context;
   const { state, url, tab } = await getShared(context, owner, tabId);
   const refs = state.refs;
-  const { next, description } = prepareTabChange(action, url, destination);
-  if (!(await ask(context, { owner, tabId, origin: url.origin, description, signal })))
-    throw new Error('Tab action declined or cancelled.');
+  const next = action === 'open' ? newTabUrl(destination) : undefined;
   const current = await getShared(context, owner, tabId);
   checkTabChange(current, { state, url }, signal);
   if (action === 'close') {
-    await browser.closeTab(tabId);
-    release(context, tabId);
-    return { tabId, disposed: true };
+    return closeSharedTab(context, owner, { tabId, state, url, signal });
   }
   if (action === 'focus') {
     await browser.focusTab(tabId);
@@ -265,19 +296,29 @@ export async function changeTab(context, owner, { input: { tabId, action, url: d
   const canShare = () => !signal?.aborted && !context.paused && tabs.get(tabId) === state && state.refs === refs;
   if (!canShare()) throw new Error('The parent tab changed before the action.');
   const opened = await browser.openTab(next.href, tab);
-  const shared = await shareLoadedTab(context, owner, { tabId: opened.id, canShare });
+  const shared = await shareLoadedTab(context, owner, { tabId: opened.id, canShare, destination: next.href });
   if (!shared) return unsharedTabReceipt(opened.id);
   const { tab: child, grouped } = shared;
   return { tabId: child.id, opened: true, shared: true, grouped };
 }
 
-function prepareTabChange(action, url, destination) {
-  if (action !== 'open') {
-    return { description: `${action === 'focus' ? 'Focus' : 'Close'} the shared tab at ${safeUrl(url.href)}` };
-  }
+async function closeSharedTab(context, owner, { tabId, state, url, signal }) {
+  const leave = async () => {
+    const current = await getShared(context, owner, tabId);
+    if (context.tabs.get(tabId) !== state) throw new TabReleasedError();
+    checkTabChange(current, { state, url }, signal);
+    await context.browser.closeTab(tabId);
+  };
+  const prompt = await leavePage(context, owner, { tabId, leave, signal });
+  if (prompt) return { tabId, ...prompt };
+  releaseIfCurrent(context, tabId, state);
+  return { tabId, disposed: true };
+}
+
+function newTabUrl(destination) {
   const next = webUrl(destination);
-  if (!next) throw new Error('New tabs must open an HTTP(S) web page.');
-  return { next, description: `Open ${safeUrl(next.href)} in an AINSEP tab` };
+  if (!next) throw new Error('New tabs must open a page the browser allows.');
+  return next;
 }
 
 function checkTabChange(current, { state, url }, signal) {

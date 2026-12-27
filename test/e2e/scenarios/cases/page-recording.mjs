@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { assertToolError, elementRef, mainFrame } from './helpers.mjs';
+import { readSavedWorkflows } from './saved-workflows.mjs';
 
 const workflowName = 'Scenario workflow';
 const noteValue = 'fixture-private-workflow-note';
@@ -47,8 +48,7 @@ async function recordActions(session, tabId) {
 }
 
 async function verifySavedWorkflow(panel, origin) {
-  const saved = await panel.evaluate(`(globalThis.browser ?? globalThis.chrome).storage.local
-    .get('ainsepWorkflows').then(settings => settings.ainsepWorkflows)`);
+  const saved = await readSavedWorkflows(panel);
   assert.equal(saved?.items?.length, 1, 'The recording did not save exactly one workflow.');
   const [{ id, ...item }] = saved.items;
   assert.ok(id, 'The saved workflow has no ID.');

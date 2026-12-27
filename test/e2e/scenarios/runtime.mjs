@@ -2,11 +2,13 @@ import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { setTimeout as delay } from 'node:timers/promises';
 
-async function waitFor(check, description, { signal, timeout }) {
+async function waitFor(check, description, { signal, timeout, child }) {
   const deadline = performance.now() + timeout;
   let lastError;
   do {
     signal.throwIfAborted();
+    if (child && (child.exitCode !== null || child.signalCode !== null))
+      throw new Error('Process exited before ' + description + ' (' + (child.exitCode ?? child.signalCode) + ').');
     try {
       const result = await check();
       if (result) return result;
@@ -41,6 +43,9 @@ async function stopProcess(child) {
     if (!signalGroup(child, 0)) return;
   } while (performance.now() < deadline);
   signalGroup(child, 'SIGKILL');
+  // Wait for the process to release its profile before the temporary directory is removed.
+  if (child.exitCode === null && child.signalCode === null)
+    await Promise.race([once(child, 'exit'), delay(3000, undefined, { ref: false })]);
 }
 
 export function createRuntime(signal, remember) {
@@ -80,6 +85,8 @@ export function createRuntime(signal, remember) {
     launch,
     close,
     // Routine UI checks get their own deadline inside the overall scenario budget.
+    // Browser launch has a separate budget, but an exited process cannot recover.
+    startup: (child, check, description) => waitFor(check, description, { signal, timeout: 45_000, child }),
     waitFor: (check, description, timeout = 20_000) => waitFor(check, description, { signal, timeout }),
   };
 }

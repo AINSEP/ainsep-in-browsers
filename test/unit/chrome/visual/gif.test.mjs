@@ -26,7 +26,7 @@ function readCode(codes, index) {
 }
 
 test('GIF encodes the fixed palette, repeated LZW clears, and bounded timing', async () => {
-  for (const [width, height] of [[0, 1], [1, 0], [261, 1], [1, 261], [1.5, 2], [1, 1.5]]) {
+  for (const [width, height] of [[0, 1], [1, 0], [1281, 1], [1, 1281], [1.5, 2], [1, 1.5]]) {
     assert.throws(() => createGifEncoder(width, height), /out of range/);
   }
   const encoder = createGifEncoder(241, 1);
@@ -59,12 +59,12 @@ test('GIF encodes the fixed palette, repeated LZW clears, and bounded timing', a
   assert.equal(data[second.next], trailer);
 });
 
-test('GIF output stops at 120 frames', async () => {
+test('GIF output keeps every frame of a long clip', async () => {
   const encoder = createGifEncoder(1, 1);
   for (let index = 0; index < 120; index++) encoder.add(Uint8Array.of(0, 255, 0, 255));
-  const atLimit = encoder.finish().size;
+  const earlier = encoder.finish().size;
   encoder.add(Uint8Array.of(0, 0, 255, 255));
-  assert.equal(encoder.finish().size, atLimit);
+  assert.ok(encoder.finish().size > earlier);
 });
 
 test('byte-aligned GIF data preserves color order across rows and ends at the trailer', async () => {

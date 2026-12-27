@@ -7,12 +7,27 @@
     "webNavigation",
     "nativeMessaging",
     "storage",
+    "cookies",
+    "history",
+    "bookmarks",
     "alarms",
     "downloads",
-    "tabGroups"
+    "tabGroups",
+    "clipboardRead",
+    "clipboardWrite",
+    "contextMenus",
+    "notifications"
   ],
   "host_permissions": ["<all_urls>"],
-  "optional_permissions": ["notifications"],
+  "content_scripts": [
+    {
+      "matches": ["http://*/*", "https://*/*"],
+      "js": ["core/page/context-pointer.js"],
+      "all_frames": true,
+      "match_about_blank": true,
+      "run_at": "document_start"
+    }
+  ],
   "action": {
     "default_title": "Open AINSEP",
     "default_icon": {
@@ -25,6 +40,5 @@
     "32": "core/icons/32.png",
     "48": "core/icons/48.png",
     "128": "core/icons/128.png"
-  },
-  "incognito": "not_allowed"
+  }
 }

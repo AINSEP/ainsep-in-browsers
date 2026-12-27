@@ -1,10 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { JSDOM } from 'jsdom';
 import { frameChain } from '../../../../src/core/frame-chain.js';
 import { frameGeometry } from '../../../../src/core/page/frame-geometry.js';
-import { operateOnDocument } from '../../../../src/core/page/page.js';
+import { stageFilePiece } from '../../../../src/core/page/file-pieces.js';
+import { pageEntry } from '../../../../src/core/page/operations.js';
 import { createInteractionDriver } from '../../../../src/chrome/interactions.js';
 import { observeVisualPointer } from '../../../../src/chrome/visual/visual-pointer.js';
+import { approvalMarker } from '../../../../src/core/controller/approvals.js';
 
 const origin = 'https://fixture.test';
 
@@ -52,7 +55,11 @@ test('frame geometry verifies location, untransformed ancestry, coverage, paddin
     innerWidth: 300, innerHeight: 300, getComputedStyle: () => style });
   const args = { origin, index: 0, point: { x: 10, y: 12 } };
   assert.deepEqual(frameGeometry(args), { x: 57, y: 69 });
+  assert.deepEqual(frameGeometry({ ...args, kind: 'owner-origin', point: { x: 100, y: 4 } }), { x: 47, y: 57 },
+    'a box origin does not require the point to be inside either viewport');
   assert.match(frameGeometry({ ...args, origin: 'https://other.test' }).error, /changed sites/);
+  assert.deepEqual(frameGeometry({ ...args, origin: 'null' }), { x: 57, y: 69 },
+    'a page that writes a blank frame can give it an address');
   assert.match(frameGeometry({ ...args, index: 3 }).error, /moved/);
   assert.match(frameGeometry({ ...args, point: { x: 100, y: 4 } }).error, /outside/);
   viewport.scale = 1.25;
@@ -263,6 +270,7 @@ class PageElement {
   }
 
   getAttribute(name) { return this.attrs[name] ?? null; }
+  removeAttribute(name) { delete this.attrs[name]; }
   getClientRects() { return [{ width: 10, height: 10 }]; }
 
   closest(selector) {
@@ -286,6 +294,8 @@ function pageFixture(t, children, extra = {}) {
   const body = new PageElement('body', { children });
   const document = {
     body, title: 'Fixture  Bearer abcdefghijklmno',
+    addEventListener() {},
+    removeEventListener() {},
     createRange() {
       let node;
       return {
@@ -301,10 +311,13 @@ function pageFixture(t, children, extra = {}) {
     __ainsepDocumentNodes: undefined,
     ...extra,
   });
-  return (kind, values) => operateOnDocument({ kind, origin, ...values });
+  return (kind, values) => pageEntry(kind)({ kind, origin, ...values });
 }
 
-const manualAction = 'Complete this action manually.';
+/** The page refuses a payment or permission target until the person approves it on a card. */
+function asksFirst(result) {
+  assert.ok(result.error?.startsWith(approvalMarker), result.error);
+}
 
 function actionButton(label, children) {
   return new PageElement('button', { attrs: { 'aria-label': label }, children });
@@ -324,14 +337,15 @@ test('the manual guard checks names, rendered captions, and slotted text indepen
   slot.assignedNodes = () => [assigned];
   slot.parentNode = slotted.shadowRoot = { mode: 'open', host: slotted, childNodes: [slot] };
   const controls = [
-    actionButton('Review', [split]), actionButton('Grant access', ['Continue']), slotted,
+    actionButton('Review', [split]), actionButton('Grant access', ['Continue']), actionButton('Authorize app', ['Continue']),
+    actionButton('Buy now', ['Continue']), slotted,
     actionButton('Details', [new PageElement('span', { children: ['Pa'] }), 'y now']),
     ...['submit', 'button', 'reset'].map((type) => new PageInput(type, { 'aria-label': type }, 'Confirm purchase')),
   ];
   const operate = pageFixture(t, controls);
   const refs = snapshotRefs(operate);
   for (const [label, ref] of Object.entries(refs)) {
-    assert.deepEqual(operate('inspect', { action: 'click', ref }), { error: manualAction });
+    asksFirst(operate('inspect', { action: 'click', ref }));
     assert.equal(operate('read-ref', { ref }).label, label);
     assert.equal(operate('read-ref', { ref }).manual, false);
   }
@@ -369,8 +383,8 @@ test('the visible caption excludes hidden text and editable values', (t) => {
 });
 
 test('visible caption scanning is bounded by nodes and text length', (t) => {
-  const manyNodes = actionButton('Many nodes', [...Array.from({ length: 500 }, () => new PageElement('span')), 'Buy now']);
-  const longText = actionButton('Long text', ['a'.repeat(240), 'Buy now']);
+  const manyNodes = actionButton('Many nodes', [...Array.from({ length: 5_000 }, () => new PageElement('span')), 'Buy now']);
+  const longText = actionButton('Long text', ['a'.repeat(2_000), 'Buy now']);
   const operate = pageFixture(t, [manyNodes, longText]);
   for (const [label, ref] of Object.entries(snapshotRefs(operate))) {
     assert.equal(operate('inspect', { action: 'click', ref }).label, label);
@@ -386,11 +400,11 @@ test('whitespace padding and zero-width characters do not hide a manual caption'
   const refs = Object.values(snapshotRefs(operate));
   assert.equal(refs.length, 4);
   for (const ref of refs) {
-    assert.deepEqual(operate('inspect', { action: 'click', ref }), { error: manualAction });
+    asksFirst(operate('inspect', { action: 'click', ref }));
   }
 });
 
-test('a caption changed during approval blocks DOM, embedded and native clicks without changing the read ref', async (t) => {
+test('a caption changed after inspection blocks DOM, embedded and native clicks without changing the read ref', async (t) => {
   const button = actionButton('Review order', ['View details']);
   const operate = pageFixture(t, [button]);
   const ref = snapshotRefs(operate)['Review order'];
@@ -400,9 +414,9 @@ test('a caption changed during approval blocks DOM, embedded and native clicks w
   assert.equal(native.label, label);
   button.childNodes[0].nodeValue = 'Place order';
   button.click = () => assert.fail('DOM click dispatched');
-  assert.deepEqual(operate('act', { action: 'click', ref, signature }), { error: manualAction });
-  assert.deepEqual(operate('pointer-point', { action: 'click', ref, signature, forAct: true, frameLocal: true }), { error: manualAction });
-  assert.deepEqual(operate('pointer-inspect', { action: 'click', ref }), { error: manualAction });
+  asksFirst(operate('act', { action: 'click', ref, signature }));
+  asksFirst(operate('pointer-point', { action: 'click', ref, signature, forAct: true, frameLocal: true }));
+  asksFirst(operate('pointer-inspect', { action: 'click', ref }));
   assert.equal(operate('read-ref', { ref }).label, label);
 
   const driver = createInteractionDriver({ debugger: {
@@ -413,19 +427,20 @@ test('a caption changed during approval blocks DOM, embedded and native clicks w
     tabId: 7, gesture: 'click', check: async () => {},
     start: async () => {
       const point = operate('pointer-point', { action: 'click', ref, signature: native.signature });
-      assert.equal(point.error, manualAction);
+      asksFirst(point);
       throw new Error(point.error);
     },
-  }), { message: manualAction });
+  }), /approval-needed:/);
 });
 
-test('the recorder excludes manual captions while saving a trusted ordinary click', async (t) => {
+test('the recorder skips secret fields and records payment and ordinary clicks', async (t) => {
   const manual = actionButton('Review', ['Pay now']);
-  const sensitive = actionButton('API key', ['Open']);
+  const sensitive = new PageInput('password', { 'aria-label': 'API key' });
   const ordinary = actionButton('Open details', ['Open']);
   const recorded = [];
   const runtime = { async sendMessage(message) { recorded.push(message); throw new Error('Recorder disconnected'); } };
-  const operate = pageFixture(t, [manual, sensitive, ordinary], {
+  const shownSecret = new PageInput('text', { 'aria-label': 'Password' });
+  const operate = pageFixture(t, [manual, sensitive, ordinary, shownSecret], {
     Element: PageElement, __ainsepRecorder: undefined,
     browser: { runtime }, chrome: { runtime },
   });
@@ -433,16 +448,17 @@ test('the recorder excludes manual captions while saving a trusted ordinary clic
   document.addEventListener = (name, handler) => listeners.set(name, handler);
   operate('record-start', { recordingId: 'workflow' });
   const click = (target) => listeners.get('click')({ isTrusted: true, composedPath: () => [target] });
-  click(manual);
   click(sensitive);
+  // A password shown as plain text reports changes, and the recorder still leaves it out.
+  listeners.get('change')({ isTrusted: true, composedPath: () => [shownSecret] });
   assert.deepEqual(recorded, []);
+  click(manual);
   click(ordinary);
   globalThis.browser = undefined;
   click(ordinary);
-  const step = {
-    type: 'ainsep-recorded-step', id: 'workflow', action: 'click', role: 'button', label: 'Open details', option: undefined,
-  };
-  assert.deepEqual(recorded, [step, step]);
+  const step = (label) => (
+    { type: 'ainsep-recorded-step', id: 'workflow', action: 'click', role: 'button', label, option: undefined });
+  assert.deepEqual(recorded, [step('Review'), step('Open details'), step('Open details')]);
   await Promise.resolve();
   operate('record-stop', { recordingId: 'workflow' });
 });
@@ -468,20 +484,31 @@ function inputPage(t, children, hit) {
 test('screenshot points check both actionable ancestors and the hit element', (t) => {
   const hit = new PageElement('span', { attrs: { 'aria-label': 'Details' }, children: ['Save'] });
   const button = actionButton('Review', [hit, 'Pay now']);
-  const picture = {
-    id: 'picture', rects: [], geometry: [100, 100, 0, 0],
-    observer: { takeRecords: () => [] }, points: new Map(),
-  };
-  globals(t, { __ainsepPicture: picture });
+  globals(t, { __ainsepPicture: { id: 'picture', geometry: [100, 100, 0, 0] } });
   const operate = inputPage(t, [button], hit);
-  const point = () => operate('picture-point', { pictureId: 'picture', point: { x: 5, y: 5 }, slot: 'start' });
-  assert.deepEqual(point(), { error: manualAction });
-  assert.equal(picture.points.size, 0);
+  const point = () => operate('picture-point', { pictureId: 'picture', point: { x: 5, y: 5 } });
+  asksFirst(point());
   hit.parentElement = document.body;
   assert.deepEqual(point(), { label: 'Details', role: 'control', x: 5, y: 5 });
-  assert.equal(JSON.parse(picture.points.get('start').signature).manualAction, false);
   hit.childNodes[0].nodeValue = 'Pay now';
-  assert.deepEqual(point(), { error: manualAction });
+  asksFirst(point());
+  document.elementFromPoint = () => null;
+  assert.deepEqual(point(), { error: 'The screenshot point has no visible target.' });
+});
+
+test('screenshot points ask for a payment control that only wraps the hit element', (t) => {
+  const hit = new PageElement('span', { attrs: { 'aria-label': 'Details' }, children: ['Save'] });
+  const card = new PageElement('div', {
+    attrs: { 'aria-label': 'Pay now' },
+    matches: ['[draggable=true]'],
+    children: [hit],
+  });
+  globals(t, { __ainsepPicture: { id: 'picture', geometry: [100, 100, 0, 0] } });
+  const operate = inputPage(t, [card], hit);
+  const point = (approved) => operate('picture-point', { pictureId: 'picture', point: { x: 5, y: 5 }, approved });
+  const refused = point();
+  asksFirst(refused);
+  assert.equal(point([refused.error.slice(approvalMarker.length)]).label, 'Pay now');
 });
 
 test('native Enter rechecks the default submit caption before sending any key', async (t) => {
@@ -505,14 +532,14 @@ test('native Enter rechecks the default submit caption before sending any key', 
     },
     verify: async () => {
       const result = operate('key-verify', { ...request, signature });
-      assert.equal(result.error, manualAction);
+      asksFirst(result);
       throw new Error(result.error);
     },
-  }), { message: manualAction });
-  assert.deepEqual(operate('inspect', request), { error: manualAction });
+  }), /approval-needed:/);
+  asksFirst(operate('inspect', request));
 });
 
-test('native Enter guards sensitive, oversized, and non-web forms without a submit control', (t) => {
+test('native Enter passes sensitive, large and non-web forms without a submit control', (t) => {
   const field = new PageInput('text', { 'aria-label': 'Note' });
   const password = new PageInput('password', {});
   const form = { elements: [field, password], action: `${origin}/notes` };
@@ -520,18 +547,10 @@ test('native Enter guards sensitive, oversized, and non-web forms without a subm
   const operate = inputPage(t, [field, password], field);
   const request = { ref: snapshotRefs(operate).Note, key: 'Enter', native: true, action: 'press' };
   const inspect = () => operate('inspect', request);
-  const manualSubmit = 'Submit this form manually.';
-
-  assert.equal(inspect().error, manualSubmit, 'a password field in the form requires manual submission');
-  form.elements = [field, ...Array.from({ length: 159 }, () => new PageInput('text', {}))];
-  assert.equal(inspect().label, 'Note', 'a same-origin form with exactly 160 ordinary controls passes inspection');
-  form.elements.push(new PageInput('text', {}));
-  assert.equal(inspect().error, manualSubmit, 'a form with 161 ordinary controls requires manual submission');
-  form.elements = [field];
-  form.action = 'https://other.test/notes';
-  assert.equal(inspect().label, 'Note', 'allow a cross-origin web form');
+  assert.equal(inspect().label, 'Note', 'a password field does not block Enter');
+  form.elements = [field, ...Array.from({ length: 160 }, () => new PageInput('text', {}))];
   form.action = 'mailto:notes@example.test';
-  assert.equal(inspect().error, manualSubmit, 'a non-web form requires manual submission');
+  assert.equal(inspect().label, 'Note', 'form size and destination do not block Enter');
 });
 
 test('native Enter follows the submit control guard', (t) => {
@@ -556,18 +575,17 @@ test('native Enter follows the submit control guard', (t) => {
     'a disabled submit control returns its own action error');
 });
 
-test('native keys require a visible document and main-page control', (t) => {
+test('native keys require a visible document', (t) => {
   const button = actionButton('Details', []);
   const operate = inputPage(t, [button], button);
   const request = { ref: snapshotRefs(operate).Details, key: 'Enter', native: true, action: 'press' };
   const inspect = () => operate('inspect', request);
-  const mainPageError = 'Native keys need a visible, main-page control.';
 
   window.top = {};
-  assert.equal(inspect().error, mainPageError, 'native keys reject a control in an embedded document');
+  assert.equal(inspect().error, undefined, 'native keys reach a control in an embedded document');
   window.top = window;
   document.visibilityState = 'hidden';
-  assert.equal(inspect().error, mainPageError, 'native keys reject a control in a hidden main-page document');
+  assert.equal(inspect().error, 'Native keys need a visible control.', 'native keys reject a hidden document');
   document.visibilityState = 'visible';
   button.style.visibility = 'hidden';
   assert.equal(inspect().error, 'The element is no longer visible. Take a fresh snapshot.',
@@ -627,6 +645,26 @@ test('inspect and embedded point verification still allow an ordinary file input
   assert.deepEqual(operate('pointer-point', { ...request, signature, forAct: true, frameLocal: true }), { x: 5, y: 5 });
 });
 
+test('pattern search returns nodes and text with context while skipping private content', (t) => {
+  const nav = new PageElement('nav', { attrs: { 'aria-label': 'Docs' }, children: [
+    new PageElement('p', { children: ['Release 12 notes'] }),
+    new PageInput('password', { 'aria-label': 'Password' }, 'Release 12 secret'),
+  ] });
+  const nested = new PageElement('nav', { attrs: { 'aria-label': 'One' }, children: [
+    new PageElement('nav', { attrs: { 'aria-label': 'Two' }, children: [
+      new PageElement('nav', { attrs: { 'aria-label': 'Three' }, children: [
+        new PageElement('p', { children: ['Release 12 deep'] }),
+      ] }),
+    ] }),
+  ] });
+  const operate = pageFixture(t, [nav, nested]);
+  const result = operate('pattern-find', { pattern: 'Release\\s+1\\d', snapshotId: 'pattern' });
+  const contexts = result.matches.filter(({ text }) => text).map(({ context }) => context);
+  assert.deepEqual(contexts, ['navigation Docs', 'navigation One > navigation Two > navigation Three']);
+  assert.ok(!JSON.stringify(result).includes('secret'), 'a sensitive value is never searched or returned');
+  assert.deepEqual(operate('pattern-find', { pattern: '(' }), { error: 'Invalid search pattern.' });
+});
+
 test('page text observation searches literally and distinguishes absent, incomplete, and changed targets', (t) => {
   const button = new PageElement('button', { attrs: { 'aria-label': 'Stock [blue]+' }, children: ['Stock [blue]+'] });
   const hidden = new PageElement('div', { matches: ['[hidden]'], children: ['Hidden inventory'] });
@@ -650,7 +688,7 @@ test('page text observation searches literally and distinguishes absent, incompl
   assert.deepEqual(wait({ query: '[blue]+' }), { matched: true, omitted: false });
   assert.deepEqual(wait({ query: 'Absent phrase' }), { matched: false, omitted: false });
   publicText.childNodes[0].nodeValue = 'x'.repeat(1900) + ' Beyond scan';
-  assert.deepEqual(wait({ query: 'Beyond scan' }), { matched: false, omitted: true });
+  assert.deepEqual(wait({ query: 'Beyond scan' }), { matched: true, omitted: false }, 'search the whole line');
   assert.deepEqual(wait({ query: 'x'.repeat(1900) }), { matched: true, omitted: false });
 
   assert.deepEqual(wait({ ref }), { matched: true, omitted: false });
@@ -660,6 +698,8 @@ test('page text observation searches literally and distinguishes absent, incompl
   button.attrs['aria-label'] = 'Replacement';
   assert.match(wait({ ref }).error, /target changed/);
   assert.match(wait({ ref: 'missing' }).error, /fresh snapshot/);
+  assert.match(wait({ ref: 'missing', origin: 'null' }).error, /fresh snapshot/,
+    'a blank frame that its page gave an address is read');
 });
 
 test('page extraction returns bounded structured fields, redacts cells, and suppresses cross-site links', (t) => {
@@ -698,10 +738,10 @@ test('page extraction returns bounded structured fields, redacts cells, and supp
       name: 'Fixture [masked]',
       heading: [{ text: 'Inventory', level: 2 }],
       details: [{ text: 'Public details', path: '/public-details' }],
-      rows: [['Public item', ''], ...Array.from({ length: 7 }, (_, index) => [`Item ${index + 3}`])],
+      rows: [['Public item', ''], ...Array.from({ length: 8 }, (_, index) => [`Item ${index + 3}`])],
       body: 'Section prose.',
     },
-    omitted: ['rows'],
+    omitted: [],
   });
   assert.deepEqual(operate('extract', { ref, fields: [{ name: 'body', kind: 'text', match: 'Unrelated' }] }), {
     fields: { body: '' }, omitted: [],
@@ -743,7 +783,7 @@ test('page assertions read permitted live control state while detecting a replac
   assert.match(assertState('missing', 'visible').error, /fresh snapshot/);
 });
 
-test('extraction applies byte and item limits and skips hidden or invalid candidates', (t) => {
+test('extraction keeps a byte budget per reply and skips hidden or invalid candidates', (t) => {
   const hiddenHeading = new PageElement('h1', { matches: ['[hidden]'], children: ['Hidden'] });
   const customHeading = new PageElement('div', { matches: ['[role=heading]'],
     attrs: { 'aria-level': '9', 'aria-label': 'Custom heading' } });
@@ -752,18 +792,19 @@ test('extraction applies byte and item limits and skips hidden or invalid candid
     { href: 'https://name:pass@fixture.test/account' });
   const badLink = Object.assign(new PageElement('a', { matches: ['a[href]'], children: ['Invalid link'] }),
     { href: 'https://[' });
-  const prose = new PageElement('p', { children: Array.from({ length: 5 }, () => '文'.repeat(401)) });
+  const prose = new PageElement('p', { children: Array.from({ length: 40 }, () => '文'.repeat(401)) });
   const operate = pageFixture(t, [hiddenHeading, customHeading, ...headings, privateLink, badLink, prose]);
   const read = (kind) => operate('extract', { fields: [{ name: 'content', kind }] });
   const result = read('headings');
-  assert.equal(result.fields.content.length, 12, 'stops after twelve structured items');
+  assert.equal(result.fields.content.length, 13, 'returns every structured item that fits');
   assert.deepEqual(result.fields.content[0], { text: 'Custom heading' }, 'drops an out-of-range level and skips the hidden heading');
-  assert.deepEqual(result.omitted, ['content'], 'reports the structured item limit');
+  assert.deepEqual(result.omitted, []);
   assert.deepEqual(read('links'), { fields: { content: [] }, omitted: [] }, 'omits URLs with credentials or invalid syntax');
   const text = operate('extract', { fields: [{ name: 'content', kind: 'text', match: '文' }] });
-  assert.equal(text.fields.content, Array(3).fill('文'.repeat(400)).join(' '),
+  assert.equal(text.fields.content, Array(26).fill('文'.repeat(401)).join(' '),
     'counts encoded bytes and keeps only whole text parts within budget');
-  assert.deepEqual(text.omitted, ['content'], 'reports truncated or over-budget text');
+  assert.deepEqual(text.omitted, ['content'], 'reports over-budget text');
+  assert.deepEqual(text.omissions, { content: [{ reason: 'limit', count: 14, next: 26 }] });
 });
 
 test('reference identity ignores expanded state changes but keeps the current public state', (t) => {
@@ -789,13 +830,26 @@ function box(...edges) {
   return { left, top, right, bottom, width: right - left, height: bottom - top };
 }
 
-function capturePage(t, children) {
-  const window = new EventTarget();
-  const viewport = Object.assign(new EventTarget(), {
+function capturePage(t, markup = '', { computedStyle = (window, node) => window.getComputedStyle(node) } = {}) {
+  const { window } = new JSDOM(`<!doctype html><body>${markup}`, {
+    url: `${origin}/start`, pretendToBeVisual: true,
+  });
+  const { document } = window;
+  const viewport = Object.assign(new window.EventTarget(), {
     width: 100, height: 100, offsetLeft: 0, offsetTop: 0, scale: 1, pageLeft: 0, pageTop: 0,
   });
   const timers = new Map();
   const observers = [];
+  // jsdom supplies selectors, style and label associations. Stub the geometry it cannot measure.
+  window.Element.prototype.getBoundingClientRect = () => box(1, 1, 9, 9);
+  window.Element.prototype.getClientRects = () => [];
+  window.Range.prototype.getClientRects = function rects() {
+    return this.startContainer.rects ?? [];
+  };
+  Object.defineProperty(document, 'scrollingElement', { value: { scrollWidth: 100, scrollHeight: 300 } });
+  document.getAnimations = () => [];
+  document.fonts = Object.assign(new window.EventTarget(), { status: 'loaded' });
+  document.body.getClientRects = () => [box(0, 0, 100, 300)];
   class MutationObserver {
     roots = [];
     pending = [];
@@ -809,113 +863,295 @@ function capturePage(t, children) {
     takeRecords() { return this.pending.splice(0); }
     disconnect() { this.roots.length = 0; }
   }
-  const operate = pageFixture(t, children, {
-    window, visualViewport: viewport, innerWidth: 100, innerHeight: 100, scrollX: 0, scrollY: 0, devicePixelRatio: 2,
-    MutationObserver, __ainsepPicture: undefined, __ainsepFullPageCapture: undefined, chrome: undefined,
+  globals(t, {
+    document, window, location: window.location, visualViewport: viewport, innerWidth: 100, innerHeight: 100,
+    scrollX: 0, scrollY: 0, devicePixelRatio: 2, MutationObserver, chrome: undefined,
+    __ainsepDocumentNodes: undefined, __ainsepPicture: undefined, __ainsepFullPageCapture: undefined,
     setTimeout: (callback, delay) => { timers.set(callback, delay); return callback; },
     clearTimeout: (callback) => { timers.delete(callback); },
-    getComputedStyle: (node, pseudo) => pseudo ? node[pseudo] ?? { content: 'none' } : node.style,
+    // jsdom does not compute pseudo-element styles; supply them only for the generated-content test.
+    getComputedStyle: (node, pseudo) => pseudo ? node[pseudo] ?? { content: 'none' } : computedStyle(window, node),
+    ...Object.fromEntries([
+      'HTMLElement', 'HTMLInputElement', 'HTMLSelectElement', 'HTMLButtonElement', 'HTMLTextAreaElement',
+      'HTMLLabelElement', 'HTMLOptionElement', 'Event', 'AbortController',
+    ].map((name) => [name, window[name]])),
   });
-  document.documentElement = document.body;
-  document.scrollingElement = { scrollWidth: 100, scrollHeight: 300 };
-  document.visibilityState = 'visible';
-  document.getAnimations = () => [];
-  document.fonts = Object.assign(new EventTarget(), { status: 'loaded' });
-  document.body.getClientRects = () => [box(0, 0, 100, 300)];
-  return { operate, viewport, window, observers, timers };
+  t.after(() => {
+    delete document.body.childNodes;
+    window.close();
+  });
+  const operate = (kind, values) => pageEntry(kind)({ kind, origin, ...values });
+  const get = (id) => document.getElementById(id);
+  return { operate, get, viewport, window, observers, timers };
+}
+
+function captureElement(tag, children = [], display) {
+  const element = document.createElement(tag);
+  element.append(...children);
+  if (display) element.style.display = display;
+  return element;
+}
+
+function captureButton(label) {
+  const node = captureElement('button');
+  node.setAttribute('aria-label', label);
+  node.getClientRects = () => [node.getBoundingClientRect()];
+  return node;
+}
+
+function captureInput(type, label) {
+  const node = captureElement('input');
+  node.type = type;
+  if (label) node.setAttribute('aria-label', label);
+  return node;
 }
 
 test('screenshot masking clips and deduplicates private boxes and protects the pointer path', (t) => {
-  const publicButton = actionButton('Details', []);
+  const { operate, window } = capturePage(t);
+  const publicButton = captureButton('Details');
   publicButton.getBoundingClientRect = () => box(-3.5, 8.5, 20.2, 30.2);
-  const input = new PageInput('text', { 'aria-label': 'Notes' });
+  const input = captureInput('text', 'Notes');
   input.getClientRects = () => [box(42, 40, 48, 45)];
-  const host = new PageElement('private-widget');
+  // The text after this field covers it, so only the larger mask remains.
+  const inner = captureInput('password');
+  inner.getClientRects = () => [box(91, 92, 100, 100)];
+  const host = captureElement('private-widget');
   host.getClientRects = () => [box(40, 38, 55, 52), box(40, 38, 55, 52), box(105, 20, 109, 30)];
-  const text = new PageElement('p', { children: ['Bearer abcdefghijklmno'] });
+  const text = captureElement('p', ['Bearer abcdefghijklmno']);
   text.childNodes[0].rects = [box(90, 91, 109, 110)];
-  const { operate, window, observers, timers } = capturePage(t, [publicButton, input, host, text]);
+  document.body.append(publicButton, input, host, inner, text);
   const refs = snapshotRefs(operate);
   const args = { pictureId: 'capture', elementRef: refs.Details };
   assert.deepEqual(operate('mask', args), {
-    rects: [[40, 38, 15, 14], [90, 91, 10, 9]], width: 100, height: 100, x: 0, y: 0,
+    rects: [[40, 38, 15, 14], [90, 91, 10, 9]], width: 100, height: 100, x: 0, y: 0, pixelRatio: 2,
     picture: { ready: true }, selection: { x: 0, y: 8, width: 21, height: 23 },
     elementGeometry: [-3.5, 8.5, 20.2, 30.2], target: { role: 'button', label: 'Details' },
   }, 'returns clipped masks and preserves element selection coordinates');
-  assert.match(operate('mask', { elementRef: refs.Notes }).error, /outside a masked region/, 'a selected element cannot be inside a mask');
+  assert.equal(operate('mask', { elementRef: refs.Notes }).error, undefined, 'captures a field that holds no secret');
   assert.match(operate('picture-point', {
-    pictureId: 'capture', slot: 'drag', point: { x: 1, y: 44 }, otherPoint: { x: 80, y: 44 },
-  }).error, /masked part/, 'rejects a drag which crosses a mask between its endpoints');
-  assert.match(operate('picture-point', {
-    pictureId: 'capture', slot: 'start', point: { x: -1, y: 44 },
+    pictureId: 'capture', point: { x: -1, y: 44 },
   }).error, /outside the viewport/, 'rejects an out-of-bounds screenshot point before hit testing');
-  assert.deepEqual(operate('mask', args).picture, { ready: true }, 'reuses the existing picture observer');
-  assert.equal(observers.length, 1, 'the picture id installs a single observer');
+  assert.deepEqual(operate('mask', args).picture, { ready: true }, 'reuses the existing picture');
   window.dispatchEvent(new Event('scroll'));
-  assert.equal(timers.size, 0, 'a scroll cancels the picture expiry timer');
   assert.match(operate('picture-point', {
-    pictureId: 'capture', slot: 'start', point: { x: 5, y: 5 },
+    pictureId: 'capture', point: { x: 5, y: 5 },
   }).error, /screenshot or viewport changed/, 'scroll invalidates the screenshot coordinates');
 });
 
-test('viewport masking accepts exactly 20,000 visited nodes', (t) => {
-  const { operate } = capturePage(t, []);
-  const comment = { nodeType: 8, parentElement: document.body };
+test('viewport masking stops after 5,000,000 visited nodes', (t) => {
   // The scan also visits the body itself.
-  document.body.childNodes = Array(19_999).fill(comment);
-  assert.deepEqual(operate('mask').rects, [], '20,000 visited nodes fit the traversal budget');
-  document.body.childNodes.push(comment);
+  const { operate } = capturePage(t);
+  // Reuse a DOM comment to check the traversal boundary without allocating that many nodes.
+  const comments = Array(4_999_999).fill(document.createComment('fixture'));
+  Object.defineProperty(document.body, 'childNodes', { value: comments, configurable: true });
+  assert.deepEqual(operate('mask').rects, [], '5,000,000 visited nodes fit the traversal budget');
+  comments.push(document.createComment('one more node'));
   assert.equal(operate('mask').error, 'This page is too large to prepare a masked preview.',
-    'the 20,001st visited node exceeds the traversal budget');
+    'the 5,000,001st visited node exceeds the traversal budget');
 });
 
-test('viewport masking accepts exactly 3,000 text nodes', (t) => {
-  const text = 'ordinary text';
-  const paragraph = new PageElement('p', { children: Array(3000).fill(text) });
-  const { operate } = capturePage(t, [paragraph]);
-  assert.deepEqual(operate('mask').rects, [], '3,000 text nodes fit the text budget');
-  paragraph.childNodes.push({ nodeType: 3, nodeValue: text, parentElement: paragraph });
-  assert.equal(operate('mask').error, 'This page is too large to prepare a masked preview.',
-    'the 3,001st text node exceeds the text budget');
+test('a large page with a private field on screen is masked, not refused', (t) => {
+  const { operate, get } = capturePage(t, '<input id="field" type="password">loose text');
+  const extra = Array(30_000).fill(document.createComment('fixture'));
+  Object.defineProperty(document.body, 'childNodes', { value: [...document.body.childNodes, ...extra], configurable: true });
+  get('field').getClientRects = () => [box(10, 10, 60, 30)];
+  assert.deepEqual(operate('mask').rects, [[10, 10, 50, 20]]);
 });
 
-test('viewport masking accepts exactly 128 disjoint private boxes', (t) => {
-  const controls = Array.from({ length: 129 }, (_, index) => {
-    const input = new PageInput('text', {});
-    const x = (index % 16) * 3;
-    const y = Math.floor(index / 16) * 3;
-    input.getClientRects = () => [box(x, y, x + 1, y + 1)];
-    return input;
+test('content under display:none is neither counted nor scanned', (t) => {
+  const { operate, get } = capturePage(t, '<div hidden><p id="secret">4111 1111 1111 1111</p></div>');
+  get('secret').getClientRects = () => assert.fail('A node under display:none was measured.');
+  assert.deepEqual(operate('mask').rects, []);
+});
+
+// Each piece gets its own box, so the returned rectangles name the text nodes that were masked.
+function textBoxes(elements) {
+  const nodes = elements.flatMap(function textNodes(node) {
+    return node.nodeType === 3 ? [node] : [...node.childNodes].flatMap(textNodes);
   });
-  const extra = controls.pop();
-  const { operate } = capturePage(t, controls);
-  assert.equal(operate('mask').rects.length, 128, 'all 128 disjoint private boxes are retained');
-  extra.parentElement = document.body;
-  document.body.childNodes.push(extra);
-  assert.equal(operate('mask').error, 'Too many visible regions to mask reliably.',
-    'the 129th disjoint private box exceeds the mask budget');
+  nodes.forEach((node, index) => (node.rects = [box(index * 5, 0, index * 5 + 4, 4)]));
+}
+
+function inline(tag, children, display = 'inline') {
+  return captureElement(tag, children, display);
+}
+
+function maskedPieces(operate, elements) {
+  textBoxes(elements);
+  document.body.append(...elements);
+  return operate('mask').rects.map(([left]) => left / 5);
+}
+
+test('a card number or token split across inline elements masks every node that holds part of it', (t) => {
+  const { operate } = capturePage(t);
+  const elements = [
+    captureElement('p', ['Card ', inline('b', ['4111 1111']), ' \n ', inline('b', ['1111 1111'])]),
+    captureElement('p', [inline('span', ['4111'], 'inline-block'), inline('span', ['111111111111'])]),
+    captureElement('p', ['Key sk-abc', inline('i', ['defgh'], 'contents'), inline('em', ['ijklmnop'])]),
+    captureElement('p', ['Authorization:', inline('span', ['Bearer']), inline('code', ['abcdefghijklmnop'])]),
+  ];
+  // Pieces 0 and 9 are labels, and piece 2 is the white space between the halves of the first number.
+  assert.deepEqual(maskedPieces(operate, elements), [1, 2, 3, 4, 5, 6, 7, 8, 10, 11]);
 });
 
-test('full-page masking accepts exactly 50,000 layout boxes', (t) => {
-  const element = new PageElement('span');
-  const rect = box(10, 10, 11, 11);
-  // The body in capturePage contributes one layout box.
-  const rects = Array(49_999).fill(rect);
-  element.getClientRects = () => rects;
-  const { operate } = capturePage(t, [element]);
-  const start = () => operate('mask', { fullPage: { phase: 'start', id: 'layout-limit' } });
-  assert.deepEqual(start().rects, [], '50,000 layout boxes fit the full-page geometry budget');
-  rects.push(rect);
-  assert.equal(start().error, 'This page is too large to prepare a masked preview.',
-    'the 50,001st layout box exceeds the full-page geometry budget');
+test('the items of a flex row join into one line, but blocks and flex columns do not', (t) => {
+  const { operate } = capturePage(t);
+  const groups = () => [captureElement('div', ['4111 1111 ']), captureElement('div', ['1111 1111'])];
+  const row = inline('div', groups(), 'flex');
+  const column = inline('div', groups(), 'flex');
+  column.style.flexDirection = 'column';
+  const block = captureElement('div', groups());
+  assert.deepEqual(maskedPieces(operate, [row, column, block]), [0, 1]);
+});
+
+test('masking joins the default flex row and handles text directly under the document element', (t) => {
+  const { operate } = capturePage(t, '', {
+    computedStyle(window, node) {
+      const style = window.getComputedStyle(node);
+      // Exercise the default row direction when the style omits the optional computed value.
+      return node.id === 'default-flex' ? { display: style.display } : style;
+    },
+  });
+  const row = flexRow(['4111 1111 ', '1111 1111']);
+  row.id = 'default-flex';
+  const rootText = document.createTextNode('Bearer abcdefghijklmno');
+  rootText.rects = [box(15, 5, 19, 9)];
+  textBoxes([row]);
+  document.body.append(row);
+  document.documentElement.append(rootText);
+  assert.deepEqual(operate('mask', { fullPage: { phase: 'start', id: 'root-text' } }).rects, [
+    [15, 5, 4, 4], [0, 0, 4, 4], [5, 0, 4, 4],
+  ]);
+});
+
+test('joining lines keeps whole values masked and leaves ordinary split words readable', (t) => {
+  const { operate } = capturePage(t);
+  const elements = [
+    // A trailing label removes the word boundary from the joined text, so the single node has to match by itself.
+    captureElement('p', ['4111111111111111', inline('span', ['Expires'])]),
+    // The source line break renders as a space.
+    captureElement('p', ['4111 1111\n1111 1111']),
+    captureElement('p', ['task-', inline('mark', ['runner-configuration'])]),
+    captureElement('p', ['Order 123456 ', inline('span', ['']), inline('b', ['of 7'])]),
+    // Two text nodes in one inline element share its line.
+    captureElement('p', [inline('b', ['one ', inline('i', ['two']), ' three'])]),
+  ];
+  assert.deepEqual(maskedPieces(operate, elements), [0, 2]);
+});
+
+// 10,000 separate boxes in the top left quarter of the viewport.
+const manyBoxes = () =>
+  Array.from({ length: 10_000 }, (_, index) => {
+    const x = (index % 100) / 2;
+    const y = Math.floor(index / 100) / 2;
+    return box(x, y, x + 0.5, y + 0.5);
+  });
+
+test('viewport masking accepts exactly 10,000 disjoint private boxes', (t) => {
+  const { operate } = capturePage(t);
+  const rects = manyBoxes();
+  const input = captureInput('password');
+  input.getClientRects = () => rects;
+  document.body.append(input);
+  assert.equal(operate('mask').rects.length, 10_000, 'all disjoint private boxes are retained');
+  rects.push(box(60, 0, 61, 1));
+  assert.equal(operate('mask').error, 'Too many visible regions to mask reliably.',
+    'one more disjoint private box exceeds the mask budget');
+});
+
+test('passing the box budget refuses at once, before a later box can swallow the earlier ones', (t) => {
+  const { operate } = capturePage(t);
+  const halves = [inline('b', ['4111 1111 ']), inline('b', ['1111 1111'])];
+  halves[0].childNodes[0].rects = [box(0, 0, 100, 100)];
+  const input = captureInput('password');
+  // One box more than the budget, after a box that would cover them all.
+  const rects = [...manyBoxes(), box(60, 60, 70, 70)];
+  input.getClientRects = () => rects;
+  document.body.append(captureElement('p', [...halves, input]));
+  assert.equal(operate('mask').error, 'Too many visible regions to mask reliably.');
+});
+
+function flexRow(values) {
+  return inline('div', values.map((value) => captureElement('div', [value])), 'flex');
+}
+
+test('figures in neighbouring boxes stay readable unless they make a card number', (t) => {
+  const { operate } = capturePage(t);
+  const elements = [
+    flexRow(['15', '16', '17', '18', '19', '20', '21']),
+    flexRow(['1024', '2048', '4096', '8192', '16384']),
+    flexRow(['4111', '1111', '1111', '1112']),
+  ];
+  assert.deepEqual(maskedPieces(operate, elements), []);
+});
+
+test('a card number in neighbouring boxes is masked alone, beside other figures, or in another grouping', (t) => {
+  const { operate } = capturePage(t);
+  const elements = [
+    flexRow(['3782', '822463', '10005']),
+    // The expiry month and the row number join the digits, so only the groups of four still make a card number.
+    flexRow(['4111', '1111', '1111', '1111', '12/27']),
+    flexRow(['7', '4111 1111 ', '1111 1111']),
+  ];
+  assert.deepEqual(maskedPieces(operate, elements), [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+});
+
+test('a full-page capture keeps watching content under display:none, which a resize can reveal', (t) => {
+  const { operate, window } = capturePage(t);
+  const input = captureInput('password');
+  input.getClientRects = () => [];
+  const menu = inline('div', [inline('div', [input])], 'none');
+  document.body.append(menu);
+  assert.deepEqual(operate('mask', { fullPage: { phase: 'start', id: 'menu' } }).rects, []);
+  input.getClientRects = () => [box(10, 10, 20, 20)];
+  window.dispatchEvent(new Event('resize'));
+  assert.match(operate('mask', { fullPage: { phase: 'finish', id: 'menu' } }).error, /page shifted/);
+});
+
+test('hidden text does not break up a value around it, and is still matched on its own', (t) => {
+  const { operate } = capturePage(t);
+  const halves = () => [inline('b', ['4111 1111 ']), inline('b', ['1111 1111'])];
+  const [first, second] = halves();
+  const visible = captureElement('p', [first, inline('span', ['copy'], 'none'), second]);
+  const hidden = inline('div', halves(), 'none');
+  textBoxes([visible, hidden]);
+  document.body.append(visible, hidden);
+  const { rects } = operate('mask', { fullPage: { phase: 'start', id: 'hidden-text' } });
+  assert.deepEqual(rects.map(([left]) => left / 5), [0, 2, 3, 4]);
+});
+
+test('the mask scan reads the labels of a tree once instead of asking each element for its own', (t) => {
+  const { operate, get } = capturePage(t, `
+    <button>Show</button><output id="reveal">Reveal</output><button>Copy</button>
+    <label for="reveal">Password</label><label for="reveal">Password</label>`);
+  const query = document.querySelectorAll.bind(document);
+  const search = t.mock.method(document, 'querySelectorAll', query);
+  for (const button of query('button')) {
+    Object.defineProperty(button, 'labels', { get: () => assert.fail('the scan asked one element for its labels') });
+  }
+  get('reveal').getClientRects = () => [box(10, 10, 20, 20)];
+  assert.deepEqual(operate('mask').rects, [[10, 10, 10, 10]]);
+  assert.deepEqual(search.mock.calls.map(({ arguments: args }) => args), [['label']]);
+});
+
+test('boxes added by joining the last line count against the budget', (t) => {
+  const { operate } = capturePage(t);
+  const rects = manyBoxes();
+  const input = captureInput('password');
+  input.getClientRects = () => rects;
+  const halves = [inline('b', ['4111 1111 ']), inline('b', ['1111 1111'])];
+  halves[0].childNodes[0].rects = [box(60, 60, 70, 70)];
+  document.body.append(input, captureElement('p', halves));
+  assert.equal(operate('mask').error, 'Too many visible regions to mask reliably.');
 });
 
 test('full-page masking keeps the capture watch through stable resizes and closes it on finish', (t) => {
-  const input = new PageInput('text', { 'aria-label': 'Notes' });
+  const { operate, window, observers, timers } = capturePage(t);
+  const input = captureInput('password');
   input.getClientRects = () => [box(10, 150, 25, 170)];
-  const host = new PageElement('div');
-  host.shadowRoot = { mode: 'open', childNodes: [] };
-  const { operate, window, observers, timers } = capturePage(t, [input, host]);
+  const host = captureElement('div');
+  host.attachShadow({ mode: 'open' });
+  document.body.append(input, host);
   const phase = (phase, id = 'full') => operate('mask', { fullPage: { phase, id } });
   assert.deepEqual(phase('position'), { x: 0, y: 0 }, 'position reads the document scroll coordinates');
   assert.deepEqual(phase('start'), {
@@ -938,33 +1174,40 @@ test('full-page masking keeps the capture watch through stable resizes and close
   assert.equal(timers.size, 0, 'matching cancellation clears the capture timeout');
 });
 
-test('full-page masking rejects unstable layouts and changed finish geometry', (t) => {
-  const node = new PageElement('div');
+test('full-page masking captures shifting layouts and covers the column of sticky content', (t) => {
+  const { operate, viewport } = capturePage(t);
+  const node = captureInput('password');
   node.getClientRects = () => [box(10, 10, 15, 15)];
-  const { operate, viewport, observers } = capturePage(t, [node]);
+  document.body.append(node);
   const phase = (phase) => operate('mask', { fullPage: { phase, id: 'unstable' } });
-  viewport.offsetTop = 1;
-  assert.match(phase('start').error, /visible, unzoomed document/, 'rejects a shifted viewport');
-  viewport.offsetTop = 0;
+  Object.assign(viewport, { offsetTop: 1, scale: 2, width: 50 });
   document.fonts.status = 'loading';
-  assert.match(phase('start').error, /running animations or loading fonts/, 'rejects loading fonts');
-  document.fonts.status = 'loaded';
   document.getAnimations = () => [{ playState: 'running' }];
-  assert.match(phase('start').error, /running animations or loading fonts/, 'rejects an animation in progress');
-  document.getAnimations = () => [];
+  assert.deepEqual(phase('start').rects, [[10, 10, 5, 5]], 'pinch zoom, fonts and animations do not stop a capture');
+  Object.assign(viewport, { offsetTop: 0, scale: 1, width: 100 });
   node.style.position = 'sticky';
-  assert.match(phase('start').error, /fixed, sticky or deferred content/, 'rejects sticky elements');
-  delete node.style.position;
-  node['::after'] = { content: '"Overlay"', position: 'fixed' };
-  assert.match(phase('start').error, /fixed, sticky or deferred content/, 'rejects fixed generated content');
-  delete node['::after'];
-  phase('start');
-  observers[0].pending.push({});
-  assert.match(phase('finish').error, /page shifted/, 'pending mutation records invalidate finish');
+  const sticky = phase('start');
+  assert.deepEqual(sticky.rects, [[10, 0, 5, 300]]);
+  assert.match(sticky.warning, /whole column/);
+  assert.equal(phase('finish').error, undefined);
+  node.style.removeProperty('position');
   phase('start');
   node.getClientRects = () => [box(10, 11, 15, 16)];
-  assert.match(phase('finish').error, /page shifted/, 'finish rejects changed layout geometry without a pending mutation');
-  assert.equal(globalThis.__ainsepFullPageCapture, undefined, 'the observer is closed before comparing finish geometry');
+  assert.match(phase('finish').error, /page shifted/, 'finish rejects a moved mask');
+  Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
+  assert.match(phase('start').error, /visible document/);
+});
+
+test('full-page masking renders deferred content and restores it afterwards', (t) => {
+  const computedStyle = (window, node) => (node.id === 'later'
+    ? { display: 'block', position: 'static', visibility: 'visible', contentVisibility: 'auto' }
+    : window.getComputedStyle(node));
+  const { operate, get } = capturePage(t, '<div id="later"></div>', { computedStyle });
+  const set = t.mock.method(get('later').style, 'setProperty', () => {});
+  operate('mask', { fullPage: { phase: 'start', id: 'deferred' } });
+  assert.deepEqual(set.mock.calls.map(({ arguments: args }) => args), [['content-visibility', 'visible', 'important']]);
+  operate('mask', { fullPage: { phase: 'cancel', id: 'deferred' } });
+  assert.deepEqual(set.mock.calls.at(-1).arguments, ['content-visibility', '', '']);
 });
 
 test('pointer verification checks the original hit before translating through a native frame', (t) => {
@@ -1004,6 +1247,12 @@ test('pointer verification checks the original hit before translating through a 
   window.frameElement = frame;
   assert.deepEqual(point({ frameLocal: true }), { x: 5, y: 5 }, 'local coordinates stay in the current frame');
   assert.deepEqual(point(), { x: 36, y: 47 }, 'adds frame position and border before checking the parent hit');
+  frame.style.paddingLeft = '4px';
+  frame.style.paddingTop = '5px';
+  assert.deepEqual(point(), { x: 40, y: 52 });
+  frame.style.translate = '2px';
+  assert.match(point().error, /transformed frame/);
+  frame.style.translate = 'none';
   frame.style.scale = '2';
   assert.match(point().error, /transformed frame/, 'a scaled frame cannot use native viewport coordinates');
   frame.style.scale = 'none';
@@ -1017,7 +1266,7 @@ test('pointer verification checks the original hit before translating through a 
   assert.match(point().error, /transformed frame/, 'a shifted visual viewport blocks the native pointer');
 });
 
-test('approved checkbox actions recheck the local point before dispatching', (t) => {
+test('checkbox actions recheck the local point before dispatching', (t) => {
   const input = new PageInput('checkbox', { 'aria-label': 'Include notes' });
   const operate = inputPage(t, [input], input);
   let clicks = 0;
@@ -1027,20 +1276,20 @@ test('approved checkbox actions recheck the local point before dispatching', (t)
   assert.match(operate('act', { ...request, signature, requireLocalPoint: { x: 1, y: 5 } }).error,
     /moved after its position was verified/, 'a stale local point prevents the click');
   assert.match(operate('act', { ...request, signature, requireLocalPoint: { x: 5, y: NaN } }).error,
-    /moved after its position was verified/, 'non-finite coordinates do not qualify as an approved point');
+    /moved after its position was verified/, 'non-finite coordinates do not qualify as a verified point');
   assert.equal(clicks, 0, 'the local point guards run before side effects');
   assert.deepEqual(operate('act', { ...request, signature, requireLocalPoint: { x: 5, y: 5 } }), {
     dispatched: true, checked: true, observed: 'The control reports the requested state.',
-  }, 'an approved point clicks and reports the live state');
+  }, 'a verified point clicks and reports the live state');
   const current = operate('snapshot', { snapshotId: 'checked-now', maxElements: 1 }).elements[0].ref;
-  const approved = operate('inspect', { ...request, ref: current }).signature;
-  assert.deepEqual(operate('act', { ...request, ref: current, signature: approved }), {
+  const inspected = operate('inspect', { ...request, ref: current }).signature;
+  assert.deepEqual(operate('act', { ...request, ref: current, signature: inspected }), {
     dispatched: false, checked: true, observed: 'The control already has the requested state.',
   }, 'an already checked box needs no dispatch');
   assert.equal(clicks, 1, 'the box was clicked only to change its state');
 });
 
-test('uploads enforce file count and accept rules before dispatching input and change', (t) => {
+test('uploads enforce the file count, not the accept hint, before dispatching input and change', (t) => {
   const input = new PageInput('file', { 'aria-label': 'Attachment' });
   input.accept = '.txt, image/*, application/pdf';
   const operate = inputPage(t, [input], input);
@@ -1061,7 +1310,7 @@ test('uploads enforce file count and accept rules before dispatching input and c
   const inspect = (files) => operate('inspect', { ...request, files });
   assert.match(inspect([]).error, /number of files/, 'rejects an empty upload');
   assert.match(inspect([txt, pdf]).error, /number of files/, 'a single-file control rejects multiple attachments');
-  assert.match(inspect([{ ...pdf, mimeType: 'application/json' }]).error, /selected file types/, 'rejects a MIME type outside the rules');
+  assert.equal(inspect([{ ...pdf, mimeType: 'application/json' }]).error, undefined, 'the accept attribute is only a hint');
   input.multiple = true;
   assert.match(inspect([txt]).error, /target changed/, 'enabling multiple files also changes the snapshot signature');
   request.ref = snapshotRefs(operate).Attachment;
@@ -1069,7 +1318,7 @@ test('uploads enforce file count and accept rules before dispatching input and c
   const { signature } = inspect(files);
   assert.deepEqual(operate('act', { ...request, files, signature }), {
     dispatched: true, observed: 'The file input reflects the selected attachments.',
-  }, 'matches extension, wildcard MIME and exact MIME rules and dispatches the selected files');
+  }, 'dispatches the selected files');
   assert.deepEqual(input.files.map(({ name, type }) => [name, type]), files.map(({ name, mimeType }) => [name, mimeType]),
     'preserves file order, names and MIME types');
   assert.deepEqual(events, ['input', 'change'], 'dispatches input before change');
@@ -1080,6 +1329,117 @@ test('uploads enforce file count and accept rules before dispatching input and c
   assert.deepEqual(operate('act', { ...request, files, signature }), {
     dispatched: true, observed: 'The page changed the file input after attachment.',
   }, 'detects a change listener clearing the attached files');
+  input.dispatchEvent = () => true;
+  // A large file reaches the document ahead of the action, as separately valid base64 pieces.
+  assert.deepEqual(stageFilePiece({ index: 0, piece: 0, data: 'aGk=' }), { staged: true });
+  stageFilePiece({ index: 0, piece: 1, data: 'aGk=' });
+  operate('act', { ...request, files: [{ name: txt.name, mimeType: txt.mimeType }], signature });
+  assert.equal(input.files[0].size, 4, 'staged pieces are joined into one file');
+  assert.equal(globalThis[Symbol.for('ainsep-file-pieces')], undefined, 'no staged bytes stay on the page');
+});
+
+test('a file drop follows the drag order and reports whether the page accepted it', async (t) => {
+  const zone = new PageElement('div', { attrs: { 'aria-label': 'Drop zone' } });
+  const overlay = new PageElement('div', { attrs: { 'aria-label': 'Release to upload' } });
+  const operate = inputPage(t, [zone], zone);
+  class DataTransfer {
+    files = [];
+    items = { add: (file) => { this.files.push(file); } };
+  }
+  class DragEvent {
+    constructor(type, init) { Object.assign(this, init, { type }); }
+  }
+  globals(t, { DataTransfer, DragEvent });
+  const events = [];
+  let accepted = [];
+  const listen = (el, name) => {
+    el.dispatchEvent = (event) => {
+      events.push([name, event.type, event.relatedTarget?.attrs['aria-label'], event.dataTransfer.files.map((file) => file.name),
+        event.dataTransfer.pageOwned]);
+      assert.deepEqual([event.clientX, event.clientY], [5, 5]);
+      assert.ok(event.bubbles && event.cancelable && event.composed);
+      return !accepted.includes(event.type);
+    };
+  };
+  listen(zone, 'zone');
+  listen(overlay, 'overlay');
+  const files = [{ name: 'note.txt', mimeType: 'text/plain', data: 'aGk=' }];
+  const request = { ref: snapshotRefs(operate)['Drop zone'], action: 'upload', drop: true, files };
+  const { signature } = operate('inspect', request);
+  const drop = async () => {
+    events.length = 0;
+    const { observed, ...receipt } = await operate('act', { ...request, signature });
+    return { receipt, observed, order: events.map(([name, type]) => `${name} ${type}`) };
+  };
+  const ignored = await drop();
+  assert.deepEqual(ignored.receipt, { dispatched: true, accepted: false });
+  assert.match(ignored.observed, /nothing accepted them/);
+  assert.deepEqual(ignored.order, ['zone dragenter', 'zone dragover', 'zone dragover', 'zone dragleave'], 'no drop is sent');
+
+  accepted = ['dragover'];
+  const unhandled = await drop();
+  assert.deepEqual(unhandled.receipt, { dispatched: true, accepted: false });
+  assert.match(unhandled.observed, /did not handle the drop/);
+  assert.equal(unhandled.order.at(-1), 'zone drop');
+
+  accepted = ['dragover', 'drop'];
+  const handled = await drop();
+  assert.deepEqual(handled.receipt, { dispatched: true, accepted: true });
+  assert.match(handled.observed, /accepted the drop/);
+  assert.deepEqual(events.at(-1), ['zone', 'drop', undefined, ['note.txt'], undefined], 'the page receives the file');
+
+  window.wrappedJSObject = { DataTransfer: class extends DataTransfer { pageOwned = true; } };
+  await drop();
+  assert.equal(events.at(-1)[4], true, 'Firefox drops carry a transfer that the page itself may read');
+
+  let hits = 0;
+  // The first hit test verifies the target and the second starts the drag. The overlay appears after them.
+  document.elementFromPoint = () => ++hits > 2 ? overlay : zone;
+  const covered = await drop();
+  assert.equal(covered.receipt.accepted, true);
+  assert.deepEqual(covered.order, [
+    'zone dragenter', 'zone dragover', 'overlay dragenter', 'zone dragleave', 'overlay dragover', 'overlay drop',
+  ]);
+  assert.deepEqual([events[2][2], events[3][2]], ['Drop zone', 'Release to upload'], 'enter and leave name each other');
+});
+
+test('a chooser upload fills the tagged input with the direct upload rules', (t) => {
+  const button = new PageInput('button', { 'aria-label': 'Choose' });
+  const first = new PageInput('file', { 'aria-label': 'Other' });
+  const second = new PageInput('file', { 'aria-label': 'Attachment' });
+  first.accept = '';
+  second.accept = '.txt';
+  const operate = inputPage(t, ['plain text', button, first, second], button);
+  class DataTransfer {
+    files = [];
+    items = { add: (file) => { this.files.push(file); } };
+  }
+  globals(t, { DataTransfer });
+  const events = [];
+  second.dispatchEvent = (event) => { events.push(event.type); return true; };
+  second.remove = () => { events.push('remove'); };
+  const files = [{ name: 'note.txt', mimeType: 'text/plain', data: 'aGk=' }];
+  const request = { action: 'upload', files };
+  const ref = snapshotRefs(operate).Choose;
+  assert.equal(operate('inspect', { ...request, ref, chooser: true }).error, undefined, 'a chooser names a control');
+  assert.match(operate('inspect', { ...request, ref }).error, /Choose a file input/, 'a direct upload needs an input');
+  const fill = (extra) => operate('upload-chooser', { ...request, chooserToken: 'token', ...extra });
+  assert.deepEqual(fill(), { unclaimed: true }, 'no input holds the token yet');
+  second.attrs['data-ainsep-file-chooser'] = 'token';
+  assert.deepEqual(fill(), { dispatched: true, observed: 'The file input reflects the selected attachments.' });
+  assert.deepEqual(events, ['input', 'change']);
+  assert.equal(second.getAttribute('data-ainsep-file-chooser'), null, 'the tag is removed');
+  assert.equal(first.files, undefined, 'another input keeps its state');
+  events.length = 0;
+  second.attrs['data-ainsep-file-chooser'] = 'token';
+  assert.equal(fill({ detached: true }).dispatched, true);
+  assert.deepEqual(events, ['remove', 'input', 'change'], 'an inserted input is taken out before it is filled');
+  second.attrs['data-ainsep-file-chooser'] = 'token';
+  assert.equal(fill({ files: [{ ...files[0], name: 'note.png', mimeType: 'image/png' }] }).dispatched, true);
+  second.attrs['data-ainsep-file-chooser'] = 'token';
+  assert.deepEqual(fill({ files: [files[0], files[0]] }), {
+    error: 'Choose a file input that accepts this number of files.',
+  });
 });
 
 test('select actions dispatch the unique enabled option and report the live selection', (t) => {
@@ -1112,37 +1472,10 @@ test('select actions dispatch the unique enabled option and report the live sele
   }
 });
 
-test('typing updates approved editable content before sending an input event', (t) => {
-  const field = new PageElement('div', { attrs: { 'aria-label': 'Note' } });
-  field.isContentEditable = true;
-  field.textContent = 'Before';
-  const operate = inputPage(t, [field], field);
-  globals(t, { InputEvent: class extends Event {
-    constructor(type, options) {
-      super(type, options);
-      this.inputType = options.inputType;
-      this.data = options.data;
-    }
-  } });
-  const events = [];
-  field.dispatchEvent = (event) => {
-    events.push([event.type, event.inputType, event.data, field.textContent]);
-    return true;
-  };
-  const request = { ref: snapshotRefs(operate).Note, action: 'type', text: 'After' };
-  const { signature } = operate('inspect', request);
-  assert.deepEqual(operate('act', { ...request, signature }), {
-    dispatched: true, verified: true, observed: 'The field reflects the requested value.',
-  }, 'reports verified content after writing the text');
-  assert.deepEqual(events, [['input', 'insertText', 'After', 'After']], 'the input listener sees the requested text already written');
-  field.isContentEditable = false;
-  assert.match(operate('inspect', request).error, /not a writable text field/, 'a changed editing mode blocks another write');
-});
-
 test('page metrics report bounded resource groups and optional navigation timings', (t) => {
   const navigation = [{ responseStart: 12.8, domInteractive: 0, domContentLoadedEventEnd: 4_000_000, loadEventEnd: Infinity }];
   const resources = ['script', 'css', 'img', 'fetch', 'frame', '__proto__'].map((initiatorType) => ({ initiatorType }));
-  resources.push(...Array.from({ length: 495 }, () => ({ initiatorType: 'other' })));
+  resources.push(...Array.from({ length: 99_995 }, () => ({ initiatorType: 'other' })));
   const operate = pageFixture(t, [], {
     performance: { getEntriesByType: (type) => type === 'navigation' ? navigation : resources },
     visualViewport: { width: 99.6 }, innerWidth: 90, innerHeight: 80,
@@ -1151,8 +1484,8 @@ test('page metrics report bounded resource groups and optional navigation timing
   assert.deepEqual(operate('page-metrics'), {
     readyState: 'complete', viewport: { width: 100, height: 80 },
     timingMs: { responseStart: 13, domInteractive: undefined, domContentLoaded: 3_600_000, load: undefined },
-    resourceTypes: { script: 1, stylesheet: 1, image: 1, request: 1, frame: 1, other: 495 },
-    sampledResources: 500, sampleLimited: true,
+    resourceTypes: { script: 1, stylesheet: 1, image: 1, request: 1, frame: 1, other: 99_995 },
+    sampledResources: 100_000, sampleLimited: true,
   }, 'bounds grouped resources and normalizes only positive finite timings');
   navigation.length = 0;
   resources.length = 0;
@@ -1162,6 +1495,12 @@ test('page metrics report bounded resource groups and optional navigation timing
     resourceTypes: { script: 0, stylesheet: 0, image: 0, request: 0, frame: 0, other: 0 },
     sampledResources: 0, sampleLimited: false,
   }, 'uses the layout viewport and omits timing when navigation data is absent');
+  assert.match(operate('page-metrics', { origin: 'https://other.test' }).error, /different site/,
+    'rejects a document that changed site');
+  assert.match(operate('page-metrics', { origin: 'https://other.test', origins: ['https://elsewhere.test'] }).error,
+    /different site/, 'rejects a document outside the shared origin list');
+  assert.equal(operate('page-metrics', { origin: 'https://other.test', origins: [origin] }).readyState, 'complete',
+    'accepts the document through a shared origin list');
 });
 
 function scrollable(element, overflow) {
@@ -1185,15 +1524,22 @@ test('scroll probes revalidate the label and fall back to the document scroller'
   const ref = snapshotRefs(operate).Details;
   const request = { ref, direction: 'left', pixels: 20 };
   assert.deepEqual(operate('scroll-inspect', request), { label: 'near “Details”' }, 'scoped inspection labels the original target');
-  assert.match(operate('scroll', { ...request, label: 'old label' }).error, /approval was pending/, 'rejects the stale approved label');
-  assert.deepEqual(operate('scroll', { ...request, label: 'near “Details”' }), { dispatched: true, deltaX: -20, deltaY: 0 },
-    'finds and moves the nearest horizontal scroller');
+  assert.match(operate('scroll', { ...request, label: 'old label' }).error, /The scroll target changed/, 'rejects the stale label');
+  assert.deepEqual(operate('scroll', { ...request, label: 'near “Details”' }), {
+    dispatched: true, deltaX: -20, deltaY: 0, remaining: 30,
+  }, 'finds and moves the nearest horizontal scroller');
   assert.deepEqual(operate('scroll', { ...request, direction: 'up', label: 'near “Details”' }), {
-    dispatched: true, deltaX: 0, deltaY: -20,
+    dispatched: true, deltaX: 0, deltaY: -20, remaining: 40,
   }, 'finds the same scroller through its vertical overflow and height');
   assert.deepEqual(operate('scroll', { direction: 'down', pixels: 12, label: 'the page' }), {
-    dispatched: true, deltaX: 0, deltaY: 12,
+    dispatched: true, deltaX: 0, deltaY: 12, remaining: 28,
   }, 'scrolls the document when there is no reference');
+  const boxes = [{ left: 5, top: 400 }, { left: 5, top: 50 }];
+  item.getBoundingClientRect = () => boxes.shift();
+  item.scrollIntoView = (options) => assert.deepEqual(options, { block: 'center', inline: 'nearest', behavior: 'instant' });
+  assert.deepEqual(operate('scroll', { ref, label: 'near “Details”' }), { dispatched: true, deltaX: 0, deltaY: 350 },
+    'brings the referenced element into view without a direction');
+  delete item.getBoundingClientRect;
   item.isConnected = false;
   assert.match(operate('scroll-inspect', request).error, /scroll target changed/, 'rejects a stale reference before scrolling');
   document.scrollingElement = null;
@@ -1259,19 +1605,13 @@ test('text search reports the match limit without scanning page text after refer
   }, 'the tenth reference reports omitted results without scanning page text');
 });
 
-test('text probes distinguish text-node and traversal limits from a complete miss', (t) => {
-  const nodes = Array(1801).fill('ordinary text');
+test('text probes read the whole page', (t) => {
   const operate = pageFixture(t, []);
-  document.body.childNodes = nodes.map((nodeValue) => ({ nodeType: 3, nodeValue, parentElement: document.body }));
-  assert.deepEqual(operate('wait-probe', { query: 'missing' }), { matched: false, omitted: true },
-    'exhausting the text-node budget marks the search incomplete');
   const comment = { nodeType: 8 };
-  document.body.childNodes = Array(12_000).fill(comment);
-  assert.deepEqual(operate('wait-probe', { query: 'missing' }), { matched: false, omitted: true },
-    'exhausting the traversal budget also marks the search incomplete');
-  document.body.childNodes = [{ nodeType: 3, nodeValue: 'First match', parentElement: document.body }];
-  assert.deepEqual(operate('wait-probe', { query: 'first' }), { matched: true, omitted: false },
-    'an immediate page-text match satisfies a wait probe');
+  const textNode = (nodeValue) => ({ nodeType: 3, nodeValue, parentElement: document.body });
+  document.body.childNodes = [...Array(20_000).fill(comment), ...Array(1801).fill('filler').map(textNode), textNode('Last match')];
+  assert.deepEqual(operate('wait-probe', { query: 'missing' }), { matched: false, omitted: false });
+  assert.deepEqual(operate('wait-probe', { query: 'last match' }), { matched: true, omitted: false });
 });
 
 test('a snapshot handles a document whose body or root element has been removed', (t) => {
@@ -1307,40 +1647,40 @@ test('snapshot text uses text range geometry when its parent has no layout box',
   );
 });
 
-test('snapshot and extraction cap node traversal and the number of returned references', (t) => {
+test('snapshot and extraction walk any number of nodes and cap returned references', (t) => {
   const operate = pageFixture(t, [actionButton('First', []), actionButton('Second', [])]);
   const snapshot = () => operate('snapshot', { snapshotId: 'bounded', maxElements: 1, includeText: true });
   const limited = snapshot();
   assert.equal(limited.elements.length, 1, 'reports at most the requested number of elements');
   assert.equal(limited.omitted, true, 'a second eligible element marks the snapshot incomplete');
+  const rest = operate('snapshot', { snapshotId: 'next', maxElements: 1, offset: 1 });
+  assert.deepEqual(
+    [rest.elements.map(({ label }) => label), rest.omitted],
+    [['Second'], false],
+    'an offset continues after the earlier elements',
+  );
+  assert.equal(operate('read-ref', { ref: limited.elements[0].ref }).label, 'First', 'earlier references stay usable');
   const comment = { nodeType: 8 };
   document.body.childNodes = [...Array(20_000).fill(comment), ...document.body.childNodes];
   assert.deepEqual(
-    snapshot(),
-    { title: 'Fixture [masked]', elements: [], omitted: true, text: '' },
-    'ends the snapshot before reaching controls beyond the node budget',
+    snapshot().elements.map(({ label }) => label),
+    ['First'],
+    'reaches controls after any number of other nodes',
   );
   const fields = [
     { name: 'prose', kind: 'text' },
     { name: 'sections', kind: 'headings' },
   ];
-  assert.deepEqual(
-    operate('extract', { fields }),
-    {
-      fields: { prose: '', sections: [] },
-      omitted: ['prose', 'sections'],
-    },
-    'reports both text and element extractions interrupted by the traversal budget',
-  );
+  assert.deepEqual(operate('extract', { fields }).omitted, [], 'extraction walks past any number of nodes');
 });
 
 test('snapshot text stops before prose beyond the excerpt node and length budgets', (t) => {
   const operate = pageFixture(t, []);
   const text = () => operate('snapshot', { snapshotId: 'excerpt-limit', maxElements: 1, includeText: true }).text;
   const runs = (parts) => parts.map((nodeValue) => ({ nodeType: 3, nodeValue, parentElement: document.body }));
-  document.body.childNodes = [...Array(8_000).fill({ nodeType: 8 }), ...runs(['Past the node budget'])];
+  document.body.childNodes = [...Array(200_000).fill({ nodeType: 8 }), ...runs(['Past the node budget'])];
   assert.equal(text(), '', 'does not read beyond the excerpt traversal budget');
-  document.body.childNodes = runs([...Array(1000).fill(' '), 'Past the text-node budget']);
+  document.body.childNodes = runs([...Array(50_000).fill(' '), 'Past the text-node budget']);
   assert.equal(text(), '', 'counts even empty text runs toward the excerpt text-node budget');
   document.body.childNodes = runs([...Array(9).fill('a'.repeat(280)), 'Past the character budget']);
   assert.equal(
@@ -1348,6 +1688,8 @@ test('snapshot text stops before prose beyond the excerpt node and length budget
     Array(9).fill('a'.repeat(280)).join(' ').slice(0, 2400),
     'stops collecting runs once enough characters have been read',
   );
+  const longer = operate('snapshot', { snapshotId: 'long-text', maxElements: 1, includeText: true, textChars: 6000 });
+  assert.ok(longer.text.endsWith('Past the character budget'), 'a snapshot can ask for more text');
 });
 
 test('workflow checks match a masked title, rendered body, or a visible reference', (t) => {
@@ -1359,9 +1701,9 @@ test('workflow checks match a masked title, rendered body, or a visible referenc
     { title: 'Fixture [masked]', matched: true },
     'matches the normalized title with sensitive parts redacted',
   );
-  document.body.innerText = 'Shipment ready';
+  document.body.childNodes.push({ nodeType: 3, nodeValue: 'Shipment ready', parentElement: document.body });
   assert.equal(check('SHIPMENT READY').matched, true, 'matches the rendered body regardless of case');
-  delete document.body.innerText;
+  document.body.childNodes.pop();
   assert.equal(
     check('INVENTORY READY').matched,
     true,
@@ -1393,7 +1735,6 @@ test('recording ignores unsuitable trusted targets and avoids registering duplic
     }
   }
   const root = new ShadowRoot();
-  const lookups = [];
   const operate = pageFixture(t, [hidden, closed, host, text, textarea, other, input], {
     ShadowRoot,
     Element: PageElement,
@@ -1410,17 +1751,13 @@ test('recording ignores unsuitable trusted targets and avoids registering duplic
   const comment = { nodeType: 8 };
   const originalNodes = document.body.childNodes;
   const lateHost = Object.assign(new PageElement('div'), { parentElement: document.body });
-  Object.defineProperty(lateHost, 'shadowRoot', {
-    get() {
-      lookups.push('past limit');
-      return root;
-    },
-  });
+  const lateRoot = target();
+  lateHost.shadowRoot = lateRoot;
   document.body.childNodes = [...originalNodes, ...Array(20_000).fill(comment), lateHost];
   document.addEventListener = listeners.addEventListener;
   const event = (path, isTrusted = true) => ({ isTrusted, composedPath: () => path });
   operate('record-start', { recordingId: 'trusted' });
-  assert.deepEqual(lookups, [], 'recording does not discover roots after the traversal limit');
+  assert.equal(lateRoot.count(), 1, 'recording observes a root far down a large page');
   assert.equal(host.shadowRoot.count(), 1, 'recording observes an existing open root');
   assert.equal(closedRoot.count(), 0, 'recording does not observe a closed root through the public DOM');
   listeners.emit('click', event([input], false));
@@ -1449,9 +1786,10 @@ test('recording ignores unsuitable trusted targets and avoids registering duplic
 });
 
 test('element screenshots require a visible, unchanged reference within the viewport', (t) => {
-  const button = actionButton('Details', []);
+  const { operate } = capturePage(t);
+  const button = captureButton('Details');
   button.getBoundingClientRect = () => box(101, 10, 130, 20);
-  const { operate } = capturePage(t, [button]);
+  document.body.append(button);
   const ref = snapshotRefs(operate).Details;
   const select = (elementRef = ref) => operate('mask', { elementRef });
   assert.deepEqual(
@@ -1464,7 +1802,7 @@ test('element screenshots require a visible, unchanged reference within the view
     { error: 'Scroll the screenshot element into view before capturing it.' },
     'rejects an element with no overlap with the viewport',
   );
-  button.attrs['aria-label'] = 'Updated';
+  button.setAttribute('aria-label', 'Updated');
   assert.deepEqual(
     select(),
     { error: 'The screenshot element changed. Take a fresh snapshot.' },
@@ -1472,83 +1810,45 @@ test('element screenshots require a visible, unchanged reference within the view
   );
 });
 
-test('screenshot points keep the identity and signature observed for each slot', (t) => {
-  class Label extends PageElement {
-    control = new PageInput('text', {});
+test('screenshot points reach any element except a secret field', (t) => {
+  const { operate, get } = capturePage(t,
+    '<canvas id="chart"></canvas><label id="label">Filter<input id="note"></label><input id="secret" type="password">');
+  for (const id of ['chart', 'label', 'note', 'secret']) {
+    get(id).getClientRects = () => [get(id).getBoundingClientRect()];
   }
-  const label = new Label('label', { children: ['Filter'] });
-  const button = actionButton('Details', []);
-  const replacement = actionButton('Details', []);
-  const masked = new PageInput('text', { 'aria-label': 'Notes' });
-  masked.getClientRects = () => [box(40, 40, 50, 50)];
-  const { operate } = capturePage(t, [label, button, replacement, masked]);
-  globals(t, { HTMLLabelElement: Label });
-
   let hit = null;
   document.elementFromPoint = () => hit;
-  const point = (pictureId = 'picture') =>
-    operate('picture-point', { pictureId, slot: 'start', point: { x: 5, y: 5 } });
+  const point = (pictureId = 'picture') => operate('picture-point', { pictureId, point: { x: 5, y: 5 } });
   operate('mask', { pictureId: 'picture' });
-  assert.match(
-    point('other').error,
-    /screenshot or viewport changed/,
-    'rejects an unknown picture without invalidating the current one',
-  );
-  assert.deepEqual(
-    point(),
-    { error: 'The screenshot point has no visible target.' },
-    'rejects a missing hit outside the mask',
-  );
-  hit = label;
-  assert.deepEqual(
-    point(),
-    { error: 'The screenshot point requires manual interaction.' },
-    'a label associated with a form control requires manual interaction',
-  );
-  const expected = { x: 5, y: 5, label: 'Details', role: 'button' };
-  hit = button;
-  assert.deepEqual(point(), expected, 'accepts an ordinary button outside the mask');
-  assert.deepEqual(point(), expected, 'accepts a repeated point with the same target and signature');
-  hit = replacement;
-  assert.deepEqual(
-    point(),
-    { error: 'The visible target changed. Take a new screenshot.' },
-    'rejects a different element with identical public details',
-  );
-  hit = button;
-  button.attrs['aria-label'] = 'Updated';
-  assert.deepEqual(
-    point(),
-    { error: 'The visible target changed. Take a new screenshot.' },
-    'rejects a changed signature on the original element',
-  );
+  assert.match(point('other').error, /screenshot or viewport changed/);
+  assert.deepEqual(point(), { error: 'The screenshot point has no visible target.' });
+  for (const id of ['chart', 'label', 'note']) {
+    hit = get(id);
+    assert.equal(point().error, undefined, id);
+  }
+  hit = get('secret');
+  assert.deepEqual(point(), { error: 'Complete this sensitive action manually.' });
 });
 
-test('viewport picture observers track shadow roots and reject pending mutations before readiness', (t) => {
-  const host = new PageElement('div');
-  host.shadowRoot = { mode: 'open', childNodes: [] };
-  const { operate, observers, timers } = capturePage(t, [host]);
+test('a viewport picture stays ready on a changing page until it scrolls', (t) => {
+  const { operate, window, observers } = capturePage(t);
   const measure = () => operate('mask', { pictureId: 'picture' }).picture;
-  assert.deepEqual(measure(), { ready: true }, 'an unchanged first measurement is ready for pointer verification');
-  assert.deepEqual(
-    observers[0].roots,
-    [document, host.shadowRoot],
-    'observes mutations in the document and shadow root',
-  );
-  assert.deepEqual(measure(), { ready: true }, 'remeasuring without changes stays ready');
-  assert.deepEqual(observers[0].roots, [document, host.shadowRoot], 'does not observe the same root twice');
-  observers[0].pending.push({});
-  assert.deepEqual(measure(), { ready: false }, 'pending mutations make the picture unready');
-  assert.deepEqual(measure(), { ready: false }, 'remeasuring an invalidated picture cannot restore it');
-  assert.deepEqual(observers[0].roots, [], 'invalidation disconnects the picture observer');
-  assert.equal(timers.size, 0, 'invalidation clears the picture expiry timer');
+  assert.deepEqual(measure(), { ready: true });
+  document.body.append(captureElement('div'));
+  assert.deepEqual(measure(), { ready: true }, 'a changing page keeps its picture');
+  window.dispatchEvent(new Event('scroll'));
+  assert.deepEqual(measure(), { ready: false }, 'a scroll spoils it');
+  assert.equal(observers.length, 0);
 });
 
-test('an invalidated full-page capture stays invalid and expires if it is never closed', (t) => {
-  const { operate, window, viewport, observers, timers } = capturePage(t, []);
+test('an invalidated full-page capture stays invalid and closes if it is never finished', (t) => {
+  const { operate, window, viewport, observers, timers } = capturePage(t);
   const phase = (phase) => operate('mask', { fullPage: { phase, id: 'full' } });
+  assert.match(phase('finish').error, /page shifted/, 'a capture that never started cannot finish');
   phase('start');
+  globalThis.scrollY = 5;
   window.dispatchEvent(new Event('scroll'));
+  globalThis.scrollY = 0;
   viewport.dispatchEvent(new Event('resize'));
   assert.deepEqual(
     phase('finish'),
@@ -1556,7 +1856,7 @@ test('an invalidated full-page capture stays invalid and expires if it is never 
     'a resize after invalidation cannot make the capture finishable',
   );
   const [expire, delay] = timers.entries().next().value;
-  assert.equal(delay, 25_000, 'schedules the full-page capture cleanup at the existing deadline');
+  assert.equal(delay, 300_000);
   expire();
   assert.equal(globalThis.__ainsepFullPageCapture, undefined, 'expiry clears the full-page capture state');
   assert.deepEqual(observers[0].roots, [], 'expiry disconnects the full-page observer');

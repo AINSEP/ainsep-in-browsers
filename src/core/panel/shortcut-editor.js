@@ -1,3 +1,6 @@
+import { cardFallback } from './panel-focus.js';
+import { addressPrefix } from '../urls.js';
+
 function readArguments(item, { name, prompt, url, steps }) {
   const editing = item?.id ? { action: 'edit', shortcutId: item.id } : { action: 'save' };
   if (!item || item.kind === 'prompt') return { ...editing, name, prompt };
@@ -5,38 +8,105 @@ function readArguments(item, { name, prompt, url, steps }) {
   return { ...editing, name };
 }
 
-export function bindShortcutEditor({ $, readForm, send, notice }) {
+function fillShortcutFields($, item) {
+  $('shortcut-name').value = item?.name ?? '';
+  $('shortcut-prompt').value = item?.prompt ?? '';
+  $('shortcut-prompt-field').hidden = Boolean(item && item.kind !== 'prompt');
+  const recipe = item?.kind === 'recipe';
+  $('shortcut-recipe-fields').hidden = !recipe;
+  $('shortcut-url').disabled = !recipe;
+  $('shortcut-steps').disabled = !recipe;
+  if (recipe) {
+    $('shortcut-url').value = addressPrefix(item.origin) + item.path;
+    // Indentation keeps the recorded steps readable in the editor.
+    $('shortcut-steps').value = JSON.stringify(item.steps, null, 2);
+  }
+}
+
+export function bindShortcutEditor({ $, readForm, send, notice, inline }) {
   const form = $('shortcut-editor');
-  let item;
-  function edit(next) {
-    item = next;
-    $('shortcut-name').value = next?.name ?? '';
-    $('shortcut-prompt').value = next?.prompt ?? '';
-    $('shortcut-prompt-field').hidden = Boolean(next && next.kind !== 'prompt');
-    $('shortcut-recipe-fields').hidden = next?.kind !== 'recipe';
-    if (next?.kind === 'recipe') {
-      $('shortcut-url').value = next.origin + next.path;
-      // Indentation keeps the recorded steps readable in the editor.
-      $('shortcut-steps').value = JSON.stringify(next.steps, null, 2);
+  let editor;
+  function edit(next, trigger) {
+    if (inline.collapse(next?.id)) {
+      editor = undefined;
+      return;
     }
-    form.hidden = false;
+    editor = { item: next };
+    fillShortcutFields($, next);
+    inline.open(next?.id, trigger);
     $('shortcut-name').focus();
   }
 
-  $('new-shortcut').onclick = () => edit();
+  $('new-shortcut').onclick = () => edit(undefined, $('new-shortcut'));
   $('cancel-shortcut').onclick = () => {
-    form.hidden = true;
+    editor = undefined;
+    inline.close();
   };
   form.onsubmit = async (event) => {
     event.preventDefault();
+    const submit = form.querySelector('button[type=submit]');
+    if (submit.disabled) return;
+    if (form.ownerDocument.activeElement === submit) $('shortcut-name').focus();
+    submit.disabled = true;
+    const current = editor;
     try {
-      const args = readArguments(item, readForm(form));
+      const args = readArguments(current.item, readForm(form));
       await send('call', { name: 'browser_shortcuts', args });
-      form.hidden = true;
+      // A cancelled save can settle after another editor has opened.
+      if (current === editor) inline.close();
       notice();
     } catch (error) {
-      notice(error);
+      notice(error instanceof SyntaxError ? 'invalidWorkflowSteps' : error);
+    } finally {
+      submit.disabled = false;
     }
   };
   return edit;
+}
+
+// Keep the same form while a poll replaces the surrounding workflow cards.
+export function bindInlineEditor(form, fallback) {
+  const home = form.parentElement;
+  let current;
+  function mount(trigger) {
+    current.trigger = trigger;
+    trigger.setAttribute('aria-expanded', 'true');
+    const card = trigger.closest('.workflow');
+    if (card) card.append(form);
+    else trigger.after(form);
+  }
+  function close(removed = false) {
+    if (!current) return;
+    const { trigger } = current;
+    const focused = form.contains(form.ownerDocument.activeElement);
+    current = undefined;
+    trigger.setAttribute('aria-expanded', 'false');
+    form.hidden = true;
+    home.append(form);
+    if (!focused) return;
+    if (removed) fallback.focus();
+    else if (trigger.isConnected && !trigger.disabled) trigger.focus();
+    else cardFallback(trigger.closest('.workflow'), fallback).focus();
+  }
+  return {
+    open(id, trigger) {
+      current?.trigger.setAttribute('aria-expanded', 'false');
+      current = { id, trigger };
+      mount(trigger);
+      form.hidden = false;
+    },
+    collapse(id) {
+      if (!current || current.id !== id) return false;
+      close();
+      return true;
+    },
+    refresh(findTrigger) {
+      if (!current?.id) return;
+      const trigger = findTrigger(current.id);
+      if (trigger) mount(trigger);
+      else close(true);
+      return trigger;
+    },
+    close,
+  };
 }

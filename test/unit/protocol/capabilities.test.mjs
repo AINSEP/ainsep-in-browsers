@@ -1,6 +1,15 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { browserPlatform, capabilityProfile, platformTools } from '../../../src/protocol/capabilities.js';
+import {
+  browserPlatform,
+  capabilityProfile,
+  mcpOnlyTools,
+  platformNames,
+  platformTools,
+  validatePlatformCall,
+} from '../../../src/protocol/capabilities.js';
+import { browserTargets } from '../../../src/protocol/targets.js';
+import { tools } from '../../../src/protocol/tools.js';
 
 test('browser platform names must be strings naming an own profile', () => {
   assert.equal(browserPlatform(), 'chrome', 'omitting the browser selects Chrome');
@@ -62,14 +71,19 @@ test('shortcut save, edit and run require their own arguments and valid recipe s
   const shortcut = (input) => firefox.validateCall('browser_shortcuts', input);
   const recipe = (step) => ({ url: 'https://fixture.test/', steps: [{ path: '/', ...step }] });
   const save = { action: 'save', name: 'Test' };
-  for (const input of [{ action: 'list', shortcutId: id }, { action: 'edit' }, { ...save, shortcutId: id }])
-    assert.throws(() => shortcut(input), /Provide a shortcut ID/);
+  for (const input of [
+    { action: 'list', shortcutId: id },
+    { ...save, shortcutId: id },
+  ]) {
+    assert.throws(() => shortcut(input), /"shortcutId" does not apply/);
+  }
+  assert.throws(() => shortcut({ action: 'edit' }), /requires "shortcutId"/);
   for (const input of [{ ...save }, { ...save, name: undefined, prompt: 'text' }])
     assert.throws(() => shortcut(input), /Provide a name|Invalid name/);
   assert.throws(() => shortcut({ ...save, prompt: 'text', recipe: recipe({ action: 'navigate' }) }), /either a prompt/);
   assert.throws(() => shortcut({ action: 'edit', shortcutId: id }), /name or content/);
-  assert.throws(() => shortcut({ action: 'list', name: 'name' }), /only when saving/);
-  assert.throws(() => shortcut({ action: 'list', tabId: 7 }), /only when running/);
+  assert.throws(() => shortcut({ action: 'list', name: 'name' }), /"name" does not apply/);
+  assert.throws(() => shortcut({ action: 'list', tabId: 7 }), /"tabId" does not apply/);
   assert.throws(() => shortcut({ ...save, recipe: recipe({ action: 'click', role: 'button' }) }), /role and label/);
   assert.throws(() => shortcut({ ...save, recipe: recipe({ action: 'click' }) }), /role and label/);
   assert.throws(
@@ -87,4 +101,127 @@ test('shortcut save, edit and run require their own arguments and valid recipe s
     tabId: 7,
     values: { 1: 'new' },
   });
+});
+
+test('each platform advertises the registry minus its unavailable tools', () => {
+  const registry = tools.map(({ name }) => name);
+  for (const platform of platformNames) {
+    const profile = capabilityProfile(platform);
+    const unavailable = Object.keys(profile.unavailableTools ?? {});
+    const advertised = profile.tools().map(({ name }) => name);
+    assert.deepEqual(
+      advertised,
+      registry.filter((name) => !unavailable.includes(name)),
+      platform,
+    );
+    assert.deepEqual(
+      unavailable.filter((name) => !registry.includes(name)),
+      [],
+      `${platform} names only registered tools`,
+    );
+  }
+});
+
+test('platform exclusions and overrides stay consistent with the advertised catalogue', () => {
+  const firefox = capabilityProfile('firefox');
+  const advertised = new Set(firefox.tools().map(({ name }) => name));
+  for (const name of Object.keys(firefox.unavailableTools)) assert.equal(advertised.has(name), false, name);
+  for (const name of Object.keys(firefox.toolOverrides)) assert.equal(advertised.has(name), true, name);
+  const batchNames = (platform) => {
+    const tool = capabilityProfile(platform)
+      .tools()
+      .find(({ name }) => name === 'browser_batch');
+    return tool.inputSchema.properties.steps.items.properties.name.enum;
+  };
+  assert.deepEqual(
+    batchNames('firefox'),
+    batchNames('chrome').filter((name) => advertised.has(name)),
+  );
+});
+
+test('MCP-only tools name registered tools', () => {
+  const registered = new Set(tools.map(({ name }) => name));
+  for (const name of mcpOnlyTools) assert.equal(registered.has(name), true, name);
+});
+
+test('browser targets name only the platforms with capability profiles', () => {
+  const targetPlatforms = [...new Set(Object.values(browserTargets).map(({ platform }) => platform))];
+  assert.deepEqual([...platformNames].sort(), targetPlatforms.sort());
+});
+
+test('browser_settings accepts valid action payloads on chrome and firefox', () => {
+  const validCalls = [
+    { action: 'get' },
+    { action: 'get', windowId: 1 },
+    { action: 'set_profile', profile: '' },
+    { action: 'set_profile', profile: 'work' },
+    { action: 'set_main_tab', mainTab: 'agents' },
+    { action: 'set_main_tab', mainTab: 'chat' },
+    { action: 'set_language', language: 'browser' },
+    { action: 'set_appearance', appearance: 'system' },
+    { action: 'set_appearance', appearance: 'light' },
+    { action: 'set_appearance', appearance: 'dark' },
+    { action: 'set_alerts', enabled: true },
+    { action: 'set_alerts', enabled: false },
+    { action: 'set_model', model: 'example' },
+    { action: 'set_model', effort: 'xhigh' },
+    { action: 'set_model', keyId: '00000000-0000-4000-8000-000000000001', model: 'example', effort: 'default' },
+    { action: 'follow', enabled: true },
+    { action: 'follow', agentId: 'alpha', enabled: false },
+    { action: 'set_group_name', name: '' },
+    { action: 'set_group_name', name: 'Research' },
+    { action: 'stop_agent', agentId: 'alpha' },
+    { action: 'stop_all' },
+  ];
+
+  for (const platform of ['chrome', 'firefox']) {
+    for (const args of validCalls) {
+      assert.deepEqual(validatePlatformCall(platform, 'browser_settings', args), args);
+    }
+  }
+});
+
+test('browser_settings rejects missing required fields, disallowed arguments, invalid profiles, and unknown actions', () => {
+  const missingRequired = [
+    [{ action: 'set_profile' }, /requires "profile"/],
+    [{ action: 'set_main_tab' }, /requires "mainTab"/],
+    [{ action: 'set_language' }, /requires "language"/],
+    [{ action: 'set_appearance' }, /requires "appearance"/],
+    [{ action: 'set_alerts' }, /requires "enabled"/],
+    [{ action: 'set_model', keyId: '00000000-0000-4000-8000-000000000001' }, /Pass model, effort or both/],
+    [{ action: 'follow' }, /requires "enabled"/],
+    [{ action: 'set_group_name' }, /requires "name"/],
+    [{ action: 'stop_agent' }, /requires "agentId"/],
+  ];
+
+  for (const [args, pattern] of missingRequired) {
+    assert.throws(() => validatePlatformCall('chrome', 'browser_settings', args), pattern);
+  }
+
+  const extraFields = [
+    [{ action: 'get', enabled: true }, /"enabled" does not apply to action "get"/],
+    [{ action: 'set_profile', profile: 'work', windowId: 1 }, /"windowId" does not apply to action "set_profile"/],
+    [{ action: 'set_alerts', enabled: true, appearance: 'dark' }, /"appearance" does not apply to action "set_alerts"/],
+    [{ action: 'stop_agent', agentId: 'alpha', enabled: false }, /"enabled" does not apply to action "stop_agent"/],
+    [{ action: 'stop_all', agentId: 'alpha' }, /"agentId" does not apply to action "stop_all"/],
+    [{ action: 'stop_all', windowId: 1 }, /"windowId" does not apply to action "stop_all"/],
+  ];
+
+  for (const [args, pattern] of extraFields) {
+    assert.throws(() => validatePlatformCall('firefox', 'browser_settings', args), pattern);
+  }
+
+  const invalidInputs = [
+    { action: 'set_profile', profile: '../escape' },
+    { action: 'set_profile', profile: 'bad profile' },
+    { action: 'reset' },
+    { action: 'set_main_tab', mainTab: 'settings' },
+    { action: 'set_appearance', appearance: 'sepia' },
+    { action: 'set_alerts', enabled: 'true' },
+    { action: 'get', windowId: '1' },
+  ];
+
+  for (const args of invalidInputs) {
+    assert.throws(() => validatePlatformCall('chrome', 'browser_settings', args), Error);
+  }
 });

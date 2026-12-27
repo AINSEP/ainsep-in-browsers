@@ -4,6 +4,13 @@ export const toolFailures = Object.freeze({
   noAccess: Object.freeze({ code: 'NO_ACCESS', retryable: false }),
   timeout: Object.freeze({ code: 'TIMEOUT', retryable: false }),
   tabClosed: Object.freeze({ code: 'TAB_CLOSED', retryable: false }),
+  unsupportedCapability: Object.freeze({ code: 'UNSUPPORTED_CAPABILITY', retryable: false }),
+  artifactNotFound: Object.freeze({ code: 'ARTIFACT_NOT_FOUND', retryable: false }),
+  invalidCombination: Object.freeze({ code: 'INVALID_COMBINATION', retryable: false }),
+  traceBusy: Object.freeze({ code: 'TRACE_BUSY', retryable: true }),
+  developerSessionEnded: Object.freeze({ code: 'DEVELOPER_SESSION_ENDED', retryable: false }),
+  requestNotFound: Object.freeze({ code: 'REQUEST_NOT_FOUND', retryable: false }),
+  invalidPattern: Object.freeze({ code: 'INVALID_PATTERN', retryable: false }),
 });
 
 export class BrowserToolError extends Error {

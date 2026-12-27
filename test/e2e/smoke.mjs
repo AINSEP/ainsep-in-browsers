@@ -10,6 +10,7 @@ import { once } from 'node:events';
 import { installPlan } from '../../src/companion/install.mjs';
 import { encodeMessage, readMessages } from '../../src/companion/wire.mjs';
 import { platformTools } from '../../src/protocol/capabilities.js';
+import { verifyNarrowSidebar, verifySidebarAccessibility } from './sidebar-preferences.mjs';
 import { appendProbeSource, selectTestChromium } from '../../scripts/test-browser.mjs';
 
 const executable = await selectTestChromium();
@@ -67,7 +68,7 @@ function bindCoverageRecorder(send, profiling) {
     if (coverageWritten || !profiling.size) return;
     const contexts = [];
     const missingContexts = [];
-    const probeNames = new Set(['operateOnDocument', 'frameGeometry', 'observeVisualPointer']);
+    const probeNames = new Set(['operateOnDocument', 'pageMetricsEntry', 'frameGeometry', 'observeVisualPointer']);
     let unmappedScripts = 0;
     for (const [sessionId, label] of profiling) {
       try {
@@ -277,19 +278,29 @@ async function clickFixtureButton(page, selector) {
   await page.command('Input.dispatchMouseEvent', { type: 'mouseReleased', ...point, button: 'left', clickCount: 1 });
 }
 
-async function verifyManualCaption({ run, page, ref }) {
+// The test answers payment cards itself, as the person would in the sidebar.
+async function answerCard(request, pending, allow) {
+  const card = await retry(async () => (await request('state')).result.approvals[0], 'the approval card');
+  await request('review', { approvalId: card.id, allow });
+  return pending;
+}
+
+async function verifyPaymentCaption({ request, run, page, ref }) {
   const selector = "document.querySelector('#review-order')";
-  const message = /Complete this action manually/;
-  assert.match((await run('browser_click', { ref })).error, message);
-  assert.match((await run('browser_click', { ref, gesture: 'click' })).error, message);
+  const declined = /The person declined this action/;
+  for (const args of [{ ref }, { ref, gesture: 'click' }])
+    assert.match((await answerCard(request, run('browser_click', args), false)).error, declined);
   assert.equal(await page(`${selector}.dataset.clicked`), undefined);
 
   await page(`${selector}.textContent = 'View details'`);
   assert.equal((await run('browser_click', { ref })).result.dispatched, true);
   await page(`delete ${selector}.dataset.clicked`);
   await page(`${selector}.textContent = 'Place order'`);
-  assert.match((await run('browser_click', { ref })).error, message);
-  assert.equal(await page(`${selector}.dataset.clicked`), undefined);
+  // The fixture button only marks itself, so approving spends nothing.
+  const approved = await answerCard(request, run('browser_click', { ref }), true);
+  assert.equal(approved.result?.dispatched, true, approved.error);
+  assert.equal(await page(`${selector}.dataset.clicked`), 'yes');
+  await page(`delete ${selector}.dataset.clicked`);
 }
 
 async function screenshotPixels(panel, capture, points) {
@@ -352,29 +363,36 @@ try {
     throw new Error(JSON.stringify({ title, notice, active: active.map(tab => ({ title: tab.title, url: tab.url })) }));
   })()`), 'current tab in the sidebar');
   assert.equal(await panel(`!document.querySelector('#pane-agents').hidden
-    && document.querySelector('#agents-empty').textContent.includes('your normal signed-in Chrome')
+    && document.querySelector('#agents-empty').textContent.includes('signed-in browser')
     && document.querySelector('#pane-chat').hidden && document.querySelector('#pane-settings').hidden`), true);
   await panel.command('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'light' }] });
-  assert.equal(await panel(`(() => {
-    const pane = document.getElementById('pane-agents');
-    const { colorScheme } = getComputedStyle(document.documentElement);
-    pane.tabIndex = -1;
-    pane.focus();
-    const { outlineStyle, borderTopWidth } = getComputedStyle(pane);
-    pane.blur();
-    pane.removeAttribute('tabindex');
-    return colorScheme.includes('dark') && outlineStyle === 'none' && borderTopWidth === '0px';
-  })()`), true, 'a light system preference neither changes the theme nor outlines the Agents pane');
+  assert.match(await panel("getComputedStyle(document.documentElement).colorScheme"), /light/u);
+  await panel.command('Emulation.setFocusEmulationEnabled', { enabled: true });
+  await panel.command('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
+  await panel.command('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
+  assert.equal(await panel(`document.activeElement.matches(':focus-visible')
+    && getComputedStyle(document.activeElement).outlineStyle === 'solid'`), true, 'keyboard navigation has visible focus');
+  await panel.command('Emulation.setFocusEmulationEnabled', { enabled: false });
+  const sidebarEnglish = JSON.parse(await readFile(`${extension}/core/locales/en.json`, 'utf8'));
+  await verifyNarrowSidebar(panel, sidebarEnglish);
+  await verifySidebarAccessibility(panel);
+  await panel.command('Emulation.setEmulatedMedia', {
+    features: [{ name: 'forced-colors', value: 'active' }, { name: 'prefers-reduced-motion', value: 'reduce' }],
+  });
+  assert.equal(await panel(`matchMedia('(forced-colors: active)').matches
+    && getComputedStyle(document.querySelector('#settings-nav-tab')).borderBottomStyle === 'solid'
+    && getComputedStyle(document.querySelector('#settings-nav-tab')).transitionDuration.split(', ').every(value => value === '0s')`), true);
+  await panel.command('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'light' }] });
   await panel("document.querySelector('#chat-tab').click()");
   assert.equal(await panel(`!document.querySelector('#pane-chat').hidden
     && document.querySelector('#prompt').disabled
-    && document.querySelector('#prompt').placeholder === 'Chat coming soon'
-    && document.querySelector('#compose-actions').hidden && !document.querySelector('#panel-menu').textContent.includes('API keys')`), true);
+    && document.querySelector('#prompt').placeholder === 'Add an API key to chat'
+    && document.querySelector('#compose-actions').hidden && !document.querySelector('#chat-add-key').hidden`), true);
   await panel("document.querySelector('#settings-tab').click(); document.querySelector('#share').click()", true);
   await retry(() => panel(`(() => {
     const notice = !document.querySelector('#notice').hidden && document.querySelector('#notice-message').textContent;
     if (notice) throw new Error(notice);
-    return document.querySelector('#tab-badge').textContent === 'Ainsep sidebar';
+    return document.querySelector('#tab-badge').textContent === 'Shared with sidebar';
   })()`), 'tab share');
   assert.equal(await panel("!document.querySelector('#pane-settings').hidden && document.querySelector('#pane-chat').hidden"), true);
   await panel("document.querySelector('#inspect').click()");
@@ -383,7 +401,8 @@ try {
   assert.match(rendered, /Save note/);
   assert.match(rendered, /Sensitive field/);
   assert.match(rendered, /Shadow action/);
-  assert.doesNotMatch(rendered, /Peer frame button|closed fixture input/);
+  assert.match(rendered, /Peer frame button/, 'the share covers a frame from another site');
+  assert.doesNotMatch(rendered, /closed fixture input/);
   assert.doesNotMatch(rendered, /example-secret/);
   // Open a second trusted panel port so the full Chrome controller can be exercised
   // through the same message boundary used by the sidebar.
@@ -402,13 +421,10 @@ try {
   const tabId = state.active.id;
   assert.equal((await request('call', { name: 'browser_snapshot', args: { tabId } })).error, 'This tab is not shared with your session.');
   assert.equal((await request('share', { tabId, origin: web, transfer: true })).error, undefined);
-  // Keep the mock provider and background task under test without re-enabling Chat.
-  const sidebarWindowId = await panel(`(async () => {
-    await chrome.storage.session.set({
-      ainsepModel: { provider: 'openai', endpoint: ${JSON.stringify(web + '/mock/chat/completions')}, model: 'fixture', key: '' },
-    });
-    return (await chrome.windows.getCurrent()).id;
-  })()`);
+  assert.equal((await request('key-save', {
+    name: 'Fixture', provider: 'openai', endpoint: web + '/mock/chat/completions', model: 'fixture', key: '',
+  })).error, undefined);
+  const sidebarWindowId = await panel('chrome.windows.getCurrent().then(({ id }) => id)');
   assert.equal((await request('start-chat', {
     windowId: sidebarWindowId, prompt: 'Which tab is shared?',
   })).error, undefined);
@@ -472,7 +488,7 @@ try {
   }
   const latest = (await run('browser_snapshot')).result.frames[0].elements;
   const lookup = (label) => latest.find((element) => element.label === label).ref;
-  await verifyManualCaption({ run, page, ref: lookup('Review order') });
+  await verifyPaymentCaption({ request, run, page, ref: lookup('Review order') });
   const preference = await run('browser_element', { ref: lookup('Use saved preference') });
   assert.equal(preference.result?.element.checked, false, preference.error);
   assert.equal((await toolResult(run('browser_check', { ref: lookup('Use saved preference'), checked: true }))).checked, true);
@@ -511,8 +527,10 @@ try {
   assert.equal(readings.entries.length, 2);
 
   assert.equal((await run('browser_dialog', { action: 'watch' })).result.watching, true);
+  // Earlier steps scrolled the page, and only the password at the top is covered.
+  await page('window.scrollTo(0, 0); true');
   const watchedCapture = await toolResult(run('browser_screenshot'));
-  assert.ok(watchedCapture.regionsMasked >= 4);
+  assert.ok(watchedCapture.regionsMasked >= 1);
   assert.ok(watchedCapture.image.data.length > 100);
   await page(`document.querySelector('button').onclick = () => {
     document.querySelector('output').textContent = confirm('Keep this fixture note?') ? 'Dialog approved' : 'Dialog dismissed';
@@ -538,12 +556,8 @@ try {
   assert.equal((await run('browser_dialog', { action: 'stop' })).result.watching, false);
   await page("document.querySelector('button').onclick = () => { document.querySelector('output').textContent = 'Saved'; }; true");
 
-  const unshared = (await request('state')).result.embeds.find((entry) => entry.origin === peer);
-  assert.ok(unshared && !unshared.shared);
-  assert.match((await run('browser_find', { frameId: unshared.frameId, query: 'Peer frame text' })).error, /access was released/);
-  await panel("document.querySelector('#embedded-frames').open = true; document.querySelector('#embedded-frame-actions button').click()", true);
-  await retry(async () => (await request('state')).result.embeds.some((entry) => entry.origin === peer && entry.shared), 'embedded frame grant');
-  const embedded = (await run('browser_snapshot')).result.frames.find((frame) => frame.frameId === unshared.frameId);
+  const embedded = await retry(async () =>
+    (await run('browser_snapshot')).result.frames.find((frame) => frame.url.startsWith(peer)), 'embedded frame in the snapshot');
   const peerRef = embedded.elements.find(({ label }) => label === 'Peer frame button').ref;
   const scopedText = (await run('browser_find', { frameId: embedded.frameId, query: 'Peer frame text' })).result;
   assert.ok(scopedText.matches.length);
@@ -555,9 +569,8 @@ try {
   await assert.rejects(toolResult(run('browser_click', { ref: peerRef })), /hidden or transformed/);
   await page("document.querySelector('#peer-frame').style.opacity = ''; true");
   await page(`document.querySelector('#peer-frame').src = ${JSON.stringify(peer + '/replacement')}; true`);
-  await retry(async () => (await request('state')).result.embeds.some((entry) => entry.origin === peer
-    && entry.documentId !== unshared.documentId && !entry.shared), 'new frame has no inherited grant');
-  assert.match((await run('browser_element', { ref: peerRef })).error, /Stale|reference|released/);
+  await retry(async () => (await run('browser_find', { query: 'Replacement peer page' })).result?.matches.length, 'replacement frame is readable');
+  assert.match((await run('browser_element', { ref: peerRef })).error, /Stale/);
 
   const diagnostic = run('browser_diagnostics', { durationMs: 2200 });
   await page(`(() => {
@@ -609,14 +622,18 @@ try {
   await clickFixtureButton(page, '#review-order');
   assert.equal(await page("document.querySelector('#review-order').dataset.clicked"), 'yes');
   await clickFixtureButton(page, 'button');
-  await retry(async () => (await request('state')).result.workflows.recording?.count === 1, 'trusted click recording');
+  // The payment button is recorded like any other. Replaying it raises the same card.
+  await retry(async () => (await request('state')).result.workflows.recording?.count === 2, 'trusted click recording');
   assert.equal((await request('workflow-save', { name: 'Save a note' })).error, undefined);
   const recipe = (await request('state')).result.workflows.items.find(({ name }) => name === 'Save a note');
-  assert.equal(recipe.steps.length, 1);
-  assert.equal(recipe.steps[0].label, 'Save note');
-  await page("document.querySelector('output').textContent = 'Ready'");
-  const replay = await request('workflow-run', { workflowId: recipe.id, tabId });
-  assert.equal(replay.result?.steps, 1, replay.error);
+  assert.deepEqual(recipe.steps.map(({ label }) => label), ['Review order', 'Save note']);
+  await page(`(() => {
+    delete document.querySelector('#review-order').dataset.clicked;
+    document.querySelector('output').textContent = 'Ready';
+  })()`);
+  const replay = await answerCard(request, request('workflow-run', { workflowId: recipe.id, tabId }), true);
+  assert.equal(replay.result?.steps, 2, replay.error);
+  assert.equal(await page("document.querySelector('#review-order').dataset.clicked"), 'yes');
   assert.equal(await page("document.querySelector('output').textContent"), 'Saved');
 
   assert.equal((await run('browser_handoff', { action: 'request', reason: 'manual' })).result.status, 'waiting_for_user');
@@ -631,7 +648,7 @@ try {
   assert.equal(await panel(`chrome.alarms.get(${JSON.stringify('ainsep.workflow.' + check.id)}).then(({ periodInMinutes }) => periodInMinutes)`), 60);
   await panel(`chrome.alarms.create(${JSON.stringify('ainsep.workflow.' + check.id)}, { when: Date.now() + 200 })`);
   await retry(async () => (await request('state')).result.workflows.items
-    .find(({ id }) => id === check.id).outcome?.status === 'Phrase found.', 'scheduled page check fired');
+    .find(({ id }) => id === check.id).outcome?.copy?.key === 'phraseFound', 'scheduled page check fired');
 
   await page("document.querySelector('button').textContent = 'Different action'");
   // The replay has already replaced the prior snapshot. Inspect the changed live target through a fresh reference.
@@ -671,7 +688,7 @@ try {
   await retry(() => panel(`document.querySelector('#connection-status').textContent === 'Companion not installed'
     && document.querySelector('#companion-status').getAttribute('aria-label') === 'Companion not connected'
     && document.querySelector('#companion-install-command').textContent === 'node src/companion/ainsep.mjs install ' + ${JSON.stringify(extensionId)}
-    && document.querySelector('#connect').textContent === 'Disconnect companion'`),
+    && document.querySelector('#connect').getAttribute('aria-label') === 'Disconnect companion'`),
     'the missing companion status and install command');
   await mkdir(hosts, { recursive: true });
   await writeFile(launcher, plan.script.replace('#!/bin/sh\n', () =>
@@ -702,7 +719,7 @@ try {
   assert.ok(openedSite?.opened && openedSite.shared && openedSite.grouped);
   const agentGroup = await panel(`chrome.tabs.get(${openedSite.tabId}).then(({ groupId }) => chrome.tabGroups.get(groupId))`);
   assert.equal(agentGroup.color, 'yellow');
-  assert.equal(agentGroup.title, 'AINSEP');
+  assert.equal(agentGroup.title, 'AINSEP · example-mcp-client · 1');
   await retry(async () => {
     const result = await tool('browser_list_tabs');
     return result.structuredContent.tabs.some(({ tabId, url }) => tabId === openedSite.tabId && url === otherSite + '/');
@@ -766,7 +783,7 @@ try {
   const [color, pillArea] = await screenshotPixels(panel, captured, [field, [0.5, 0.01]]);
   assert.ok(color.every((channel, index) => Math.abs(channel - [20, 32, 30][index]) < 18), 'password region is masked in the actual image');
   assert.ok(pillArea.every((channel) => channel > 240), 'the indicator is absent from the actual image');
-  assert.ok(captured.structuredContent.regionsMasked >= 4);
+  assert.equal(captured.structuredContent.regionsMasked, 1, 'only the password is masked, and neither frame is');
   assert.ok(captured.content.some((block) => block.type === 'image' && block.mimeType === 'image/jpeg' && block.data.length > 100));
   assert.equal(Object.hasOwn(captured.structuredContent, 'image'), false);
   assert.ok(captured.content.find((block) => block.type === 'image').data.length <= 128_000);
@@ -781,8 +798,7 @@ try {
   const cropped = crop.structuredContent;
   assert.deepEqual(cropped.region, cropBounds);
   assert.ok(cropped.width < captured.structuredContent.width);
-  // Font metrics decide whether a neighbouring field's padded mask also touches the crop.
-  assert.ok(cropped.regionsMasked >= 1 && cropped.regionsMasked < captured.structuredContent.regionsMasked);
+  assert.equal(cropped.regionsMasked, 1);
   assert.deepEqual(cropped.viewport, captured.structuredContent.viewport);
 
   const openCaptureFixture = async (path) => {
@@ -814,18 +830,30 @@ try {
   assert.equal(Object.hasOwn(fullImage.structuredContent, 'screenshotId'), false);
   assert.deepEqual(await page('[scrollX, scrollY]'), [0, 117]);
 
-  for (const [variant, expected] of [['fixed', /without fixed, sticky/], ['sticky', /without fixed, sticky/],
-    ['animated', /without running animations/], ['changing', /page shifted during full-page capture/]]) {
+  for (const variant of ['fixed', 'sticky']) {
+    await openCaptureFixture('/full-page-capture/' + variant);
+    const captured = await tool('browser_screenshot', { tabId, fullPage: true });
+    assert.equal(captured.structuredContent.fullPage, true, `${variant} fixture was not captured`);
+  }
+  // The password field itself moves in these two, so no mask position would hold.
+  for (const variant of ['animated', 'changing']) {
     await openCaptureFixture('/full-page-capture/' + variant);
     const rejected = await tool('browser_screenshot', { tabId, fullPage: true });
-    assert.equal(rejected.isError, true, `${variant} fixture was eligible for capture`);
-    assert.match(rejected.content[0].text, expected);
+    assert.equal(rejected.isError, true, `${variant} fixture was captured while its secret moved`);
+    assert.match(rejected.content[0].text, /page shifted/);
     assert.equal(await panel("document.querySelector('#reviews img') === null"), true);
   }
-  console.log(`Chrome full-page capture passed off-screen pixel checks ${JSON.stringify(fullColors)}, unchanged scroll, and layout rejection.`);
+  console.log(`Chrome full-page capture passed off-screen pixel checks ${JSON.stringify(fullColors)}, unchanged scroll, and rejection of a moving secret.`);
   await openCaptureFixture('/other');
 
-  await panel("document.querySelector('#visual-pointer').checked = true; document.querySelector('#visual-caption').value = 'Ainsep fixture caption'; document.querySelector('#visual-start').click()");
+  await panel(`document.querySelector('#settings-nav-tab').click();
+    document.querySelector('#visual-recording').open = true;
+    document.querySelector('#visual-pointer').checked = true;
+    document.querySelector('#visual-caption').value = 'Ainsep fixture caption';
+    const start = document.querySelector('#visual-start');
+    start.focus();
+    start.click();`);
+  assert.equal(await panel("document.activeElement.id"), 'visual-stop', 'Stop takes focus when Record clip hides');
   await retry(() => panel("document.querySelector('#visual-status').textContent.startsWith('Recording ')"), 'visual recording started');
   assert.equal(await panel(`chrome.action.getBadgeText({ tabId: ${tabId} })`), 'REC');
   const pointer = await page(`(() => {
@@ -838,6 +866,10 @@ try {
   await delay(1_400);
   await panel("document.querySelector('#visual-stop').click()");
   await retry(() => panel("!document.querySelector('#visual-download').hidden"), 'local clip export');
+  assert.equal(await panel(`!document.querySelector('#visual-options').hidden
+    && !document.querySelector('#visual-caption').disabled
+    && Boolean(document.querySelector('#visual-download use[href$="#download"]'))
+    && Boolean(document.querySelector('#visual-download-gif use[href$="#download"]'))`), true);
   const webmHeader = await panel(`fetch(document.querySelector('#visual-download').href)
     .then(response => response.arrayBuffer()).then(bytes => [...new Uint8Array(bytes.slice(0, 4))])`);
   assert.deepEqual(webmHeader, [26, 69, 223, 163]);
@@ -933,12 +965,16 @@ try {
   client = undefined;
   await stopChrome(chrome);
   chrome = startChrome(web);
+  // A disconnect during shutdown can leave a 30-second reconnect alarm to restore.
+  // Allow Chrome's startup and scheduling time as well as the alarm's minimum delay.
   const afterRestart = await retry(async () => {
-    if (Number(await readFile(hostPidFile, 'utf8')) === preRestartHost) return;
+    if (Number(await readFile(hostPidFile, 'utf8')) === preRestartHost) {
+      throw new Error('The restarted browser has not launched a new native host.');
+    }
     const reply = await tool('browser_list_tabs');
     if (reply.isError) throw new Error(reply.content[0].text);
     return reply.structuredContent;
-  }, 'Chrome to restore the companion on browser startup', 240);
+  }, 'Chrome to restore the companion on browser startup', 480);
   assert.deepEqual(afterRestart.tabs, [], 'a full restart has no inherited tab grant');
   mcp.stdin.end();
   console.log('Chrome smoke passed: Agents, disabled Chat, settings, native reconnect, browser restart, agent-opened tabs, cross-site history, trusted gestures, scoped reads, diagnostics, exports, masked capture, recording, workflows, and Stop.');

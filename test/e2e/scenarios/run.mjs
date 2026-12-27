@@ -54,8 +54,9 @@ function diagnostics() {
     },
     tail: async (scratch) => {
       const native = await readFile(join(scratch, 'native.stderr'), 'utf8').catch(() => '');
+      const peer = await readFile(join(scratch, 'peer', 'native.stderr'), 'utf8').catch(() => '');
       // Keep some browser output even when the native host is noisy.
-      const nativeLines = native.trimEnd().split('\n').filter(Boolean).slice(-100);
+      const nativeLines = (native + '\n' + peer).trimEnd().split('\n').filter(Boolean).slice(-100);
       const browserLines = output
         .trimEnd()
         .split('\n')

@@ -61,7 +61,7 @@ Firefox connects automatically after registration. Add `--browser firefox` to th
 
 ### Connect multiple browser profiles
 
-Use a different companion alias for each profile of the same browser you want to connect. Register a host for the alias. In that browser profile, use **⋯ → Settings → Companion** to disconnect, save the alias under **Companion profile**, and reconnect.
+Use a different companion alias for each profile of the same browser you want to connect. Register a host for the alias. In that browser profile, use **⋯ → Settings → Companion** to save the alias under **Companion profile**. An enabled companion reconnects using the saved alias. The change closes all current MCP browser sessions for that extension.
 
 ```sh
 node src/companion/ainsep.mjs install YOUR_EXTENSION_ID --profile work
@@ -79,9 +79,9 @@ This file is the supported way for host apps and agent plugins to find the compa
 {
   "schema": 1,
   "node": "/absolute/path/to/node",
-  "entry": "/home/alex/.local/share/ainsep/companion/0.7.0/bridge-14/src/companion/ainsep.mjs",
+  "entry": "/home/alex/.local/share/ainsep/companion/0.7.0/bridge-23/src/companion/ainsep.mjs",
   "version": "0.7.0",
-  "bridgeVersion": 15,
+  "bridgeVersion": 23,
   "browsers": [
     {
       "name": "chrome",
@@ -98,15 +98,23 @@ The shared runtime lives at `companion/<version>/bridge-<bridgeVersion>/` next t
 
 To remove a registration, use `node src/companion/ainsep.mjs uninstall` with the same `--browser`, `--profile`, and `--user-data-dir` options used to install it. For the default Chrome registration, no options are needed. Uninstall removes that native host manifest, launcher, and registration from discovery. The shared runtime and its discovery record remain available even if the browser list is empty. It does not uninstall the browser extension.
 
+## Saved model keys
+
+On macOS, a companion with bridge version 22 or later keeps the API keys saved in the sidebar in the login Keychain, under the service `ainsep-model-keys`. It passes each key to `/usr/bin/security` on standard input, never as a process argument. Older companions and other systems leave keys in browser session storage. Upgrade the companion to keep keys across browser restarts.
+
+The Keychain does not hide these items from other programs that run under your account. Any of them can read an item made by `/usr/bin/security`, without a prompt.
+
 ## Configure MCP
 
 The [AINSEP agent plugin](../agent-plugin/README.md) discovers the installed companion at startup. For a host app with its own MCP configuration, use the record's `node` as the stdio server command and `[entry, "mcp"]` as the argument array. Pass each argument separately so paths containing spaces work. Append `["--browser", "firefox"]` to pick Firefox, or `["--profile", "work"]` to start on a named profile.
 
-Enable `browser_list_tabs` and `browser_snapshot` for basic reads, `browser_open` for new tabs, and `browser_request_tab` for existing tabs. Enable the action tools you want the agent to use. `browser_batch` can run any step listed in its schema. Page actions on shared tabs run without AINSEP approval prompts. If a call times out, inspect the page state before retrying. The companion uses a 256 KiB message budget and chunks file transfers. Request a smaller `imageBytes` if your client needs a smaller screenshot. Clients set their own call timeouts.
+Enable `browser_list_tabs` and `browser_snapshot` for basic reads, `browser_open` for new tabs and for reading several pages in one call, and `browser_request_tab` for existing tabs. An agent can list every open web tab in the profile and use one without a step in the sidebar. After a client restart, `browser_request_tab` with the earlier `sessionKey` takes back that session's tabs. See [Continue a session after a client restarts](extension.md#continue-a-session-after-a-client-restarts). Enable the action tools you want the agent to use. `browser_batch` can run any step listed in its schema. Page actions on shared tabs run without AINSEP approval prompts. If a call times out, inspect the page state before retrying. The companion uses a 1 MiB message budget and chunks file transfers. Request a smaller `imageBytes` if your client needs a smaller screenshot. Clients set their own call timeouts.
 
 ## Browser selection
 
 Connect AINSEP in each browser profile you want to use. From a single MCP session, call `list_connected_browsers` to see the live browser targets and profile aliases in the local companion socket directory. Call `select_browser` or `switch_browser` with a browser target and, for a named connection, its profile alias. Each profile retains its own tab shares and references. When switching engines, call `tools/list` again to see the selected browser's capabilities.
+
+A browser on another bridge version is not listed or selectable. `list_connected_browsers` names it under `versionMismatch`, and errors about an unreachable browser end with the same advice. Restart or reconnect the MCP client if the MCP server is the older side. Update and reload the extension if the browser is older.
 
 After requesting a login or verification handoff, call `browser_handoff` with `action: "wait"` on the same tab. The call resolves when the user chooses **Continue** or the extension recognizes the completed sign-in after a document change. A client can use `status` if its own request timeout ends the wait.
 

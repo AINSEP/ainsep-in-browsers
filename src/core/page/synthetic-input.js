@@ -12,10 +12,18 @@ export function syntheticInput(operation) {
   const shortcuts = { KeyA: 'selectAll', KeyC: 'copy', KeyX: 'cut', KeyV: 'paste', KeyZ: 'undo', KeyY: 'redo' };
   const emulated = new Set();
 
+  function inputRoot(host) {
+    const el = globalThis.__ainsepDocumentNodes?.get(operation.ref ?? operation.targetRef)?.el;
+    for (let root = el?.getRootNode(); root?.host; root = root.host.getRootNode()) {
+      if (root.host === host) return root;
+    }
+    return host?.shadowRoot;
+  }
+
   function deepElementAt({ x, y }) {
     let element = document.elementFromPoint(x, y);
-    while (element?.shadowRoot) {
-      const inner = element.shadowRoot.elementFromPoint(x, y);
+    for (let root = inputRoot(element); root; root = inputRoot(element)) {
+      const inner = root.elementFromPoint(x, y);
       if (!inner || inner === element) break;
       element = inner;
     }
@@ -24,7 +32,8 @@ export function syntheticInput(operation) {
 
   function deepActiveElement() {
     let element = document.activeElement ?? document.documentElement;
-    while (element.shadowRoot?.activeElement) element = element.shadowRoot.activeElement;
+    for (let inner = inputRoot(element)?.activeElement; inner; inner = inputRoot(element)?.activeElement)
+      element = inner;
     return element;
   }
 
@@ -45,14 +54,15 @@ export function syntheticInput(operation) {
   }
 
   function describe(element) {
-    // Collapse whitespace runs. A short label is enough to recognise the target.
-    const label = (element.getAttribute('aria-label') ?? element.textContent).trim().replace(/\s+/gu, ' ');
-    return { tag: element.localName, label: label.slice(0, 80) };
+    // Guarded input probes install the composed label reader. An unchecked frame can only name the tag.
+    return globalThis.__ainsepDescribeSyntheticTarget?.(element) ?? { tag: element.localName, label: '' };
   }
 
   function mouseInit(point, extra = {}) {
     const init = { bubbles: true, cancelable: true, composed: true, view: window, detail: 0 };
-    return { ...init, clientX: point.x, clientY: point.y, button: 0, buttons: 0, ...extra };
+    const event = { ...init, clientX: point.x, clientY: point.y, button: 0, buttons: 0, ...extra };
+    applyHeldModifiers(event, operation.modifiers);
+    return event;
   }
 
   function fire(target, type, init) {
@@ -69,23 +79,33 @@ export function syntheticInput(operation) {
     );
   }
 
-  function leave(previous, init) {
-    if (!previous?.isConnected) return;
-    firePointer(previous, 'pointerout', init);
-    firePointer(previous, 'pointerleave', { ...init, bubbles: false });
-    fire(previous, 'mouseout', init);
-    fire(previous, 'mouseleave', { ...init, bubbles: false });
+  function boundaryPath(element, other) {
+    const path = [];
+    for (let node = element; node && node !== document.body && !node.contains(other); node = node.parentElement) {
+      path.push(node);
+    }
+    return path;
   }
 
-  function moveTo(target, point) {
-    const init = mouseInit(point);
+  function leave(previous, target, init) {
+    if (!previous?.isConnected) return;
+    const path = boundaryPath(previous, target);
+    firePointer(previous, 'pointerout', init);
+    for (const node of path) firePointer(node, 'pointerleave', { ...init, bubbles: false });
+    fire(previous, 'mouseout', init);
+    for (const node of path) fire(node, 'mouseleave', { ...init, bubbles: false });
+  }
+
+  function moveTo(target, point, buttons = 0) {
+    const init = mouseInit(point, { buttons });
     const previous = globalThis.__ainsepSyntheticHover;
     if (previous !== target) {
-      leave(previous, init);
+      leave(previous, target, init);
+      const path = boundaryPath(target, previous).reverse();
       firePointer(target, 'pointerover', init);
-      firePointer(target, 'pointerenter', { ...init, bubbles: false });
+      for (const node of path) firePointer(node, 'pointerenter', { ...init, bubbles: false });
       fire(target, 'mouseover', init);
-      fire(target, 'mouseenter', { ...init, bubbles: false });
+      for (const node of path) fire(node, 'mouseenter', { ...init, bubbles: false });
       globalThis.__ainsepSyntheticHover = target;
     }
     firePointer(target, 'pointermove', init);
@@ -96,29 +116,101 @@ export function syntheticInput(operation) {
     const selector = 'a[href], button, input, select, textarea, summary, [tabindex], [contenteditable]';
     const focusable = target.closest(selector);
     if (focusable) focusable.focus();
-    else if (document.activeElement !== document.body) /** @type {HTMLElement} */ (document.activeElement).blur();
+    else if (document.activeElement !== document.body) /** @type {HTMLElement} */ (document.activeElement)?.blur();
+  }
+
+  // DOM button indices and buttons masks differ for middle and right.
+  const buttonIndex = { left: 0, middle: 1, right: 2 };
+  const buttonMask = [1, 4, 2];
+  const buttonActivation = ['click', 'auxclick', 'contextmenu'];
+
+  function pressDown(target, point, { button, detail }) {
+    const init = mouseInit(point, { button, detail, buttons: buttonMask[button] });
+    if (firePointer(target, 'pointerdown', init) && fire(target, 'mousedown', init)) focusFrom(target);
+  }
+
+  function activateButton(target, init) {
+    if (init.button === buttonIndex.left && target.closest(':disabled')) return false;
+    return fire(target, buttonActivation[init.button], init);
+  }
+
+  function applyHeldModifiers(init, modifiers = []) {
+    init.shiftKey = modifiers.includes('shift');
+    init.ctrlKey = modifiers.includes('ctrl');
+    init.altKey = modifiers.includes('alt');
+    init.metaKey = modifiers.includes('meta');
+  }
+
+  function sendButtonUp(target, init) {
+    firePointer(target, 'pointerup', init);
+    fire(target, 'mouseup', init);
   }
 
   function pressButton(target, point, { button, detail }) {
-    const buttons = button === 2 ? 2 : 1;
+    pressDown(target, point, { button, detail });
     const init = mouseInit(point, { button, detail });
-    if (firePointer(target, 'pointerdown', { ...init, buttons }) && fire(target, 'mousedown', { ...init, buttons })) {
-      focusFrom(target);
-    }
-    firePointer(target, 'pointerup', init);
-    fire(target, 'mouseup', init);
-    return fire(target, button === 2 ? 'contextmenu' : 'click', init);
+    sendButtonUp(target, init);
+    return activateButton(target, init);
   }
 
   function click(target, point, gesture) {
     moveTo(target, point);
-    if (gesture === 'right') return { canceled: !pressButton(target, point, { button: 2, detail: 1 }) };
-    let allowed = pressButton(target, point, { button: 0, detail: 1 });
+    if (gesture === 'press') return hold(target, point);
+    const button = buttonIndex[gesture] ?? buttonIndex.left;
+    let allowed = pressButton(target, point, { button, detail: 1 });
     if (gesture === 'double') {
-      allowed = pressButton(target, point, { button: 0, detail: 2 }) && allowed;
+      allowed = pressButton(target, point, { button, detail: 2 }) && allowed;
       allowed = fire(target, 'dblclick', mouseInit(point, { detail: 2 })) && allowed;
     }
     return { canceled: !allowed };
+  }
+
+  function hold(target, point) {
+    const button = buttonIndex[operation.button ?? 'left'];
+    const { pressId, modifiers } = operation;
+    const held = { target, point, button, modifiers };
+    if (pressId) globalThis.__ainsepHeldPointer = { ...held, pressId };
+    else globalThis.__ainsepSyntheticPress = held;
+    pressDown(target, point, { button, detail: 1 });
+    return {};
+  }
+
+  function moveHeld(target, point) {
+    const held = globalThis.__ainsepHeldPointer;
+    if (held?.pressId !== operation.pressId) return missingButton;
+    moveTo(target, point, buttonMask[held.button]);
+    held.point = point;
+    held.modifiers = operation.modifiers;
+    return { target: describe(target) };
+  }
+
+  function sharedTarget(pressed, over) {
+    let shared = pressed;
+    while (shared && !shared.contains(over)) shared = shared.parentElement;
+    return shared;
+  }
+
+  const missingButton = { error: 'No button is held down in this page.' };
+
+  function routedRelease(point) {
+    const target = point && deepElementAt(point);
+    return target && isFrame(target) ? frameHop(target, { point }) : missingButton;
+  }
+
+  // A hold can outlast its pressed target. Activate only a control shared by press and release.
+  function release() {
+    const { pressId } = operation;
+    const held = pressId ? globalThis.__ainsepHeldPointer : globalThis.__ainsepSyntheticPress;
+    if (!held || held.pressId !== pressId) return routedRelease(operation.point);
+    const point = operation.point ?? held.point;
+    const over = deepElementAt(point) ?? held.target;
+    const init = mouseInit(point, { detail: 1, button: held.button });
+    if (operation.modifiers === undefined) applyHeldModifiers(init, held.modifiers);
+    if (pressId) delete globalThis.__ainsepHeldPointer;
+    else delete globalThis.__ainsepSyntheticPress;
+    sendButtonUp(over, init);
+    const shared = sharedTarget(held.target, over);
+    return { canceled: operation.cleanup === true || !shared || !activateButton(shared, init) };
   }
 
   function path(from, to) {
@@ -232,6 +324,7 @@ export function syntheticInput(operation) {
     if (isFrame(target)) return frameHop(target, { point, end: operation.end });
     if (operation.action === 'wheel') return { target: describe(target), ...wheel(target, point, operation.delta) };
     if (operation.action === 'drag') return { source: describe(target), ...drag(target, point, operation.end) };
+    if (operation.action === 'move') return moveHeld(target, point);
     if (operation.action !== 'hover') return { target: describe(target), ...click(target, point, operation.action) };
     moveTo(target, point);
     return { target: describe(target) };
@@ -268,8 +361,10 @@ export function syntheticInput(operation) {
 
   function insert(element, text) {
     emulated.add('insertText');
-    if (command('insertText', text) || !selectable(element)) return;
+    if (command('insertText', text)) return true;
+    if (!selectable(element)) return false;
     replaceRange(element, text, [element.selectionStart, element.selectionEnd]);
+    return true;
   }
 
   function erase(element, key) {
@@ -316,7 +411,7 @@ export function syntheticInput(operation) {
   }
 
   function enter(element) {
-    if (element.localName === 'textarea') return insert(element, '\n');
+    if (element.localName === 'textarea') return editable(element) && insert(element, '\n');
     if (element.isContentEditable) {
       emulated.add('insertParagraph');
       return void command('insertParagraph');
@@ -433,8 +528,19 @@ export function syntheticInput(operation) {
     return allowed;
   }
 
+  function enterValueMatches(element) {
+    if (!operation.enterToken) return true;
+    const proof = globalThis.__ainsepTypedValue;
+    return proof?.token === operation.enterToken && proof.matches(element);
+  }
+
   function keys() {
     const focused = deepActiveElement();
+    if (operation.ref && globalThis.__ainsepDocumentNodes?.get(operation.ref)?.el !== focused) {
+      return { error: 'The original field lost focus before Enter.' };
+    }
+    if (!enterValueMatches(focused))
+      return { error: 'The typed value changed before Enter. Inspect the field before continuing.' };
     if (isFrame(focused)) return frameHop(focused, {});
     let canceled = 0;
     for (const press of operation.presses) canceled += pressKey(press) ? 0 : 1;
@@ -445,11 +551,11 @@ export function syntheticInput(operation) {
     const focused = deepActiveElement();
     if (isFrame(focused)) return frameHop(focused, {});
     if (!editable(focused)) return { target: describe(focused), inserted: false };
-    insert(focused, operation.text);
-    return { target: describe(focused), inserted: true };
+    return { target: describe(focused), inserted: insert(focused, operation.text) };
   }
 
-  const run = { pointer: () => pointer(operation.point), keys, text }[operation.kind];
+  const pointerInput = () => (operation.action === 'release' ? release() : pointer(operation.point));
+  const run = { pointer: pointerInput, keys, text }[operation.kind];
   if (!run) return { error: 'Unsupported synthetic input.' };
   const result = run();
   return result.frame || result.error ? result : { ...result, emulated: [...emulated] };

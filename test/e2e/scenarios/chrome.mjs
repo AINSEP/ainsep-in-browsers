@@ -5,12 +5,13 @@ import { join } from 'node:path';
 import { selectTestChromium } from '../../../scripts/test-browser.mjs';
 import { pointAt } from './controls.mjs';
 import { configureNativeLauncher } from './package.mjs';
+import { pageExpression } from './page-check.mjs';
 import { openBrowserRpc } from './rpc.mjs';
 import { waitForSpawn } from './runtime.mjs';
 
 const target = 'chrome-for-testing';
 
-function chromeArgs({ profile, extension, dpr }) {
+function chromeArgs({ profile, extension, dpr, scenario }) {
   return [
     '--headless=new',
     '--disable-gpu',
@@ -24,6 +25,8 @@ function chromeArgs({ profile, extension, dpr }) {
     '--disable-background-timer-throttling',
     '--disable-component-update',
     '--disable-sync',
+    // Only the native-capable scenario opts into Chrome’s experimental WebMCP consumer API.
+    ...(scenario.webMcp ? ['--enable-blink-features=WebMCP,WebMCPShared,WebMCPv2'] : []),
     '--no-proxy-server',
     '--window-size=1280,800',
     `--force-device-scale-factor=${dpr}`,
@@ -53,7 +56,7 @@ export function chromePage(send, sessionId) {
   const command = (method, params) => send(method, params, { sessionId });
   async function evaluate(expression) {
     const { exceptionDetails, result } = await command('Runtime.evaluate', {
-      expression,
+      expression: pageExpression(expression),
       awaitPromise: true,
       returnByValue: true,
     });
@@ -78,10 +81,10 @@ async function startProtocol(executable, session) {
   const child = runtime.launch(executable, args, { ...session.childOptions, stdio: ['ignore', 'ignore', 'pipe'] });
   await waitForSpawn(child, runtime.signal);
   const [port, endpoint] = (
-    await runtime.waitFor(
+    await runtime.startup(
+      child,
       () => readFile(join(profile, 'DevToolsActivePort'), 'utf8'),
       'Chrome Debugging startup',
-      45_000,
     )
   )
     .trim()
@@ -117,48 +120,60 @@ async function openTargets(send, { manifest, extensionId, session }) {
       isOpen: async () => Boolean(await findTarget((entry) => entry.targetId === targetId)),
     };
   }
-  async function findPage(url) {
+  const pageIds = async () => new Set((await send('Target.getTargets')).targetInfos.map(({ targetId }) => targetId));
+  async function findPage(url, existing = new Set()) {
     const { targetId } = await runtime.waitFor(
-      () => findTarget((entry) => entry.type === 'page' && entry.url === url),
+      () => findTarget((entry) => entry.type === 'page' && entry.url === url && !existing.has(entry.targetId)),
       'the agent-opened Chrome tab',
     );
     return attach(send, targetId);
   }
   return {
+    pageIds,
     findPage,
     openPanel,
     worker: async () => attach(send, (await findWorker()).targetId),
   };
 }
 
-async function enableUnpackedReload(profile) {
-  // A command-line extension is treated as an unpacked install on reload, which requires Developer mode.
+async function writePreferences({ profile, scratch, scenario }) {
   const defaultProfile = join(profile, 'Default');
   await mkdir(defaultProfile);
-  await writeFile(
-    join(defaultProfile, 'Preferences'),
-    JSON.stringify({ extensions: { ui: { developer_mode: true } } }),
-  );
+  const preferences = {
+    // A CDP download override bypasses extensions' filename suggestions. Use the disposable profile's directory.
+    download: { default_directory: scratch, prompt_for_download: false },
+    // Local fixtures exercise consecutive synthetic downloads without an interactive Chrome permission bubble.
+    profile: { default_content_setting_values: { automatic_downloads: 1 } },
+    // A command-line extension is treated as an unpacked install on reload, which requires Developer mode.
+    ...(scenario.reloadExtension && { extensions: { ui: { developer_mode: true } } }),
+  };
+  await writeFile(join(defaultProfile, 'Preferences'), JSON.stringify(preferences));
 }
 
-export async function startChrome(session, manifest) {
-  const executable = await selectTestChromium(session.chromeExecutable, session.chromeSelectionOptions);
-  const { packageFiles, extension, profile, scratch } = session;
-  const extensionId = unpackedId(manifest, extension);
+async function registerHost(session, { extensionId, profileAlias }) {
+  const { packageFiles, profile, scratch } = session;
   const { installPlan, registerBrowser } = packageFiles.install;
   const plan = installPlan({
     extensionId,
     entry: packageFiles.entry,
     home: scratch,
     browser: target,
-    profile: session.profileAlias,
+    profile: profileAlias,
     userDataDir: profile,
   });
   const { entry } = await registerBrowser(plan);
   await configureNativeLauncher(plan.launcher, entry, session);
-  if (session.scenario.reloadExtension) await enableUnpackedReload(profile);
+  return entry;
+}
+
+export async function startChrome(session, manifest) {
+  const executable = await selectTestChromium(session.chromeExecutable, session.chromeSelectionOptions);
+  const { extension, profileAlias, scenario } = session;
+  const extensionId = unpackedId(manifest, extension);
+  const entry = await registerHost(session, { extensionId, profileAlias });
+  if (scenario.reconnectProfile) await registerHost(session, { extensionId, profileAlias: scenario.reconnectProfile });
+  await writePreferences(session);
   const send = await startProtocol(executable, session);
   const views = await openTargets(send, { manifest, extensionId, session });
-  await send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: scratch });
   return { ...views, entry, target, profile: session.profileAlias, browserCommand: send };
 }

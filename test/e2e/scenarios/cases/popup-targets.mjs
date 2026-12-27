@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
-import { assertOutcome, assertToolError, buttonRef, waitForPage } from './helpers.mjs';
+import { assertOutcome, assertToolError, buttonRef, fixtureRef, waitForPage, notSharedMessage } from './helpers.mjs';
 
 async function discover({ mcp, fixture, waitFor }, { tabId, page }) {
   const list = { tabId, action: 'list_popups' };
   assert.deepEqual(await mcp.call('browser_tab', list), { tabId, popups: [], untrustedPageContent: true });
+  const linkRef = await fixtureRef(mcp, tabId, 'Open fixture in a new tab');
+  const linkReceipt = await mcp.call('browser_click', { tabId, ref: linkRef });
   await page.click('#open-popup');
-  await page.click('#open-tab');
   const popupUrl = fixture.otherUrl('/popup-target');
   const tabUrl = fixture.url('/next');
   const { popups } = await waitFor(async () => {
@@ -18,12 +19,14 @@ async function discover({ mcp, fixture, waitFor }, { tabId, page }) {
   assert.notEqual(popup.windowId, child.windowId, 'The popup opened in a separate window.');
   assert.equal(popup.shared, false);
   assert.equal(child.shared, false);
+  assert.equal(linkReceipt.dispatched, true);
+  assert.equal(linkReceipt.childTabId, child.tabId, 'The click receipt returned the page-opened tab ID.');
   return { popup, child };
 }
 
 async function usePopup({ mcp, findPage, waitFor }, openerId, popup) {
   const { tabId, url } = popup;
-  assertToolError(await mcp.callRaw('browser_snapshot', { tabId }), 'This tab is not shared with your session.');
+  assertToolError(await mcp.callRaw('browser_snapshot', { tabId }), notSharedMessage);
   const adopt = { tabId: openerId, action: 'adopt_popup', popupTabId: tabId };
   await assertOutcome(mcp, { name: 'browser_tab', args: adopt }, (receipt) => {
     assert.deepEqual(receipt, { tabId, url, shared: true });
@@ -52,6 +55,12 @@ async function run(session) {
   assert.deepEqual(popups, [child]);
   assert.equal(await opener.page.evaluate('location.href'), fixture.url('/popup-opener'));
   assert.equal(await unrelated.page.evaluate('location.href'), fixture.url('/form'));
+  const adoptSibling = { ...adopt, popupTabId: child.tabId };
+  const shared = { tabId: child.tabId, url: child.url, shared: true };
+  assert.deepEqual(await mcp.call('browser_tab', adoptSibling), shared);
+  assert.deepEqual(await mcp.call('browser_tab', adoptSibling), shared);
+  const listing = await mcp.call('browser_tab', { tabId: opener.tabId, action: 'list_popups' });
+  assert.deepEqual(listing.popups, [{ ...child, shared: true }]);
   const sibling = await findPage(child.url);
   await waitForPage({ page: sibling, waitFor }, child.url);
 }

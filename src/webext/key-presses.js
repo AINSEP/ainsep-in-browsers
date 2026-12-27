@@ -99,3 +99,45 @@ export function* repeatSequence(sequence, repeat) {
   // Stream repetitions to dispatch and check focus without allocating every event up front.
   for (let index = 0; index < repeat; index++) yield* sequence;
 }
+
+// Text becomes one press per character. A control character or one outside the US layout has no key
+// entry, so its step names the text to insert instead of a key press.
+export function textSteps(text) {
+  return [...text].map((character) => {
+    const entry = characters.get(character) ?? (character === ' ' ? namedKeys.get('space') : undefined);
+    if (!entry) return { insert: character };
+    // Uppercase letters and shifted punctuation only produce their character while Shift is held.
+    const modifiers = entry.shifted === character ? ['Shift'] : [];
+    return { press: { key: character, modifiers, printable: true, entry } };
+  });
+}
+
+export async function* pacedSteps(steps, pacing, signal) {
+  for (const [index, step] of steps.entries()) {
+    if (index > 0) await pause(pacing, signal);
+    yield step;
+  }
+}
+
+export function typedSummary(typed, inserted) {
+  const keyed = `typed ${typed} character${typed === 1 ? '' : 's'} as key events`;
+  return inserted ? `${keyed} and inserted ${inserted} that the key layout does not have` : keyed;
+}
+
+// Pacing waits between characters and gives up as soon as the call is cancelled.
+export function pause(milliseconds, signal) {
+  signal?.throwIfAborted();
+  if (!milliseconds) return Promise.resolve();
+  return new Promise((resolve, reject) => {
+    const finished = () => {
+      signal?.removeEventListener('abort', cancel);
+      resolve();
+    };
+    const timer = setTimeout(finished, milliseconds);
+    function cancel() {
+      clearTimeout(timer);
+      reject(signal.reason);
+    }
+    signal?.addEventListener('abort', cancel, { once: true });
+  });
+}

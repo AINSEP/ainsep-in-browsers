@@ -45,8 +45,8 @@ function fakeGraphics(t, { width = 200, height = 160 } = {}) {
     getContext() {
       return { drawImage: () => {}, fillRect: () => {} };
     }
-    async convertToBlob() {
-      return new Blob(['masked jpeg'], { type: 'image/jpeg' });
+    async convertToBlob({ type }) {
+      return new Blob(['masked jpeg'], { type });
     }
   }
   const originals = ['OffscreenCanvas', 'createImageBitmap'].map((name) => [
@@ -114,15 +114,16 @@ test('a region capture clamps to the viewport and an open capture session can be
 });
 
 test('a full page renders the whole document at a scale that fits the image limit', async (t) => {
-  fakeGraphics(t, { width: 2200, height: 1100 });
-  const page = { ...geometry, x: 0, y: 0, documentSize: { width: 2000, height: 1000 }, pixelRatio: 2 };
+  fakeGraphics(t, { width: 4000, height: 2000 });
+  const warning = 'Masks cover a column.';
+  const page = { ...geometry, x: 0, y: 0, documentSize: { width: 2000, height: 1000 }, pixelRatio: 2, warning };
   const onMask = ({ fullPage }) => (fullPage.phase === 'position' ? { x: 0, y: 0 } : page);
   const { capture, masks, captures } = fixture({ onMask });
   const image = await capture.screenshot({ ...scope, fullPage: true });
   assert.deepEqual(captures[0].options, {
     format: 'png',
     rect: { x: 0, y: 0, width: 2000, height: 1000 },
-    scale: 1.1,
+    scale: 2,
   });
   assert.deepEqual(
     masks.map(({ fullPage }) => fullPage.phase),
@@ -130,6 +131,7 @@ test('a full page renders the whole document at a scale that fits the image limi
   );
   assert.deepEqual(image.documentSize, { width: 2000, height: 1000 });
   assert.deepEqual(image.scroll, { x: 0, y: 0 });
+  assert.equal(image.warning, warning);
 });
 
 test('a capture fails when the shared document is replaced or the page shifts meanwhile', async (t) => {
@@ -143,5 +145,14 @@ test('a capture fails when the shared document is replaced or the page shifts me
   let phase = 0;
   const shifting = fixture({ onMask: () => ({ ...geometry, y: geometry.y + phase++ }) });
   await assert.rejects(shifting.capture.screenshot(scope), /page shifted during capture/);
-  assert.deepEqual(decoded, [], 'no pixels are decoded from a rejected capture');
+  assert.deepEqual(decoded, [{ type: 'image/png', text: pixels }, 'close'], 'release the pixels of a rejected capture');
+});
+
+test('Firefox re-encodes lossless source pixels at one output pixel per CSS pixel', async (t) => {
+  fakeGraphics(t);
+  const { capture, captures } = fixture({ onMask: () => ({ ...geometry, pixelRatio: 2 }) });
+  const result = await capture.screenshot({ ...scope, settings: { format: 'webp', scale: 'css', retain: true } });
+  assert.deepEqual([result.mimeType, result.width, result.height, result.pixelRatio], ['image/webp', 100, 80, 2]);
+  assert.equal(captures[0].options.format, 'png');
+  assert.equal(result.retained.bytes.byteLength, 'masked jpeg'.length);
 });

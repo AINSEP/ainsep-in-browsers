@@ -1,55 +1,120 @@
-const approvalLifetimeMs = 100_000;
+import { alertSidebar } from '../alerts.js';
 
-export function finishApproval(context, id, answer) {
-  const { approvals, clearTimer, onChange } = context;
-  const pending = approvals.get(id);
-  if (!pending) return;
-  clearTimer(pending.timer);
-  approvals.delete(id);
-  pending.resolve(answer);
-  onChange();
+// page.js refuses a payment, delete or permission target with this prefix until the operation carries its key in
+// `approved`. The page function is injected and cannot import it.
+export const approvalMarker = 'approval-needed:';
+
+const declinedMessage = 'The person declined this action, or Stop, pause or release cancelled it.';
+
+// The native bridge holds its call deadlines while any card waits for the person.
+function reportWaiting(context) {
+  for (const watch of context.approvalWatchers) watch(context.approvals.size > 0);
 }
 
-/**
- * @typedef {object} Review
- * @property {string} owner
- * @property {number} tabId
- * @property {string} origin
- * @property {string} description
- * @property {string} [preview]
- * @property {{x: number, y: number}[]} [points]
- * @property {AbortSignal} [signal]
- */
+/** @returns {() => void} Stops watching. */
+export function watchApprovals(context, watch) {
+  context.approvalWatchers.add(watch);
+  if (context.approvals.size) watch(true);
+  return () => context.approvalWatchers.delete(watch);
+}
 
-export function ask(context, /** @type {Review} */ { owner, tabId, origin, description, preview, points, signal }) {
-  if (!context.reviewActions) return Promise.resolve(!signal?.aborted);
-  const { newId, setTimer, approvals, clients, onChange } = context;
-  if (signal?.aborted || context.paused) return Promise.resolve(false);
-  const id = newId();
-  return new Promise((resolve) => {
-    const cancel = () => finishApproval(context, id, false);
-    const timer = setTimer(cancel, approvalLifetimeMs);
-    approvals.set(id, {
-      owner,
-      tabId,
-      origin,
-      description,
-      preview,
-      points,
-      label: clients.get(owner),
-      timer,
-      resolve: (answer) => {
-        signal?.removeEventListener('abort', cancel);
-        resolve(answer);
-      },
-    });
-    signal?.addEventListener('abort', cancel, { once: true });
-    onChange();
+export const waitingForPerson = (context, tabId) =>
+  [...context.approvals.values()].some((pending) => pending.tabId === tabId);
+
+export function finishApproval(context, id, allow) {
+  const pending = context.approvals.get(id);
+  if (!pending) return;
+  context.approvals.delete(id);
+  pending.resolve(allow);
+  reportWaiting(context);
+  context.onChange();
+}
+
+function cancelWhere(context, matches) {
+  for (const [id, pending] of context.approvals) if (matches(pending)) finishApproval(context, id, false);
+}
+
+export const cancelTabApprovals = (context, tabId) => cancelWhere(context, (pending) => pending.tabId === tabId);
+export const cancelOwnerApprovals = (context, owner) => cancelWhere(context, (pending) => pending.owner === owner);
+
+// The sidebar may be closed, so a desktop alert opens it. The card waits whether or not the alert shows.
+function alertApproval(context, { id, label, description, origin }) {
+  const title = { key: 'alertHandoffTitle', values: { agent: label } };
+  const message = `${description}\n${origin}`;
+  void alertSidebar(context, { suffix: `approval.${id}`, title, message }).catch(() => false);
+}
+
+/** Shows a card and resolves with the person's answer. It has no expiry. */
+function ask(context, { owner, tabId, origin, description, signal = undefined }) {
+  if (signal?.aborted || context.paused || context.taskPauses.has(owner)) return Promise.resolve(false);
+  const id = context.newId();
+  const label = context.clients.get(owner);
+  const { promise, resolve } = Promise.withResolvers();
+  const cancel = () => finishApproval(context, id, false);
+  const settle = (answer) => {
+    signal?.removeEventListener('abort', cancel);
+    resolve(answer);
+  };
+  context.approvals.set(id, { owner, tabId, origin, description, label, resolve: settle });
+  signal?.addEventListener('abort', cancel, { once: true });
+  reportWaiting(context);
+  alertApproval(context, { id, label, description, origin });
+  context.onChange();
+  return promise;
+}
+
+/** Asks the person to approve what a tool is about to do, and fails the tool when they decline. */
+export async function confirmAction(context, request) {
+  if (await ask(context, request)) return;
+  request.signal?.throwIfAborted();
+  throw Object.assign(new Error(declinedMessage), { name: 'PageOperationError' });
+}
+
+/** @param {{key: string, owner: string, tabId: number, origin: string, signal?: AbortSignal}} approval */
+function requireApproval(context, approval) {
+  const { key, ...request } = approval;
+  const [label, destination] = JSON.parse(key);
+  return confirmAction(context, { ...request, description: label || destination });
+}
+
+const approvalKey = (error, approved) => {
+  const message = String(error?.message);
+  const key = message.startsWith(approvalMarker) ? message.slice(approvalMarker.length) : undefined;
+  // A page that asks again for an approved key must fail, not raise the same card forever.
+  return approved.includes(key) ? undefined : key;
+};
+
+/** The browser port for one tool action: it asks the person, then repeats the refused page operation. */
+function approvingBrowser(context, request, browser) {
+  const approved = [];
+  const run = async (operation, invoke) => {
+    for (;;) {
+      try {
+        return await invoke(approved.length ? { ...operation, approved: [...approved] } : operation);
+      } catch (error) {
+        const key = approvalKey(error, approved);
+        if (key === undefined) throw error;
+        await requireApproval(context, { ...request, origin: operation.origin, key });
+        approved.push(key);
+      }
+    }
+  };
+  return Object.assign(Object.create(browser), {
+    runInPage: (tabId, documentId, operation) => run(operation, (next) => browser.runInPage(tabId, documentId, next)),
+    fillField: (tabId, documentId, operation) => run(operation, (next) => browser.fillField(tabId, documentId, next)),
+    // One approval covers one payment or delete, so input that presses again drops it and the person is asked anew.
+    spendApproval: () => approved.splice(0),
   });
 }
 
-export function cancelTabApprovals(context, tabId) {
-  for (const [id, pending] of context.approvals) {
-    if (pending.tabId === tabId) finishApproval(context, id, false);
-  }
+/** Scopes approvals to one tool action. Each step of a batch asks for itself, because each step can pay or delete again. */
+export function approvalScope(context, owner, { input, signal }) {
+  const unscopedBrowser = context.unscopedBrowser ?? context.browser;
+  const request = { owner, tabId: input.tabId, signal };
+  const scoped = { browser: approvingBrowser(context, request, unscopedBrowser), unscopedBrowser };
+  // A Proxy reads fields such as `paused` live, and unlike a child object it lets a tool's writes, such as the next
+  // group number, reach the controller.
+  return new Proxy(context, {
+    get: (target, name) => (Object.hasOwn(scoped, name) ? scoped[name] : Reflect.get(target, name)),
+  });
 }

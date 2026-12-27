@@ -1,8 +1,7 @@
 // The only page function that runs requested JavaScript from a string. browser_evaluate exists so that an
-// agent can run page JavaScript after the user approves each script, like typing it into the DevTools
-// console. The Semgrep rule ainsep-page-requested-script-scope keeps its definition in this file.
+// agent can run page JavaScript, like typing it into the DevTools console. The Semgrep rule ainsep-page-requested-script-scope keeps its definition in this file.
 // It runs in the page's main world and is serialized into the page, so it must stay self-contained.
-async function evaluateRequestedPageScript(expression) {
+async function evaluateRequestedPageScript(expression, handoff) {
   // Object.prototype.toString returns "[object Tag]". The tag starts at index 8 and ends before the last character.
   const tagStart = 8;
   const subtypes = new Map([
@@ -24,7 +23,7 @@ async function evaluateRequestedPageScript(expression) {
     map: sized,
     set: sized,
     array: counted,
-    typedarray: counted,
+    typedarray: (value, name) => counted({ length: value.length ?? value.byteLength }, name),
   };
 
   function parses(source) {
@@ -55,11 +54,11 @@ async function evaluateRequestedPageScript(expression) {
     return subtypes.get(Object.prototype.toString.call(value).slice(tagStart, -1));
   }
 
-  function serialize(value) {
+  function serialize(value, listed) {
     try {
-      return JSON.stringify(value);
+      return JSON.stringify(listed ? [...value] : value);
     } catch {
-      // Cyclic objects and BigInt members cannot be copied as JSON. Their description still identifies them.
+      // Cyclic objects, BigInt members and data views cannot be copied as JSON. Their description still identifies them.
       return undefined;
     }
   }
@@ -73,22 +72,87 @@ async function evaluateRequestedPageScript(expression) {
     return { type, value: JSON.stringify(value) };
   }
 
+  function nameOf(value, subtype) {
+    const name = value.constructor?.name || 'Object';
+    return describers[subtype]?.(value, name) ?? name;
+  }
+
   /** @returns {{type: string, subtype?: string, value?: string, description?: string}} */
   function describe(value) {
     const type = typeof value;
     if (type === 'undefined') return { type };
     if (type !== 'object') return describePrimitive(value, type);
-    const subtype = subtypeOf(value);
-    const json = ['null', 'array', undefined].includes(subtype) ? serialize(value) : undefined;
-    if (json !== undefined) return { type, value: json };
-    const name = value.constructor?.name || 'Object';
-    return { type, ...(subtype && { subtype }), description: describers[subtype]?.(value, name) ?? name };
+    try {
+      const subtype = subtypeOf(value);
+      // JSON has no form for a collection, so list its items and keep the description that names it.
+      const listed = ['map', 'set', 'typedarray'].includes(subtype);
+      const json = listed || ['null', 'array', undefined].includes(subtype) ? serialize(value, listed) : undefined;
+      if (json !== undefined && !listed) return { type, value: json };
+      return { type, ...(subtype && { subtype }), description: nameOf(value, subtype), ...(json && { value: json }) };
+    } catch {
+      // Cross-origin wrappers and revoked proxies can throw on any property access.
+      return { type, description: 'Object' };
+    }
   }
 
   function errorText(error) {
-    if (error instanceof Error) return describers.error(error);
-    const { description, value } = describe(error);
-    return `Uncaught ${description ?? value}`;
+    try {
+      if (error instanceof Error) return describers.error(error);
+      const { description, value } = describe(error);
+      return `Uncaught ${description ?? value}`;
+    } catch {
+      return 'Uncaught exception';
+    }
+  }
+
+  function arm(key, name) {
+    let element;
+    let seen = 0;
+    const receive = (event) => {
+      seen++;
+      const target = event.composedPath()[0];
+      if (target?.nodeType === 1 && target.ownerDocument === document) element = target;
+    };
+    window.addEventListener(name, receive, true);
+    globalThis[key] = {
+      dispose: () => window.removeEventListener(name, receive, true),
+      element: () => (seen === 1 && element?.isConnected ? element : undefined),
+    };
+    return { ready: true };
+  }
+
+  function take(key) {
+    const state = globalThis[key];
+    delete globalThis[key];
+    state?.dispose();
+    return state?.element();
+  }
+
+  async function boundEvaluation(element) {
+    let requested;
+    try {
+      // Compile before invoking the callback so a thrown or rejected callback is never retried.
+      requested = new Function(`return (\n${expression}\n);`)();
+    } catch (error) {
+      if (error instanceof EvalError) return { blocked: true };
+      return { exception: errorText(error) };
+    }
+    if (typeof requested !== 'function') return { error: 'With ref, expression must be a JavaScript function.' };
+    try {
+      return describe(await requested(element));
+    } catch (error) {
+      return { exception: errorText(error) };
+    }
+  }
+
+  if (handoff) {
+    const { name, phase } = handoff;
+    const key = Symbol.for(name);
+    if (phase === 'arm') return arm(key, name);
+    const element = take(key);
+    if (phase === 'clear') return { cleared: true };
+    if (!element) return { error: 'The page could not identify one exact referenced element.' };
+    return boundEvaluation(element);
   }
 
   let source;

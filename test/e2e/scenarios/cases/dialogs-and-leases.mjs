@@ -18,12 +18,13 @@ async function answerDialog(session, tabId, { type, message, action, text, outco
   assert.equal(status.tabId, tabId, 'Dialog status identified the wrong tab.');
   assert.equal(status.watching, true, 'The dialog watcher stopped while the dialog was open.');
   assert.equal(status.untrustedPageContent, true, 'Dialog status did not mark the message as untrusted.');
-  assert.ok(status.dialog?.id, 'The observed dialog has no ID.');
-  assert.deepEqual(
-    status.dialog,
-    { id: status.dialog.id, type, message, manual: false },
-    'Unexpected observed dialog details.',
+  const { id, ...details } = status.dialog;
+  assert.match(
+    id,
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u,
+    'The observed dialog has a UUID.',
   );
+  assert.deepEqual(details, { type, message, manual: false }, 'Unexpected observed dialog details.');
   const receipt = await dialog(session, tabId, { action, text });
   assert.deepEqual(
     receipt,
@@ -46,7 +47,8 @@ async function exerciseDialogs(session, tabId) {
   for (const { type, action, text, outcome } of dialogs) {
     const description = `Open fixture ${type}`;
     const ref = elementRef(frame, description);
-    const clicked = await session.mcp.call('browser_click', { tabId, ref });
+    const { downloadWatchId, ...clicked } = await session.mcp.call('browser_click', { tabId, ref });
+    assert.ok(downloadWatchId);
     assert.deepEqual(
       clicked,
       {
@@ -62,18 +64,19 @@ async function exerciseDialogs(session, tabId) {
   }
 }
 
-async function armCaptureAlert(session, tabId) {
+async function armPointAlert(session, tabId) {
   const worker = await session.worker();
-  // Forward the capture command and hold its reply until the fixture alert closes. The alert opens only during the recheck.
+  // Run the screenshot point check and hold its reply until the fixture alert closes, so no input was sent yet.
   const armed = await worker.evaluate(`(() => {
-    const api = chrome.debugger;
-    const send = api.sendCommand;
-    api.sendCommand = async (target, method, ...args) => {
-      const capture = send.call(api, target, method, ...args);
-      if (target.tabId !== ${JSON.stringify(tabId)} || method !== 'Page.captureScreenshot') return capture;
-      api.sendCommand = send;
-      const alert = chrome.scripting.executeScript({
-        target: { tabId: target.tabId },
+    const api = chrome.scripting;
+    const run = api.executeScript;
+    api.executeScript = async (injection) => {
+      const checksPoint = injection.args?.[0]?.kind === 'picture-point';
+      if (injection.target.tabId !== ${JSON.stringify(tabId)} || !checksPoint) return run.call(api, injection);
+      api.executeScript = run;
+      const reply = run.call(api, injection);
+      const alert = run.call(api, {
+        target: injection.target,
         world: 'MAIN',
         func: () => new Promise((done) => {
           setTimeout(() => {
@@ -82,12 +85,12 @@ async function armCaptureAlert(session, tabId) {
           });
         }),
       });
-      const [image] = await Promise.all([capture, alert]);
-      return image;
+      const [point] = await Promise.all([reply, alert]);
+      return point;
     };
-    return api.sendCommand !== send;
+    return api.executeScript !== run;
   })()`);
-  assert.equal(armed, true, 'Chrome did not arm the fixture timer for the next screenshot command.');
+  assert.equal(armed, true, 'Chrome did not arm the fixture timer for the next screenshot point check.');
 }
 
 async function interruptedPointer(session, tabId, { screenshotId, point }) {
@@ -100,7 +103,7 @@ async function interruptedPointer(session, tabId, { screenshotId, point }) {
       session.mcp.callRaw('browser_pointer', { tabId, screenshotId, gesture: 'click', point }),
       new Promise((_, reject) => {
         timer = setTimeout(
-          () => reject(new Error('The pointer recheck hung for 10 seconds after arming the alert.')),
+          () => reject(new Error('The pointer check hung for 10 seconds after arming the alert.')),
           limitMs,
         );
       }),
@@ -120,7 +123,7 @@ async function exercisePointer(session, tabId) {
     const { left, top, width, height } = document.querySelector('#pointer').getBoundingClientRect();
     return { x: Math.floor(left + width / 2), y: Math.floor(top + height / 2) };
   })()`);
-  await armCaptureAlert(session, tabId);
+  await armPointAlert(session, tabId);
   await interruptedPointer(session, tabId, { screenshotId, point });
   await answerDialog(session, tabId, {
     type: 'alert',
@@ -140,7 +143,7 @@ async function run(scenario) {
   const session = { ...scenario, page };
   assert.deepEqual(
     await dialog(session, tabId, { action: 'watch' }),
-    { tabId, watching: true, expiresInMs: 90_000 },
+    { tabId, watching: true },
     'The dialog tracker did not acquire its watcher lease.',
   );
   await session.mcp.call('browser_tab', { tabId, action: 'focus' });
@@ -153,7 +156,7 @@ async function run(scenario) {
   );
   const description = 'Click after dialog';
   const ref = elementRef(await mainFrame(session, tabId), description);
-  // A native click has to acquire a new operation lease after the watch and the pointer recheck are finished.
+  // A native click has to acquire a new operation lease after the watch and the pointer check are finished.
   const clicked = await session.mcp.call('browser_click', { tabId, ref, gesture: 'click' });
   assert.equal(clicked.dispatched, true, 'The debugger could not dispatch a native click after closing both leases.');
   assert.equal(

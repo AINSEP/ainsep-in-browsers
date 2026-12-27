@@ -2,8 +2,8 @@ const sharedEvents = {
   runtime: ['onConnect', 'onStartup', 'onInstalled', 'onMessage'],
   alarms: ['onAlarm'],
   tabs: ['onRemoved', 'onUpdated', 'onActivated'],
-  webNavigation: ['onCommitted', 'onCompleted', 'onCreatedNavigationTarget'],
-  permissions: ['onRemoved'],
+  webNavigation: ['onCommitted', 'onCompleted', 'onCreatedNavigationTarget', 'onDOMContentLoaded', 'onErrorOccurred'],
+  permissions: ['onRemoved', 'onAdded'],
 };
 
 export function fakeApi(browser, register = () => {}) {

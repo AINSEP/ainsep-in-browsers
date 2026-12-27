@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { setImmediate } from 'node:timers/promises';
 import test from 'node:test';
+import { applyPanelLanguage, resetPanelLanguage } from '../../../../src/core/panel/panel-copy.js';
+import { createSidebarTranslator } from '../../../../src/core/sidebar-language.js';
 import { bindVisualPanel } from '../../../../src/chrome/visual/visual-panel.js';
 import { maxClipDuration } from '../../../../src/chrome/visual/visual-recording.js';
 
@@ -12,7 +14,7 @@ const pointer = {
   click: { x: 0.75, y: 0.5, ageMs: 100 },
 };
 const captureInterval = 500;
-const maxClipBytes = 12 * 1024 * 1024;
+const largeChunkBytes = 13 * 1024 * 1024;
 
 function setGlobal(t, name, value) {
   const descriptor = Object.getOwnPropertyDescriptor(globalThis, name);
@@ -25,12 +27,21 @@ function setGlobal(t, name, value) {
 
 function fixture(t, reply = () => assert.fail('Unexpected request')) {
   const nodes = Object.fromEntries([
-    'start', 'stop', 'status', 'preview', 'download', 'discard', 'download-gif', 'follow', 'pointer', 'caption',
+    'start', 'stop', 'status', 'preview', 'download', 'discard', 'download-gif', 'follow', 'pointer', 'caption', 'options', 'result',
   ].map((id) => [id, {
     textContent: id === 'status' ? 'Share a tab to record a local clip.' : '', dataset: {}, value: '', checked: false,
     hidden: ['stop', 'preview', 'download', 'discard', 'download-gif'].includes(id),
     pause: t.mock.fn(), load: t.mock.fn(),
-    removeAttribute(name) { delete this[name]; },
+    querySelector() { return null; },
+    setAttribute(name, value) {
+      if (name === 'data-copy') this.dataset.copy = value;
+      else this[name] = value;
+    },
+    getAttribute(name) { return name === 'data-copy' ? this.dataset.copy : this[name]; },
+    removeAttribute(name) {
+      if (name === 'data-copy') delete this.dataset.copy;
+      else delete this[name];
+    },
   }]));
   const state = { view: { active: tab }, images: [], frames: [], urls: new Map(), samples: [], recorders: [], revoked: [] };
   const context = {
@@ -88,6 +99,8 @@ function fixture(t, reply = () => assert.fail('Unexpected request')) {
       return canvas;
     },
   };
+  nodes.start.ownerDocument = document;
+  nodes.stop.focus = () => { document.activeElement = nodes.stop; };
   setGlobal(t, 'MediaRecorder', Recorder);
   setGlobal(t, 'OffscreenCanvas', GifCanvas);
   setGlobal(t, 'createImageBitmap', async (blob) => {
@@ -191,15 +204,18 @@ test('recording uses the shared tab, samples the returned frames, and exports th
   nodes.caption.value = '  Fixture    caption  ';
   panel.render(state.view);
 
+  nodes.start.ownerDocument.activeElement = nodes.start;
   const recording = nodes.start.onclick();
+  assert.equal(nodes.start.ownerDocument.activeElement, nodes.stop);
   assert.equal(nodes.status.textContent, 'Starting recording…');
   assert.equal(nodes.status.dataset.recording, 'true');
   assert.equal(nodes.start.disabled, true);
   assert.equal(nodes.stop.hidden, false);
-  assert.equal(nodes.discard.disabled, true);
+  assert.equal(nodes.discard.hidden, true);
+  assert.equal(nodes.options.hidden, true);
   await nodes.start.onclick();
   await setImmediate();
-  assert.equal(nodes.status.textContent, 'Recording https://fixture.test locally · up to 2 minutes');
+  assert.equal(nodes.status.textContent, 'Recording https://fixture.test locally · up to 1,440 minutes');
   assert.deepEqual(requests[0].args, { tabId: tab.id, followNavigation: true, pointerOverlay: true });
   assert.equal(state.images.length, 0);
 
@@ -212,11 +228,12 @@ test('recording uses the shared tab, samples the returned frames, and exports th
   await tick();
   await tick();
   assert.deepEqual(state.frames, [500, 1000, 1500]);
-  assert.deepEqual(state.samples, [[500, 0, 0, 260, 130], [1500, 0, 0, 260, 130]]);
+  assert.deepEqual(state.samples, [[500, 0, 0, 400, 200], [1500, 0, 0, 400, 200]]);
   assert.deepEqual(context.drawImage.mock.calls[1].arguments.slice(1), [150, 0, 100, 200]);
   assert.deepEqual(context.fillText.mock.calls.map(({ arguments: [value] }) => value),
     ['00:00.4', 'Fixture caption', 'Fixture', 'caption', 'Fixture caption']);
   assert.equal(context.arc.mock.callCount(), 2);
+  assert.equal(state.images.length, 3, 'each drawn frame decoded one image');
   assert.ok(state.images.every((image) => image.close.mock.callCount() === 1));
 
   nodes.stop.onclick();
@@ -230,6 +247,8 @@ test('recording uses the shared tab, samples the returned frames, and exports th
   assert.equal(nodes.status.dataset.recording, 'false');
   assert.equal(nodes.stop.hidden, true);
   assert.equal(nodes.preview.hidden, false);
+  assert.equal(nodes.options.hidden, false);
+  assert.equal(nodes.caption.disabled, false);
   assert.equal(nodes.download.hidden, false);
   assert.equal(nodes['download-gif'].hidden, false);
   assert.equal(nodes.discard.hidden, false);
@@ -296,7 +315,8 @@ test('failed starts report the specific or fallback error and restore the contro
   assert.equal(nodes.status.textContent, failure.message);
   assert.equal(nodes.start.disabled, false);
   assert.equal(nodes.stop.hidden, true);
-  assert.equal(nodes.discard.disabled, false);
+  assert.equal(nodes.discard.hidden, true);
+  assert.equal(nodes.options.hidden, false);
   failure = new Error();
   await nodes.start.onclick();
   assert.equal(nodes.status.textContent, 'Recording ended.');
@@ -339,6 +359,7 @@ test('encoder failure stops the stream and preserves the previous successful cli
   const recorder = state.recorders[0];
   recorder.emit(new Blob());
   recorder.emit(new Blob(['partial-webm']));
+  recorder.state = 'inactive';
   recorder.onerror();
   await tick();
   await recording;
@@ -347,6 +368,9 @@ test('encoder failure stops the stream and preserves the previous successful cli
   assert.equal(await state.urls.get(firstClip).text(), 'partial-webm');
   assert.equal(track.stop.mock.callCount(), 1);
 
+  assert.equal(nodes.start.hidden, false);
+  assert.equal(nodes.start.textContent, 'Record another clip');
+  assert.equal(nodes.result.hidden, false);
   failStart = true;
   await nodes.start.onclick();
   assert.equal(nodes.status.textContent, 'Camera disabled.');
@@ -355,7 +379,7 @@ test('encoder failure stops the stream and preserves the previous successful cli
   assert.deepEqual(state.revoked, []);
 });
 
-test('a chunk over the size limit stops capture and retries cleanup after a stop error', async (t) => {
+test('stopping retries cleanup after a stop error', async (t) => {
   let stopAttempts = 0;
   const record = normalReply(() => imageFrame);
   const { nodes, state, tick } = fixture(t, (operation, ...args) => {
@@ -364,24 +388,39 @@ test('a chunk over the size limit stops capture and retries cleanup after a stop
   });
   const recording = nodes.start.onclick();
   await setImmediate();
-  const recorder = state.recorders[0];
-  recorder.emit(new Blob(['within-budget']));
-  recorder.emit({ size: maxClipBytes });
-  await tick();
-  await recording;
-  assert.equal(nodes.status.textContent, 'Clip reached its size limit.');
-  assert.equal(stopAttempts, 2);
-  assert.equal(await state.urls.get(nodes.download.href).text(), 'within-budget');
-});
-
-test('reaching the exact size limit finalizes without requesting another frame', async (t) => {
-  const { nodes, state, tick, requestOperations } = fixture(t, normalReply(() => imageFrame));
-  const recording = nodes.start.onclick();
-  await setImmediate();
-  state.recorders[0].emit(new Blob([new Uint8Array(maxClipBytes)]));
+  state.recorders[0].emit(new Blob(['recorded']));
+  nodes.stop.onclick();
   await tick();
   await recording;
   assert.equal(nodes.status.textContent, 'Clip ready to download.');
-  assert.equal(state.urls.get(nodes.download.href).size, maxClipBytes);
-  assert.deepEqual(requestOperations(), ['visual-start', 'visual-frame', 'visual-stop']);
+  assert.equal(stopAttempts, 2);
+  assert.equal(await state.urls.get(nodes.download.href).text(), 'recorded');
+});
+
+test('a large clip keeps every chunk', async (t) => {
+  const { nodes, state, tick } = fixture(t, normalReply(() => imageFrame));
+  const recording = nodes.start.onclick();
+  await setImmediate();
+  state.recorders[0].emit(new Blob([new Uint8Array(largeChunkBytes)]));
+  state.recorders[0].emit(new Blob([]));
+  state.recorders[0].emit(new Blob(['more']));
+  nodes.stop.onclick();
+  await tick();
+  await recording;
+  assert.equal(nodes.status.textContent, 'Clip ready to download.');
+  assert.equal(state.urls.get(nodes.download.href).size, largeChunkBytes + 4);
+});
+
+test('a displayed recording error updates with the sidebar language', async (t) => {
+  const { nodes } = fixture(t, async () => { throw new Error('activeTabChanged'); });
+  const mockDocument = {
+    documentElement: {},
+    querySelectorAll: (selector) => selector === 'template' ? [] : [nodes.status],
+  };
+  t.after(() => resetPanelLanguage(mockDocument));
+  await nodes.start.onclick();
+  assert.equal(nodes.status.textContent, 'The active tab changed.');
+  const translated = 'Translated recording error';
+  applyPanelLanguage(mockDocument, { tag: 'en-XA', dir: 'ltr' }, createSidebarTranslator('en-XA', { activeTabChanged: translated }));
+  assert.equal(nodes.status.textContent, translated);
 });

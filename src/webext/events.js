@@ -1,3 +1,5 @@
+import { onPageLoadFailed } from './load-failures.js';
+
 export function createEvents(api, onPanelConnect) {
   return {
     onPanelConnect,
@@ -14,7 +16,17 @@ export function createEvents(api, onPanelConnect) {
       ),
     onNavigationCommitted: (listen) => api.webNavigation.onCommitted.addListener(listen),
     onNavigationCompleted: (listen) => api.webNavigation.onCompleted.addListener(listen),
+    onPageLoadFailed: (listen) => onPageLoadFailed(api, listen),
+    onPermissionAdded: (listen) => api.permissions.onAdded.addListener(listen),
+    onNotificationClicked: (listen) => api.notifications?.onClicked.addListener(listen),
     onPermissionRemoved: (listen) => api.permissions.onRemoved.addListener(listen),
+    onPerformance(publish) {
+      api.runtime.onMessage.addListener((message, sender) => {
+        if (message?.type !== 'ainsep-performance' || sender.id !== api.runtime.id) return;
+        const { traceId, data } = message;
+        publish({ traceId, data }, sender);
+      });
+    },
     onRecordedStep(listen) {
       api.runtime.onMessage.addListener((message, sender) => {
         if (message?.type === 'ainsep-recorded-step' && sender.id === api.runtime.id) listen(message, sender);

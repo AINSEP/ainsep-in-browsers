@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createFirefoxPorts } from '../../../src/firefox/ports.js';
 import { createFirefoxExports } from '../../../src/firefox/exports.js';
+import { webUrl } from '../../../src/core/urls.js';
 import { profileNativeHostName } from '../../../src/protocol/profile.js';
 import { browserPlatform, platformTools, validatePlatformCall } from '../../../src/protocol/capabilities.js';
 import { socketPath } from '../../../src/companion/companion.mjs';
@@ -33,11 +34,14 @@ test('Firefox advertises its synthetic input, capture and PDF tools and rejects 
   const tabId = 7;
   const ref = '00000000-0000-0000-0000-000000000000:1';
   const upload = { tabId, ref, screenshot: true };
-  assert.ok(!Object.hasOwn(firefox.get('browser_upload').inputSchema.properties, 'screenshot'));
+  assert.ok(Object.hasOwn(firefox.get('browser_upload').inputSchema.properties, 'screenshot'));
   assert.equal(validatePlatformCall('chrome', 'browser_upload', upload), upload);
-  assert.throws(() => validatePlatformCall('firefox', 'browser_upload', upload), /input mode is unavailable/);
+  assert.equal(validatePlatformCall('firefox', 'browser_upload', upload), upload);
+  assert.throws(() => validatePlatformCall('firefox', 'browser_dialog', {}), /tool is unavailable/);
   const paths = { tabId, ref, paths: ['/tmp/fixture'] };
   assert.equal(validatePlatformCall('firefox', 'browser_upload', paths), paths);
+  assert.ok(Object.hasOwn(firefox.get('browser_upload').inputSchema.properties, 'drop'));
+  assert.match(firefox.get('browser_upload').description, /synthetic drag events/);
   const right = { tabId, ref, gesture: 'right' };
   assert.deepEqual(validatePlatformCall('firefox', 'browser_click', right), right);
   assert.throws(() => validatePlatformCall('firefox', 'browser_dialog', { tabId, action: 'watch' }), /tool is unavailable/);
@@ -102,7 +106,7 @@ test('Firefox uses exact document targeting and ignores frames that lack an iden
   assert.deepEqual(injectedInto, { tabId: 7, documentIds: ['root-document'] });
   assert.equal(typeof ports.capture.screenshot, 'function');
   assert.equal(typeof ports.capture.open, 'function');
-  assert.deepEqual(Object.keys(ports.nativeInput), ['pointer', 'keyboard', 'keys', 'insertText', 'wheel']);
+  assert.deepEqual(Object.keys(ports.nativeInput), ['beginPointer', 'pointer', 'enterTarget', 'keyboard', 'keys', 'insertText', 'typeText', 'wheel']);
 });
 
 test('Firefox saves a bounded cross-site download from its background page', async () => {
@@ -133,7 +137,7 @@ test('Firefox saves a bounded cross-site download from its background page', asy
   });
   const scope = { tabId: 7, documentId: 'fixture-document', origin };
   assert.equal((await download({ ...scope, url })).bytes, content.length);
-  await assert.rejects(fetch(objectUrl));
+  await assert.rejects(fetch(objectUrl), TypeError);
 });
 
 test('Firefox uses the vendor frame lookup and default export options', async (t) => {
@@ -183,4 +187,62 @@ test('Firefox forwards reported frame lifecycles and tolerates a rejected sideba
   assert.equal(open.mock.callCount(), 1, 'the user gesture is used for the sidebar attempt');
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(unhandled.mock.callCount(), 0, 'the vendor rejection is handled within the same turn');
+});
+
+test("Firefox keeps extensions off Mozilla's add-on store and leaves Chrome's to agents", () => {
+  createFirefoxPorts({});
+  assert.equal(webUrl('https://addons.mozilla.org/en-US/firefox/addon/fixture/'), null);
+  assert.ok(webUrl('https://chromewebstore.google.com/detail/fixture'));
+});
+
+test('Firefox reads and writes the clipboard of its background page', async (t) => {
+  const readText = t.mock.fn(async () => 'Copied text');
+  const writeText = t.mock.fn(async () => {});
+  const { clipboard } = createFirefoxPorts({}, { clipboard: { readText, writeText } });
+  assert.equal(await clipboard.read(), 'Copied text');
+  await clipboard.write('New text');
+  assert.deepEqual(writeText.mock.calls[0].arguments, ['New text']);
+});
+
+test('Firefox focuses the notification window before opening its sidebar', async () => {
+  const events = [];
+  const { ui } = createFirefoxPorts({
+    windows: { update: async (id, { focused }) => { events.push([id, focused]); return { id }; } },
+    sidebarAction: { open: async () => { events.push('sidebar'); } },
+  });
+  await ui.openAlertSidebar(42);
+  assert.deepEqual(events, [[42, true], 'sidebar']);
+});
+
+test('Firefox observes departure only for the requested top-level tab', async () => {
+  const event = () => {
+    const listeners = new Set();
+    return {
+      addListener: (listener) => listeners.add(listener),
+      removeListener: (listener) => listeners.delete(listener),
+      emit: (payload) => listeners.forEach((listener) => listener(payload)),
+      size: () => listeners.size,
+    };
+  };
+  const api = {
+    tabs: { onRemoved: event() },
+    webNavigation: { onBeforeNavigate: event(), onHistoryStateUpdated: event(), onReferenceFragmentUpdated: event() },
+  };
+  const { browser } = createFirefoxPorts(api);
+  const navigation = browser.watchDeparture(7);
+  let departed = false;
+  void navigation.observed.then(() => { departed = true; });
+  api.webNavigation.onBeforeNavigate.emit({ tabId: 7, frameId: 2 });
+  api.webNavigation.onBeforeNavigate.emit({ tabId: 8, frameId: 0 });
+  await Promise.resolve();
+  assert.equal(departed, false);
+  api.webNavigation.onBeforeNavigate.emit({ tabId: 7, frameId: 0 });
+  await navigation.observed;
+  navigation.close();
+  assert.ok(Object.values(api.webNavigation).every((source) => source.size() === 0));
+  const closing = browser.watchDeparture(7);
+  api.tabs.onRemoved.emit(7);
+  await closing.observed;
+  closing.close();
+  assert.equal(api.tabs.onRemoved.size(), 0);
 });

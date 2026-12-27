@@ -4,6 +4,8 @@ import { setImmediate } from 'node:timers/promises';
 import { startBackground } from '../../../src/core/background.js';
 import { capabilityProfile } from '../../../src/protocol/capabilities.js';
 import { bridgeVersion } from '../../../src/protocol/tools.js';
+import { fakeIndexedDB } from '../../fixtures/indexed-db.mjs';
+import { globals } from '../../fixtures/panel-dom.mjs';
 
 function eventSource() {
   const listeners = [];
@@ -47,7 +49,7 @@ test('the extension worker binds only its own sidebar and releases session grant
     action: {},
     alarms: { onAlarm: eventSource(), clear: async () => {}, get: async () => undefined },
     debugger: { onEvent: eventSource(), onDetach: eventSource() },
-    permissions: { contains: async () => true, onRemoved: eventSource() },
+    permissions: { contains: async () => true, onAdded: eventSource(), onRemoved: eventSource() },
     runtime: {
       id: 'extension-fixture',
       connectNative: () => native,
@@ -63,6 +65,7 @@ test('the extension worker binds only its own sidebar and releases session grant
       local: {
         get: async (key) => ({ [key]: settings[key] }),
         set: async (update) => Object.assign(settings, update),
+        remove: async (key) => { delete settings[key]; },
       },
     },
     tabs: {
@@ -70,10 +73,10 @@ test('the extension worker binds only its own sidebar and releases session grant
       get: async (id) => { assert.equal(id, tab.id); return tab; },
       onRemoved: eventSource(), onReplaced: eventSource(), onUpdated: eventSource(), onActivated: eventSource(),
     },
-    webRequest: { onBeforeRequest: eventSource(), onCompleted: eventSource(), onErrorOccurred: eventSource() },
+    webRequest: { onBeforeRequest: eventSource(), onHeadersReceived: eventSource(), onCompleted: eventSource(), onErrorOccurred: eventSource() },
     webNavigation: {
       onCompleted: eventSource(), onCommitted: eventSource(),
-      onCreatedNavigationTarget: eventSource(),
+      onCreatedNavigationTarget: eventSource(), onDOMContentLoaded: eventSource(), onErrorOccurred: eventSource(),
       getAllFrames: async () => [root, child],
     },
   };
@@ -83,6 +86,7 @@ test('the extension worker binds only its own sidebar and releases session grant
     if (previous) Object.defineProperty(globalThis, 'chrome', previous);
     else delete globalThis.chrome;
   });
+  globals(t, { indexedDB: fakeIndexedDB() });
   await import('../../../src/chrome/background.js');
   await api.runtime.onStartup.emit();
   assert.deepEqual(api.sidePanel.setPanelBehavior.mock.calls[0].arguments, [{ openPanelOnActionClick: true }]);
@@ -111,14 +115,8 @@ test('the extension worker binds only its own sidebar and releases session grant
   const list = (client) => client.request('call', { name: 'browser_list_tabs', args: {} });
   assert.deepEqual((await list(first)).result.tabs.map(({ tabId }) => tabId), [tab.id]);
   assert.deepEqual((await list(second)).result.tabs, []);
-  await t.test('the sidebar grants and releases a frame after its other port takes ownership', async () => {
-    const peer = panel(panelUrl, first.sender.documentId);
-    await api.runtime.onConnect.emit(peer);
-    await verifyEmbeddedGrant({ sidebar: first, peer, stranger: second }, tab);
-    await peer.onDisconnect.emit();
-  });
-  assert.equal((await first.request('release', { tabId: tab.id, windowId: 9 })).error, 'The active tab changed.');
-  assert.equal((await first.request('unknown')).error, 'Unknown panel request.');
+  assert.equal((await first.request('release', { tabId: tab.id, windowId: 9 })).error, 'activeTabChanged');
+  assert.equal((await first.request('unknown')).error, 'unknownPanelRequest');
 
   first.messages.length = 0;
   await api.tabs.onUpdated.emit(tab.id, { title: 'Updated fixture' });
@@ -135,30 +133,6 @@ test('the extension worker binds only its own sidebar and releases session grant
   await verifyAgentChat(second, native, tab);
 });
 
-async function verifyEmbeddedGrant({ sidebar, peer, stranger }, tab) {
-  const { id: tabId, windowId } = tab;
-  const state = async () => (await sidebar.request('state', { windowId })).result;
-  const handoff = { tabId, origin: new URL(tab.url).origin, transfer: true };
-  const forgedShare = { ...handoff, panelDocumentId: stranger.sender.documentId };
-  assert.equal((await peer.request('share', forgedShare)).error, undefined);
-  const { active, embeds, panel } = await state();
-  assert.notEqual(active.owner, panel, 'the sidebar and its second port have distinct tool sessions');
-  const [frame] = embeds;
-  assert.equal(frame.shared, false);
-  const grant = { ...frame, tabId, windowId };
-  const spoof = { ...grant, owner: active.owner, panelDocumentId: sidebar.sender.documentId };
-  assert.equal((await stranger.request('share-embedded', { ...spoof, enabled: true })).error,
-    'This tab is not shared with your session.');
-  assert.equal((await sidebar.request('share-embedded', { ...grant, enabled: true })).error, undefined);
-  assert.equal((await state()).embeds[0].shared, true);
-  assert.equal((await stranger.request('share-embedded', { ...spoof, enabled: false })).error,
-    'This tab is not shared with your session.');
-  assert.equal((await state()).embeds[0].shared, true);
-  assert.equal((await sidebar.request('share-embedded', { ...grant, enabled: false })).error, undefined);
-  assert.equal((await state()).embeds[0].shared, false);
-  assert.equal((await sidebar.request('share', handoff)).error, undefined);
-}
-
 async function verifyAgentChat(sidebar, native, tab) {
   await sidebar.request('connect');
   await setImmediate();
@@ -174,11 +148,6 @@ async function verifyAgentChat(sidebar, native, tab) {
   await send('request', 'browser_request_tab', {});
   await setImmediate();
   await sidebar.request('share', { tabId: tab.id, origin: new URL(tab.url).origin, owner: 'agent:fixture' });
-  const { embeds } = (await sidebar.request('state', { windowId: tab.windowId })).result;
-  const grant = { ...embeds[0], tabId: tab.id, windowId: tab.windowId, enabled: true };
-  assert.equal((await sidebar.request('share-embedded', { ...grant, windowId: -1 })).error, 'The active tab changed.');
-  assert.equal((await sidebar.request('share-embedded', grant)).error, undefined);
-  assert.equal((await sidebar.request('state', { windowId: tab.windowId })).result.embeds[0].shared, true);
   await send('release', 'browser_release_tab', { tabId: tab.id });
   await setImmediate();
   await send('reply', 'browser_chat_reply', { messageId: chat.result.id, text: 'Hello' });
@@ -186,10 +155,10 @@ async function verifyAgentChat(sidebar, native, tab) {
   const state = await sidebar.request('state', { windowId: tab.windowId });
   assert.deepEqual(state.result.chat.messages, [
     { role: 'user', text: 'Hi' },
-    { role: 'assistant', text: 'Hello', agent: 'Test browser agent' },
+    { role: 'assistant', text: 'Hello', agent: 'Test browser agent', agentColor: state.result.agents[0].color },
   ]);
   assert.deepEqual(state.result.agents, [{
-    id: 'agent:fixture', label: 'Test browser agent', acting: false, tabs: [], steps: ['release tab'],
+    id: 'agent:fixture', label: 'Test browser agent', color: 'accent', acting: false, following: false, tabs: [], steps: [{ key: 'stepReleaseTab' }],
   }]);
   await sidebar.request('clear-chat', { windowId: tab.windowId });
   const cleared = await sidebar.request('state', { windowId: tab.windowId });
@@ -207,14 +176,15 @@ for (const namespace of ['browser', 'chrome']) test(`the Firefox event page bind
     action: { onClicked },
     sidebarAction: { open },
     alarms: { onAlarm: eventSource(), clear: async () => {}, get: async () => undefined },
-    permissions: { onRemoved: eventSource() },
+    permissions: { contains: async () => false, onAdded: eventSource(), onRemoved: eventSource() },
     runtime: { getURL: (file) => addon + file, onConnect, onStartup: eventSource(), onInstalled: eventSource(), onMessage: eventSource() },
-    storage: { session: { get: async () => ({}) }, local: { get: async () => ({ 'ainsep-companion-enabled': false }) } },
+    storage: { session: { get: async () => ({}) }, local: { get: async () => ({ 'ainsep-companion-enabled': false }), set: async () => {}, remove: async () => {} } },
     tabs: {
       onRemoved: eventSource(), onUpdated: eventSource(), onActivated: eventSource(),
       query: async () => [],
     },
-    webNavigation: { onCompleted: eventSource(), onCommitted: eventSource(), onCreatedNavigationTarget: eventSource() },
+    webNavigation: { onCompleted: eventSource(), onCommitted: eventSource(), onCreatedNavigationTarget: eventSource(),
+      onDOMContentLoaded: eventSource(), onErrorOccurred: eventSource() },
   };
   for (const name of ['browser', 'chrome']) {
     const previous = Object.getOwnPropertyDescriptor(globalThis, name);
@@ -224,6 +194,7 @@ for (const namespace of ['browser', 'chrome']) test(`the Firefox event page bind
       else delete globalThis[name];
     });
   }
+  globals(t, { indexedDB: fakeIndexedDB() });
   await import(`../../../src/firefox/background.js?namespace=${namespace}`);
   const clicked = onClicked.emit();
   assert.equal(open.mock.callCount(), 1);
@@ -238,8 +209,8 @@ for (const namespace of ['browser', 'chrome']) test(`the Firefox event page bind
   const sidebar = panel(addon + 'platform/panel.html');
   await onConnect.emit(sidebar);
   assert.equal((await sidebar.request('state')).result.visualActive, false);
-  assert.equal((await sidebar.request('visual-start')).error, 'Clip recording is unavailable in this browser.');
-  assert.equal((await sidebar.request('visual-frame')).error, 'Clip recording is unavailable in this browser.');
+  assert.equal((await sidebar.request('visual-start')).error, 'visualUnavailable');
+  assert.equal((await sidebar.request('visual-frame')).error, 'visualUnavailable');
   assert.equal((await sidebar.request('visual-stop')).error, undefined);
   await sidebar.onDisconnect.emit();
 });
@@ -247,7 +218,7 @@ for (const namespace of ['browser', 'chrome']) test(`the Firefox event page bind
 function backgroundPorts(t, visual, dialogs) {
   const names = ['Alarm', 'NavigationCompleted', 'RecordedStep', 'TabRemoved', 'TabReplaced', 'TabUpdated',
     'TabActivated', 'NavigationCommitted', 'PermissionRemoved', 'Startup', 'Installed', 'PanelConnect', 'TabDetached',
-    'PopupOpened'];
+    'PopupOpened', 'PageLoadFailed', 'PermissionAdded', 'NotificationClicked'];
   const emitters = Object.fromEntries(names.map((name) => [name, eventSource()]));
   const events = Object.fromEntries(names.map((name) => ['on' + name, emitters[name].addListener]));
   const url = 'https://fixture.test/';
@@ -256,6 +227,8 @@ function backgroundPorts(t, visual, dialogs) {
   const ports = {
     browser: {
       clearOrphanedTabGroups: async () => {},
+      injectContextPointers: async () => {},
+      followTabAddress: async () => {},
       activeTab: async () => tab,
       tab: async () => tab,
       frames: async () => [root],
@@ -269,8 +242,13 @@ function backgroundPorts(t, visual, dialogs) {
     },
     events,
     capabilities: capabilityProfile('chrome'),
-    storage: { session: { get: async () => ({}) }, local: { get: async () => ({ 'ainsep-companion-enabled': false }), set: async () => {} } },
+    storage: {
+      session: { get: async () => ({}) },
+      local: { get: async () => ({ 'ainsep-companion-enabled': false }), set: async () => {}, remove: async () => {} },
+      trusted: { get: async () => ({}), set: async () => {} },
+    },
     alarms: { clear: async () => {}, get: async () => undefined },
+    notifications: { allowed: async () => false, show: async () => false, clear: t.mock.fn(async () => {}) },
     ui: { installActionBehavior: t.mock.fn() },
     recording: visual && { create: () => visual },
     dialogs: dialogs && (() => dialogs),
@@ -293,7 +271,16 @@ function backgroundPorts(t, visual, dialogs) {
   return { ports, emitters, request, port, tab, messages };
 }
 
-test('background routes tab invalidations and tolerates failed dialog cleanup and stale panels', async (t) => {
+test('a click on an alert opens its tab and removes the alert', async (t) => {
+  const { ports, emitters } = backgroundPorts(t);
+  ports.browser.focusTab = t.mock.fn(async () => {});
+  startBackground(ports);
+  await emitters.NotificationClicked.emit('ainsep.handoff.7');
+  assert.deepEqual(ports.browser.focusTab.mock.calls.map(({ arguments: args }) => args), [[7]]);
+  assert.deepEqual(ports.notifications.clear.mock.calls.map(({ arguments: args }) => args), [['ainsep.handoff.7']]);
+});
+
+test('background synchronously routes tab events into live consumers and tolerates stale panels', async (t) => {
   const visual = {
     navigation: t.mock.fn(),
     stopTab: t.mock.fn(),
@@ -302,36 +289,45 @@ test('background routes tab invalidations and tolerates failed dialog cleanup an
   };
   const error = new Error('watch already stopped');
   const stop = t.mock.fn(async () => { throw error; });
-  const { ports, emitters, request, port, tab } = backgroundPorts(t, visual, { stop, observed: () => undefined });
-  const stopLog = t.mock.fn(async () => {
-    throw new Error('tracking already stopped');
-  });
-  ports.devtools = { stopLog };
+  const watching = async () => ({ watching: true });
+  const dialogs = { stop, observed: () => undefined, watch: watching, status: () => ({ watching: true }) };
+  const { ports, emitters, request, port, tab } = backgroundPorts(t, visual, dialogs);
+  const navigationCommitted = t.mock.fn();
+  ports.devtools = { navigationCommitted };
   startBackground(ports);
   await emitters.PanelConnect.emit(port);
   assert.equal(ports.ui.installActionBehavior.mock.callCount(), 1, 'configure the action during startup');
   const share = () => request('share', { tabId: tab.id, origin: new URL(tab.url).origin });
+  const watch = async () => {
+    const reply = await request('call', { name: 'browser_dialog', args: { action: 'watch', tabId: tab.id } });
+    assert.deepEqual(reply.result, { tabId: tab.id, watching: true });
+  };
   await share();
+  await watch();
   await emitters.TabDetached.emit(tab.id);
   await emitters.NavigationCommitted.emit({ tabId: tab.id, frameId: 1 });
   assert.equal(visual.navigation.mock.callCount(), 0, 'child navigation does not stop top-level capture');
-  await emitters.NavigationCommitted.emit({ tabId: tab.id, frameId: 0, documentId: 'doc' });
   await emitters.TabUpdated.emit(tab.id, { status: 'loading' });
+  assert.equal(stop.mock.callCount(), 0, 'a leave prompt can still open during loading');
+  await emitters.NavigationCommitted.emit({ tabId: tab.id, frameId: 0, documentId: 'doc' });
+  assert.equal(stop.mock.callCount(), 0, 'a watch the agent asked for lasts as long as the tab share');
+  await watch();
   await emitters.TabRemoved.emit(tab.id);
   await share();
+  await watch();
   await emitters.TabReplaced.emit(99, tab.id);
   assert.equal((await request('state')).result.active.owner, undefined, 'tab replacement releases the removed tab');
   assert.equal(visual.navigation.mock.callCount(), 2, 'notify recording of commits and loading');
-  assert.equal(visual.stopTab.mock.callCount(), 3, 'stop recording on detach, removal and replacement');
-  assert.equal(stop.mock.callCount(), 4, 'attempt dialog cleanup for each top-level invalidation');
+  assert.equal(visual.stopTab.mock.callCount(), 1, 'route debugger detach to recording');
+  assert.equal(stop.mock.callCount(), 2, 'attempt dialog cleanup on removal and replacement');
   assert.deepEqual(
-    stopLog.mock.calls.map(({ arguments: [id] }) => id),
-    [tab.id, tab.id],
-    'stop console and network tracking on removal and replacement, not on navigation',
+    navigationCommitted.mock.calls.map(({ arguments: [event] }) => event.frameId),
+    [1, 0],
+    'route commits to the browser activity adapter',
   );
   port.post.mock.mockImplementation(() => { throw new Error('panel disconnected'); });
   const beforeActivation = port.post.mock.callCount();
-  await emitters.TabActivated.emit();
+  await emitters.TabActivated.emit({ tabId: 7, windowId: 1 });
   assert.deepEqual(port.post.mock.calls.slice(beforeActivation).map(({ arguments: args }) => args), [[{ event: 'changed' }]],
     'try to notify the stale panel before removing it');
   const before = port.post.mock.callCount();
@@ -350,7 +346,6 @@ test('background connects recording to workflow events and handles absent visual
   const [{ ref }] = snapshot.result.frames[0].elements;
   const call = await request('call', { name: 'browser_click', args: { tabId: tab.id, ref } });
   assert.equal(call.result.dispatched, true, 'dispatch the action directly');
-  assert.deepEqual((await request('state')).result.approvals, []);
   await emitters.RecordedStep.emit({ id: 'stale' }, { url: tab.url });
   assert.equal((await request('state')).result.workflows.recording.count, 1, 'record the dispatched action');
   await emitters.NavigationCommitted.emit({ tabId: tab.id, frameId: 0, documentId: 'doc' });
@@ -370,10 +365,10 @@ test('background handles rejected workflow storage, alarms and navigation record
   const { ports, emitters, request, port, tab } = backgroundPorts(t, undefined, { stop: () => undefined });
   const browserTab = ports.browser.tab;
   const fault = new Error('workflow storage unavailable');
-  const readSetting = ports.storage.local.get;
-  ports.storage.local.get = async (key) => {
+  const readRecord = ports.storage.trusted.get;
+  ports.storage.trusted.get = async (key) => {
     if (key === 'ainsepWorkflows') throw fault;
-    return readSetting(key);
+    return readRecord(key);
   };
   startBackground(ports);
   await emitters.PanelConnect.emit(port);
@@ -394,8 +389,8 @@ test('background handles rejected workflow storage, alarms and navigation record
 test('workflow alarm logging uses a fixed message for a non-Error rejection', async (t) => {
   const logged = t.mock.method(console, 'error', () => {});
   const { ports } = backgroundPorts(t);
-  const readSetting = ports.storage.local.get;
-  ports.storage.local.get = (key) => key === 'ainsepWorkflows' ? Promise.reject(null) : readSetting(key);
+  const readRecord = ports.storage.trusted.get;
+  ports.storage.trusted.get = (key) => key === 'ainsepWorkflows' ? Promise.reject(null) : readRecord(key);
   startBackground(ports);
   await setImmediate();
   assert.deepEqual(logged.mock.calls.map(({ arguments: args }) => args), [['Workflow alarm failed.']],
@@ -410,10 +405,15 @@ test('background routes the shortcut and recording services and a user takeover'
   await emitters.PanelConnect.emit(port);
   const call = async (name, args) => (await request('call', { name, args })).result;
   assert.deepEqual(await call('browser_shortcuts', { action: 'list' }), { shortcuts: [] });
+  assert.deepEqual(await call('browser_settings', { action: 'set_appearance', appearance: 'dark' }), {
+    action: 'set_appearance',
+    appearance: 'dark',
+    saved: true,
+  });
   assert.deepEqual(await call('browser_record', { action: 'start', tabId: tab.id }), { status: 'start' });
   assert.deepEqual(reply.mock.calls.map(({ arguments: [request] }) => request.input), [{ action: 'start', tabId: tab.id }]);
   await request('share', { tabId: tab.id, origin: new URL(tab.url).origin });
-  assert.equal((await request('take-over', { tabId: tab.id + 1 })).error, 'The active tab changed.');
+  assert.equal((await request('take-over', { tabId: tab.id + 1 })).error, 'activeTabChanged');
   assert.equal((await request('take-over', { tabId: tab.id })).result.status, 'waiting_for_user');
   const { handoffs: [card] } = (await request('state')).result;
   assert.equal((await request('resume-handoff', { tabId: tab.id, handoffId: card.id })).error, undefined);
@@ -444,8 +444,18 @@ test('the background releases detached task owners and preserves attached ones',
   ports.storage.local = {
     get: async (key) => ({ [key]: structuredClone(local[key]) }),
     set: async (items) => Object.assign(local, structuredClone(items)),
+    remove: async (key) => { delete local[key]; },
   };
-  ports.storage.session = { get: async () => ({ ainsepModel: model }), set: async () => {} };
+  const session = {};
+  ports.storage.session = {
+    get: async (key) => ({ [key]: structuredClone(session[key]) }),
+    set: async (items) => Object.assign(session, structuredClone(items)),
+  };
+  const trusted = {};
+  ports.storage.trusted = {
+    get: async (key) => ({ [key]: structuredClone(trusted[key]) }),
+    set: async (items) => Object.assign(trusted, structuredClone(items)),
+  };
   ports.alarms.create = async () => {};
   const followUp = Promise.withResolvers();
   const fetcher = t.mock.fn(async () => new Response('{"choices":[{"message":{"content":"Done"}}]}'));
@@ -454,6 +464,9 @@ test('the background releases detached task owners and preserves attached ones',
   startBackground(ports, { fetcher, newId: () => String(++n) });
   await emitters.PanelConnect.emit(port);
   await request('share', { tabId: tab.id, origin: new URL(tab.url).origin });
+  await request('key-save', { name: 'Fixture', key: '', ...model });
+  assert.equal(trusted.ainsepKeys.entries.length, 1);
+  assert.equal('ainsepKeys' in local, false, 'content scripts can write local storage');
   await request('start-chat', { prompt: 'Complete while open', windowId: 7 });
   await setImmediate();
   const { result: state } = await request('state', { windowId: 7 });
@@ -507,6 +520,40 @@ test('background reports rejected recording cleanup and continues releasing disc
   await setImmediate();
   assert.deepEqual(logged.mock.calls.map(({ arguments: [message] }) => message).sort(), [
     'Disconnect cleanup failed', 'Navigation cleanup failed', 'Navigation cleanup failed',
-    'Tab cleanup failed', 'Tab cleanup failed',
+    'Tab cleanup failed',
   ]);
+});
+
+test('browser-menu delivery reports success, missing agents and a refused protected capture in its window', async (t) => {
+  const { ports, emitters, port, request, tab } = backgroundPorts(t);
+  const intake = eventSource();
+  const outgoing = t.mock.fn();
+  const attach = t.mock.fn();
+  ports.ui.openSidebar = t.mock.fn(async () => {});
+  ports.shareMenu = { attach, update: async () => {} };
+  ports.nativeChannel = {
+    connect: () => ({ post: outgoing, disconnect() {}, onMessage: intake.addListener, onClose() {} }),
+  };
+  ports.browser.runInFrames = async (_id, [target]) => [{ documentId: target.documentId, result: { text: 'Selection' } }];
+  ports.browser.captureVisiblePicture = async () => { throw new Error('Browser denied capture'); };
+  tab.windowId = 3;
+  startBackground(ports);
+  await emitters.PanelConnect.emit(port);
+  const [menu] = attach.mock.calls[0].arguments;
+  await menu({ tab, mode: 'selection' });
+  assert.deepEqual(ports.ui.openSidebar.mock.calls[0].arguments, [3]);
+  const notice = async () => (await request('state', { windowId: 3 })).result.pageSendNotice;
+  assert.equal(await notice(), 'pageSendNoAgent');
+  await request('connect');
+  await intake.emit({ type: 'hello', version: bridgeVersion });
+  await intake.emit({ type: 'session-start', owner: 'fixture', label: 'Agent' });
+  await menu({ tab, owner: 'agent:fixture', mode: 'selection' });
+  assert.equal(await notice(), 'pageSendComplete');
+  await intake.emit({ type: 'call', owner: 'fixture', id: 'shared', name: 'browser_chat_inbox', args: { waitMs: 0 } });
+  await setImmediate();
+  const reply = outgoing.mock.calls.map(({ arguments: [message] }) => message).find(({ id }) => id === 'shared');
+  assert.equal(reply.result.messages[0].text, 'Selection');
+  tab.url = 'chrome://settings/';
+  await menu({ tab, owner: 'agent:fixture', mode: 'picture' });
+  assert.equal(await notice(), 'pagePictureUnavailable');
 });

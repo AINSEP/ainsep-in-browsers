@@ -1,55 +1,49 @@
+import { runningCounts, stopAgent, stopAgents } from './agent-stop.js';
+import { saveCompanionProfile } from './native-profile.js';
 import { withBrowserDeadline } from './browser-deadline.js';
+import { deferReplyEffect } from './reply-effect.js';
+import { createUploadStaging } from './native-uploads.js';
 import { webUrl } from './urls.js';
 
-async function state(
-  { windowId },
-  { browser, controller, panel, workflows, native, visual, deadline, taskHistory, tasks: sidebarTasks },
-) {
-  const active = await deadline(browser.activeTab(windowId), 'The browser did not return the active tab.');
-  const url = webUrl(active?.url);
-  const [embeds, workflowState, companionProfile, tasks, hasSiteAccess] = await Promise.all([
-    active ? deadline(controller.embeddedFrames(active.id), 'Embedded frames did not respond.').catch(() => []) : [],
+const sidebarUpload = 'sidebar';
+
+// Each store has its own deadline and fallback, so one that stalls cannot hold back the rest of the sidebar.
+function readStores(url, { browser, notifications, workflows, native, deadline, taskHistory, modelKeys }) {
+  return Promise.all([
     deadline(workflows.state(), 'Workflow storage did not respond.').catch(() => undefined),
     native.profile().catch(() => undefined),
     taskHistory && deadline(taskHistory.list(), 'Task history did not respond.').catch(() => []),
     url ? deadline(browser.hasAccess(url), 'Site permissions did not respond.').catch(() => false) : false,
+    deadline(notifications.allowed(), 'Alert permissions did not respond.').catch(() => false),
+    modelKeys && deadline(modelKeys.list(), 'Saved keys did not respond.').catch(() => undefined),
   ]);
+}
+
+async function state({ windowId }, context) {
+  const { browser, controller, panel, workflows, native, visual, deadline, pageSharing, tasks: sidebarTasks } = context;
+  const active = await deadline(browser.activeTab(windowId), 'activeTabTimeout');
+  const url = webUrl(active?.url);
+  const [workflowState, companionProfile, tasks, hasSiteAccess, alerts, keys] = await readStores(url, context);
   const state = controller.stateFor(panel, active);
+  const pageSendNotice = pageSharing?.takeNotice(windowId);
   return {
     ...state,
     running: runningCounts({ workflows, visual, tasks: sidebarTasks }, state.agents),
-    embeds,
     nativeStatus: native.status,
+    ...(native.newerCompanion && { newerCompanion: true }),
     nativeEnabled: native.enabled,
     companionProfile,
+    ...(native.profileFailure !== undefined && { companionProfileFailed: native.profileFailure }),
     hasSiteAccess,
+    alerts,
+    ...(pageSendNotice && { pageSendNotice }),
     ...(tasks && { tasks }),
+    // Entry details only. Key values stay in the background.
+    ...(keys && { keys }),
     ...(sidebarTasks && { chat: sidebarTasks.state(windowId) }),
     visualActive: visual?.active() ?? false,
     workflows: workflowState,
   };
-}
-
-function runningCounts({ tasks, workflows, visual }, agents = []) {
-  const counts = workflows.runningCounts?.() ?? { workflows: 0, recordings: 0 };
-  return {
-    tasks: tasks?.runningCount() ?? 0,
-    agents: agents.filter(({ acting }) => acting).length,
-    workflows: counts.workflows,
-    recordings: counts.recordings + Number(Boolean(visual?.active())),
-  };
-}
-
-async function stopAll(_request, context) {
-  const { controller, panel, workflows, visual, tasks, agentChat, native } = context;
-  const agents = controller.stateFor(panel).agents ?? [];
-  const counts = runningCounts(context, agents);
-  for (const { id, acting } of agents) if (acting) native.stopClient(id);
-  agentChat?.stop();
-  tasks?.stop();
-  controller.stop();
-  await Promise.all([workflows.pause(), visual?.stopAll()]);
-  return counts;
 }
 
 async function runPanelCall(id, { calls, signal }, run) {
@@ -70,32 +64,35 @@ async function call(request, context) {
 }
 
 function checkActiveTab(tab, request) {
-  if (tab?.id !== request.tabId) throw new Error('The active tab changed.');
+  if (tab?.id !== request.tabId) throw new Error('activeTabChanged');
 }
 
 const commands = {
   state,
   call,
-  'start-chat': ({ windowId, prompt }, { panel, tasks }) => tasks.start({ windowId, owner: panel, prompt }),
+  'start-chat': ({ windowId, prompt, keyId }, { panel, tasks }) =>
+    tasks.start({ windowId, owner: panel, prompt, keyId }),
+  'key-save': async (request, { modelKeys }) => ({ keyId: await modelKeys.save(request) }),
+  'key-delete': async ({ keyId }, { modelKeys }) => {
+    await modelKeys.remove(keyId);
+  },
+  'key-default': async ({ keyId }, { modelKeys }) => {
+    await modelKeys.setDefault(keyId);
+  },
   'agent-chat': (request, { agentChat, native }) => agentChat.send(request, native),
   'clear-chat': ({ windowId }, { tasks, agentChat }) => {
     agentChat?.clear(windowId);
     return tasks.clear(windowId);
   },
   cancel: ({ callId }, { calls }) => calls.get(callId)?.abort(),
-  share: async (request, { controller, panel, panelDocumentId }) => {
-    await controller.share({ ...request, panel, owner: request.owner || panel, panelDocumentId });
+  share: async (request, { controller, panel }) => {
+    await controller.share({ ...request, panel, owner: request.owner || panel });
   },
-  'share-embedded': async (request, { browser, controller, panel, panelDocumentId }) => {
-    checkActiveTab(await browser.activeTab(request.windowId), request);
-    const { tabId, rootDocumentId, documentId, origin, enabled } = request;
-    await controller.shareEmbeddedFromPanel(
-      { tabId, rootDocumentId, documentId, origin, enabled: enabled === true },
-      { owner: panel, documentId: panelDocumentId },
-    );
+  'attachment-part': ({ part }, { uploads }) => {
+    uploads.receive({ ...part, owner: sidebarUpload });
   },
-  attachments: async ({ tabId, origin, files }, { controller }) => {
-    await controller.attachFiles(tabId, origin, files);
+  attachments: async ({ tabId, origin, files, upload }, { controller, uploads }) => {
+    await controller.attachFiles(tabId, origin, files ?? uploads.take(upload, sidebarUpload));
   },
   'workflow-record': async ({ tabId }, { workflows, panel }) => {
     await workflows.start({ tabId, panel });
@@ -122,7 +119,7 @@ const commands = {
     await workflows.resume();
   },
   'visual-start': ({ tabId, windowId, followNavigation, pointerOverlay }, { visual, panel }) => {
-    if (!visual) throw new Error('Clip recording is unavailable in this browser.');
+    if (!visual) throw new Error('visualUnavailable');
     return visual.start({
       panel,
       tabId,
@@ -132,14 +129,21 @@ const commands = {
     });
   },
   'visual-frame': ({ recordingId }, { visual, panel }) => {
-    if (!visual) throw new Error('Clip recording is unavailable in this browser.');
+    if (!visual) throw new Error('visualUnavailable');
     return visual.frame(panel, recordingId);
   },
   'visual-stop': async ({ recordingId }, { visual, panel }) => {
     await visual?.stopOwned(panel, recordingId);
   },
-  stop: stopAll,
-  'stop-agent': ({ owner }, { native }) => native.stopClient(owner),
+  stop: (_request, context, afterReply) => stopAgents(context, { panel: context.panel, afterReply }),
+  'stop-agent': ({ owner }, context, afterReply) => stopAgent(context, owner, { afterReply }),
+  'follow-agent': ({ owner, enabled }, { controller }) => controller.setFollow(owner, enabled === true),
+  'send-selection': ({ windowId, owner }, { pageSharing }) => pageSharing.send({ windowId, owner, mode: 'selection' }),
+  // Escape and a second press cancel by request id, so the picker must be registered as a call.
+  'pick-element': ({ id, windowId, owner }, context) =>
+    runPanelCall(id, context, (signal) => context.pageSharing.send({ windowId, owner, signal, mode: 'pick' })),
+  'send-page-picture': ({ windowId, owner }, { pageSharing, signal }) =>
+    pageSharing.send({ windowId, owner, signal, mode: 'picture' }),
   release: async (request, { browser, controller }) => {
     checkActiveTab(await browser.activeTab(request.windowId), request);
     controller.release(request.tabId);
@@ -151,9 +155,9 @@ const commands = {
     checkActiveTab(await browser.activeTab(request.windowId), request);
     return controller.takeOver(request.tabId);
   },
-  'resume-handoff': async (request, { browser, controller }) => {
-    checkActiveTab(await browser.activeTab(request.windowId), request);
-    if (!controller.resumeHandoff) throw new Error('No handoff is pending.');
+  // The sidebar lists requests from every tab, so the answer does not depend on which one is in front.
+  'resume-handoff': async (request, { controller }) => {
+    if (!controller.resumeHandoff) throw new Error('noPendingHandoff');
     await controller.resumeHandoff(request.handoffId, request.tabId);
   },
   connect: async (_request, { native }) => {
@@ -162,20 +166,29 @@ const commands = {
   disconnect: async (_request, { native }) => {
     await native.setEnabled(false);
   },
-  'companion-profile': async ({ profile }, { native }) => {
-    await native.setProfile(profile);
-  },
+  'companion-profile': ({ profile }, context, afterReply) => saveCompanionProfile(context, profile, { afterReply }),
 };
 
 async function handleRequest(port, request, context) {
+  const effects = [];
+  const afterReply = (effect) => {
+    effects.push(deferReplyEffect(effect, context.timers));
+  };
   try {
     const type = request.type;
-    if (typeof type !== 'string' || !Object.hasOwn(commands, type)) throw new Error('Unknown panel request.');
-    const response = commands[type](request, context);
+    if (typeof type !== 'string' || !Object.hasOwn(commands, type)) throw new Error('unknownPanelRequest');
+    const response = commands[type](request, context, afterReply);
     const result = response instanceof Promise ? await response : response;
     if (!context.signal.aborted) port.post({ id: request.id, result });
   } catch (error) {
-    if (!context.signal.aborted) port.post({ id: request.id, error: error.message });
+    if (context.signal.aborted) return;
+    try {
+      port.post({ id: request.id, error: error.message });
+    } catch {
+      // A detached panel cannot receive an error reply either.
+    }
+  } finally {
+    for (const effect of effects) effect();
   }
 }
 
@@ -220,7 +233,7 @@ export function bindPanelConnections(events, services) {
     timers: { setTimeout, clearTimeout } = {},
   } = services;
   const deadline = (promise, message) => withBrowserDeadline(promise, message, { setTimeout, clearTimeout });
-  events.onPanelConnect((port, panelDocumentId) => {
+  events.onPanelConnect((port) => {
     const panel = `panel:${newId()}`;
     const abort = new AbortController();
     const calls = new Map();
@@ -230,7 +243,9 @@ export function bindPanelConnections(events, services) {
       port.disconnect();
       return;
     }
-    const context = { ...services, panelOwners, deadline, panel, panelDocumentId, calls, signal: abort.signal };
+    // Each connection stages its own large attachment pieces, so they are dropped when the sidebar closes.
+    const uploads = createUploadStaging();
+    const context = { ...services, panelOwners, deadline, panel, calls, uploads, signal: abort.signal };
     registerOwner(panelOwners, panel);
     panels.add(port);
     port.onClose(() => {

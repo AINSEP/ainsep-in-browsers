@@ -10,20 +10,16 @@ const origin = 'https://fixture.test';
 const tabId = 7;
 const scope = { tabId, origin, documentId: 'doc' };
 
-test('site display and permission scope exclude credentials, extension stores and private URL components', () => {
+test('site display drops credentials and masks secret URL values', () => {
   const page = webUrl('https://fixture.test:1234/path?token=private#private');
   assert.equal(permissionOrigin(page), 'https://fixture.test/*');
-  assert.equal(safeUrl(page.href), 'https://fixture.test:1234/path');
-  assert.equal(safeUrl(`http://fixture.test/${'a'.repeat(400)}`).length, 300);
-  for (const blocked of [
-    'not a URL', 'file:///tmp/fixture', 'https://user@fixture.test', 'https://:secret@fixture.test',
-    'https://chromewebstore.google.com/detail/fixture', 'https://chrome.google.com/webstore/detail/fixture',
-    'https://addons.mozilla.org/en-US/firefox/addon/fixture/',
-  ]) {
+  assert.equal(safeUrl(page.href), 'https://fixture.test:1234/path?token=[redacted]#private');
+  for (const blocked of ['not a URL', 'chrome://settings', 'about:config']) {
     assert.equal(webUrl(blocked), null, blocked);
     assert.equal(safeUrl(blocked), '', blocked);
   }
   assert.ok(webUrl('https://chrome.google.com/other'));
+  assert.equal(safeUrl('https://user:secret@fixture.test/'), 'https://fixture.test/');
 });
 
 test('Chrome adapter uses explicit window, tab and site targets', async () => {
@@ -34,20 +30,24 @@ test('Chrome adapter uses explicit window, tab and site targets', async () => {
     tabs: {
       get: async (id) => ({ id }),
       query: async (query) => {
+        if (!query.active) return [activeTab, { id: tabId + 1 }];
         assert.deepEqual(query, query.windowId ? { active: true, windowId: 3 } : { active: true, lastFocusedWindow: true });
         return query.windowId ? [activeTab] : [];
       },
       update: async (id, update) => { assert.deepEqual([id, update], [tabId, { url }]); return activeTab; },
-      create: async (update) => { assert.deepEqual(update, { url, active: false }); return activeTab; },
+      create: async (update) => { assert.deepEqual(update, { url, active: false, windowId: undefined }); return activeTab; },
       remove: async (id) => assert.equal(id, tabId),
     },
     webNavigation: { getAllFrames: async (request) => { assert.deepEqual(request, { tabId }); return frames; } },
     permissions: { contains: async (request) => { assert.deepEqual(request, { origins: [origin + '/*'] }); return true; } },
   });
   const { browser, capture, diagnostics, files } = ports;
+  assert.equal(webUrl('https://chromewebstore.google.com/detail/fixture'), null, 'Chrome keeps extensions off its store');
+  assert.ok(webUrl('https://addons.mozilla.org/en-US/firefox/addon/fixture/'), "another browser's store is a site");
   assert.deepEqual(await browser.tab(tabId), { id: tabId });
   assert.equal(await browser.activeTab(3), activeTab);
   assert.equal(await browser.activeTab(), undefined);
+  assert.deepEqual(await browser.openTabs(), [activeTab, { id: tabId + 1 }], 'every window counts');
   assert.equal(await browser.hasAccess(new URL(url)), true);
   assert.equal(await browser.navigate(tabId, url), activeTab);
   assert.equal(await browser.openBackgroundTab(url), activeTab);
@@ -177,7 +177,7 @@ test('diagnostics and PDF share the debugger with a dialog watch', async (t) => 
   await assert.rejects(ports.files.exportPdf(scope), /printable PDF stream/, 'PDF export reaches Chrome beside the watch');
   const methods = calls.map(([method]) => method);
   assert.deepEqual(methods.slice(0, 3), ['attach', 'Page.enable', 'Page.getFrameTree']);
-  assert.deepEqual(methods.slice(3, 5), ['Runtime.disable', 'Runtime.enable'], 'restart Runtime to list contexts');
+  assert.deepEqual(methods.slice(3, 5), ['Runtime.enable', 'Network.enable'], 'enable the domains used by diagnostics');
   assert.equal(methods.includes('detach'), false, 'the watch keeps the session attached');
   assert.equal(dialogs.status(tabId).watching, true);
 });
@@ -188,12 +188,17 @@ test('diagnostics expose bounded same-origin metadata without reading or returni
   const { api, calls } = fakeDebugger({ sendCommand(method, { target, onEvent }) {
     if (method === 'Page.getFrameTree') return { frameTree: {
       frame: { id: 'main', loaderId: 'loader', url: origin },
-      childFrames: [{ frame: { id: 'other', loaderId: 'loader-other', url: foreign } }],
+      childFrames: [
+        { frame: { id: 'other', loaderId: 'loader-other', url: foreign } },
+        { frame: { id: 'same', loaderId: 'same-loader', url: origin } },
+      ],
     } };
     const emit = (name, payload) => onEvent.emit(target, name, payload);
     if (method === 'Runtime.enable') {
       emit('Runtime.executionContextCreated', { context: { id: 1, origin, auxData: { frameId: 'main', isDefault: true } } });
       emit('Runtime.executionContextCreated', { context: { id: 2, origin: foreign, auxData: { frameId: 'other', isDefault: true } } });
+      emit('Runtime.executionContextCreated', { context: { id: 3, origin, auxData: { frameId: 'unknown', isDefault: true } } });
+      emit('Runtime.consoleAPICalled', { type: 'error', timestamp: Date.now(), executionContextId: 3 });
       emit('Runtime.consoleAPICalled', { type: 'warning', timestamp: Date.now(), executionContextId: 1, args: [{ value: secret }] });
       emit('Runtime.consoleAPICalled', { type: 'error', timestamp: Date.now(), executionContextId: 2, args: [{ value: secret }] });
       emit('Runtime.consoleAPICalled', { type: 'info', timestamp: 1, executionContextId: 1 });
@@ -201,6 +206,8 @@ test('diagnostics expose bounded same-origin metadata without reading or returni
       emit('Runtime.exceptionThrown', { timestamp: Date.now(), exceptionDetails: { executionContextId: 2 } });
       emit('Runtime.exceptionThrown', { timestamp: Date.now() });
       emit('Runtime.exceptionThrown', { timestamp: Date.now(), exceptionDetails: { executionContextId: 1, text: secret } });
+      emit('Runtime.executionContextCreated', { context: { id: 4, origin, auxData: { frameId: 'same', isDefault: true } } });
+      emit('Runtime.exceptionThrown', { timestamp: Date.now(), exceptionDetails: { executionContextId: 4 } });
       emit('Runtime.executionContextDestroyed', { executionContextId: 1 });
       emit('Runtime.consoleAPICalled', { type: 'error', timestamp: Date.now(), executionContextId: 1 });
       emit('Runtime.executionContextCreated', { context: { id: 1, origin, auxData: { frameId: 'main', isDefault: true } } });
@@ -226,7 +233,7 @@ test('diagnostics expose bounded same-origin metadata without reading or returni
   } });
 
   const result = await createChromePorts(api).diagnostics({ ...scope, durationMs: 250 });
-  assert.deepEqual(result.console, { levels: { warning: 1 }, uncaughtExceptions: 1 },
+  assert.deepEqual(result.console, { levels: { warning: 1 }, uncaughtExceptions: 2 },
     'count only events from live same-origin contexts during the diagnostic sample');
   assert.deepEqual(result.network, {
     requests: 3, redirects: 1, httpErrors: 1, methods: { GET: 3 }, resourceTypes: { Fetch: 3 },
@@ -309,12 +316,12 @@ test('detailed diagnostics cap each event list without lowering summary totals',
     if (method === 'Page.getFrameTree') return { frameTree: { frame: { id: 'main', loaderId: 'loader', url: origin } } };
     if (method === 'Runtime.enable') {
       onEvent.emit(target, 'Runtime.executionContextCreated', { context: { id: 1, origin, auxData: { frameId: 'main', isDefault: true } } });
-      for (let index = 0; index < 25; index++) {
+      for (let index = 0; index < 1001; index++) {
         onEvent.emit(target, 'Runtime.consoleAPICalled', { executionContextId: 1, type: 'info', timestamp: Date.now() });
       }
     }
     if (method === 'Network.enable') {
-      for (let index = 0; index < 25; index++) {
+      for (let index = 0; index < 1001; index++) {
         onEvent.emit(target, 'Network.requestWillBeSent', {
           requestId: String(index), frameId: 'main', loaderId: 'loader', type: 'Document', request: { method: 'GET', url: origin },
         });
@@ -323,10 +330,10 @@ test('detailed diagnostics cap each event list without lowering summary totals',
     return {};
   } });
   const result = await collectDiagnostics(api, { ...scope, durationMs: 250, detail: true });
-  assert.equal(result.console.levels.info, 25);
-  assert.equal(result.network.requests, 25);
-  assert.equal(result.detail.console.length, 24);
-  assert.equal(result.detail.network.length, 24);
+  assert.equal(result.console.levels.info, 1001);
+  assert.equal(result.network.requests, 1001);
+  assert.equal(result.detail.console.length, 1000);
+  assert.equal(result.detail.network.length, 1000);
   assert.equal(result.detail.truncated, true);
   assert.equal(result.truncated, false);
 });
@@ -347,12 +354,13 @@ test('diagnostics discard a sample after the top document changes', async () => 
 });
 
 test('diagnostics detect a document replacement that clears before the next scope check', async () => {
-  const { api, calls } = fakeDebugger({ sendCommand(method, { onCommitted }) {
+  const { api, calls } = fakeDebugger({ sendCommand(method, { onCommitted, onEvent, target }) {
     if (method === 'Page.getFrameTree') return { frameTree: { frame: { id: 'main', loaderId: 'loader', url: origin } } };
     if (method === 'Network.enable') {
       onCommitted.emit({ tabId: tabId + 1, frameId: 0, documentId: 'unshared-document' });
       onCommitted.emit({ tabId, frameId: 0, documentId: 'other-document' });
       onCommitted.emit({ tabId, frameId: 0, documentId: scope.documentId });
+      onEvent.emit(target, 'Runtime.executionContextsCleared');
     }
     return {};
   } });
@@ -428,7 +436,7 @@ test('diagnostics classify bounded events and disregard irrelevant and unshared 
       onCommitted.emit({ tabId, frameId: 1, documentId: 'foreign' });
       emitDiagnosticRequests(emit);
       emit('Debugger.unrelated');
-      for (let index = 0; index < 2_001; index++) emit('Runtime.executionContextsCleared');
+      for (let index = 0; index <= 100_000; index++) emit('Runtime.executionContextsCleared');
       emit('Network.requestWillBeSent', { requestId: 'after-limit', frameId: 'main', loaderId: 'loader', request: { url: origin } });
     }
   } });
@@ -445,7 +453,7 @@ test('diagnostics classify bounded events and disregard irrelevant and unshared 
   assert.deepEqual(result.network.responseClasses, { '2xx': 1 }, 'ignore invalid, duplicate and foreign responses');
   assert.equal(result.network.requests, 10, 'only shared requests before the limit count');
   assert.equal(result.detail.network[0].elapsedMs, undefined, 'negative durations are omitted');
-  assert.equal(result.detail.network.at(-2).elapsedMs, 60_000, 'long durations are capped');
+  assert.equal(result.detail.network.at(-2).elapsedMs, 989_000, 'long durations are reported whole');
 });
 
 test('diagnostics release all listeners when a live sample is detached', async (t) => {
@@ -466,6 +474,11 @@ test('diagnostics release all listeners when a live sample is detached', async (
   assert.equal(api.webNavigation.onCommitted.size(), 0, 'the canceled sample removes its navigation listener');
 });
 
+function transferredBytes(messages, id) {
+  return messages.filter((message) => message.operation === 'append' && (id === undefined || message.id === id))
+    .map(({ data }) => atob(data)).join('');
+}
+
 function fakeExports(options) {
   const { api, calls } = fakeDebugger(options);
   const messages = [];
@@ -476,14 +489,14 @@ function fakeExports(options) {
     getContexts: async () => open ? [{}] : [],
     sendMessage: async (message) => {
       messages.push(message);
-      return message.operation === 'create' ? { url: 'blob:chrome-extension://fixture/temporary' } : {};
+      return message.operation === 'finish' ? { url: 'blob:chrome-extension://fixture/temporary' } : {};
     },
   };
   api.offscreen = { createDocument: async () => { open = true; } };
   api.downloads = {
     onChanged: eventSource(),
     download: async (options) => { downloads.push(options); return downloads.length; },
-    search: async () => [{ state: 'complete', filename: '/downloads/' + downloads.at(-1).filename, fileSize: atob(messages[0].data).length }],
+    search: async () => [{ state: 'complete', filename: '/downloads/' + downloads.at(-1).filename, fileSize: transferredBytes(messages, messages.filter(({ operation }) => operation === 'finish').at(-1).id).length }],
   };
   return { api, calls, messages, downloads };
 }
@@ -495,14 +508,14 @@ test('PDF export streams bounded bytes into an offscreen blob and returns a loca
     return {};
   } });
   const result = await createChromeExports(api).exportPdf(scope);
-  assert.deepEqual(result, { downloadId: 1, path: '/downloads/ainsep-page.pdf', filename: 'ainsep-page.pdf', bytes: 8 });
+  assert.deepEqual(result, { downloadId: 1, path: '/downloads/ainsep-page.pdf', filename: 'ainsep-page.pdf', bytes: 8, fileId: null, mimeType: 'application/pdf', complete: true });
   assert.deepEqual(calls.map(([name]) => name), ['attach', 'Page.printToPDF', 'IO.read', 'IO.close', 'detach']);
-  assert.equal(atob(messages[0].data), '%PDF-1.7');
+  assert.equal(transferredBytes(messages), '%PDF-1.7');
   assert.equal(messages.at(-1).operation, 'revoke');
   assert.equal(downloads[0].url, 'blob:chrome-extension://fixture/temporary');
 });
 
-test('downloads fetch the exact URL across origins and enforce the byte bound', async () => {
+test('downloads fetch the exact URL across origins at any size', async () => {
   const { api, messages, downloads } = fakeExports();
   const url = 'https://another.test/report%20name.csv?scope=fixture';
   const requests = [];
@@ -511,16 +524,15 @@ test('downloads fetch the exact URL across origins and enforce the byte bound', 
     const response = new Response('one,two', { headers: address.endsWith('/large') ? { 'Content-Length': '9000000' } : {} });
     return Object.defineProperty(response, 'url', { value: address });
   } });
-  await assert.rejects(exporter.download({ ...scope, url: url + '#fragment' }), /no fragment/);
-  const result = await exporter.download({ ...scope, url });
+  const result = await exporter.download({ ...scope, url: url + '#fragment' });
   assert.deepEqual(result, { downloadId: 1, path: '/downloads/ainsep-report name.csv', filename: 'ainsep-report name.csv', bytes: 7 });
   assert.equal(requests[0].address, url);
   assert.equal(requests[0].init.method, 'GET');
-  assert.equal(requests[0].init.redirect, 'error');
-  assert.equal(atob(messages[0].data), 'one,two');
+  assert.equal(requests[0].init.redirect, 'follow');
+  assert.equal(transferredBytes(messages), 'one,two');
   assert.equal(downloads[0].url, 'blob:chrome-extension://fixture/temporary');
-  await assert.rejects(exporter.download({ ...scope, url: origin + '/large' }), /8 MiB/);
-  assert.equal(downloads.length, 1);
+  await exporter.download({ ...scope, url: origin + '/large' });
+  assert.equal(downloads.length, 2, 'a large declared size is downloaded');
 });
 
 test('Chrome rejects unavailable download capabilities and invalid offscreen replies', async () => {
@@ -571,10 +583,10 @@ test('concurrent downloads share offscreen creation and later reuse an open docu
   await download({ ...scope, url });
   assert.equal(createDocument.mock.callCount(), 1, 'overlapping and later saves reuse the offscreen document');
   assert.equal(getContexts.mock.callCount(), 2, 'the overlapping saves share one context query');
-  const created = messages.filter((message) => message.operation === 'create');
+  const created = messages.filter((message) => message.operation === 'start');
   assert.deepEqual(created.map((message) => message.id), ['1', '2', '3'], 'each blob has an independent ID');
-  assert.equal(atob(created[0].data), data, 'base64 encoding retains bytes across chunk boundaries');
-  assert.equal(downloads.length, 3, 'all three approved files were saved');
+  assert.equal(transferredBytes(messages, created[0].id), data, 'base64 encoding retains bytes across chunk boundaries');
+  assert.equal(downloads.length, 3, 'all three files were saved');
 });
 
 test('PDF export accepts mixed stream encodings and keeps a save error when revocation fails', async (t) => {
@@ -600,9 +612,10 @@ test('PDF export accepts mixed stream encodings and keeps a save error when revo
     ['attach', 'Page.printToPDF', 'IO.read', 'IO.read', 'IO.close', 'detach'],
     'a closed stream still releases the debugger before saving',
   );
-  const [create, revoke] = sendMessage.mock.calls.map((call) => call.arguments[0]);
-  assert.equal(atob(create.data), '%PDF-fixture', 'the text and base64 chunks retain stream order');
-  assert.deepEqual(revoke, { type: create.type, operation: 'revoke', id: create.id }, 'save failure revokes its blob');
+  const messages = sendMessage.mock.calls.map((call) => call.arguments[0]);
+  const [start] = messages;
+  assert.equal(transferredBytes(messages), '%PDF-fixture', 'the text and base64 chunks retain stream order');
+  assert.deepEqual(messages.at(-1), { type: start.type, operation: 'revoke', id: start.id }, 'save failure revokes its blob');
 });
 
 for (const [stream, message, expected] of [
@@ -619,3 +632,17 @@ for (const [stream, message, expected] of [
     assert.deepEqual(downloads, [], 'invalid PDF bytes never reach downloads');
   });
 }
+
+test('generated Chrome files preserve MIME type and split large source chunks across offscreen messages', async () => {
+  const { api, messages } = fakeExports();
+  const text = 'report'.repeat(70_000);
+  const data = new TextEncoder().encode(text);
+  const file = { chunks: [data], bytes: data.length };
+  const { saveGenerated } = createChromeExports(api);
+  const receipt = await saveGenerated(scope, file, { filename: 'report.json', mimeType: 'application/json' });
+  assert.equal(receipt.mimeType, 'application/json');
+  assert.equal(receipt.bytes, file.bytes);
+  assert.deepEqual(messages.map(({ operation }) => operation), ['start', 'append', 'append', 'finish', 'revoke']);
+  assert.equal(messages[0].mimeType, 'application/json');
+  assert.equal(transferredBytes(messages), text);
+});

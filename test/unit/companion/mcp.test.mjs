@@ -4,7 +4,7 @@ import { syncBuiltinESMExports } from 'node:module';
 import net from 'node:net';
 import { PassThrough } from 'node:stream';
 import test from 'node:test';
-import { setImmediate as settle } from 'node:timers/promises';
+import { setTimeout as delay, setImmediate as settle } from 'node:timers/promises';
 import { serveMcp } from '../../../src/companion/mcp.mjs';
 import { encodeMessage, readMessages } from '../../../src/companion/wire.mjs';
 import { FakeSocket } from '../../fixtures/companion-sockets.mjs';
@@ -14,6 +14,12 @@ const disconnected = 'Ainsep disconnected. Inspect the tab before retrying an ac
 
 function toolError(text) {
   return { isError: true, content: [{ type: 'text', text }] };
+}
+
+// An error about the browser is sent after a look for a version difference, which reads the file system.
+async function answer(replies, id) {
+  for (let turn = 0; turn < 1000 && !replies.has(id); turn++) await delay(1);
+  return replies.get(id)?.result;
 }
 
 function fixture(t) {
@@ -58,17 +64,20 @@ test('MCP shares a connection attempt and sends an unavailable error to every ca
 
   tool(3);
   channel.receive({ type: 'unavailable', error: 'The browser has too many sessions.' });
+  assert.equal(replies.has(3), false, 'a call still waiting to be written is skipped');
   for (const id of [1, 2]) {
     assert.deepEqual(
-      replies.get(id)?.result,
+      await answer(replies, id),
       toolError('The browser has too many sessions.'),
       'the unavailability reply retires each call assigned to the channel',
     );
   }
-  assert.equal(replies.has(3), false, 'a call still waiting to be written is skipped');
+  assert.ok(channel.destroyed);
+  tool(4);
+  assert.equal(channels.length, 2);
   channel.destroy();
   await settle();
-  assert.deepEqual(replies.get(3)?.result, toolError(offline), 'the unwritten call detects the closed socket');
+  assert.deepEqual(await answer(replies, 3), toolError(offline), 'the unwritten call detects the closed socket');
   assert.equal(channel.sent.length, 2, 'the late call is never written');
 });
 
@@ -100,23 +109,22 @@ test('MCP ignores a matching call ID before the call is assigned to the channel'
   }
 });
 
-test('MCP limits pending calls and cancels a request before it reaches the socket', async (t) => {
+test('MCP accepts every pending call and cancels a request before it reaches the socket', async (t) => {
   const { tool, send, channels, replies } = fixture(t);
-  for (let id = 1; id <= 12; id++) tool(id);
+  for (let id = 1; id <= 13; id++) tool(id);
   tool(13);
   assert.deepEqual(
     replies.get(13)?.result,
-    toolError('Too many pending calls or duplicate request ID.'),
-    'a thirteenth call is refused before connect',
+    toolError('Duplicate request ID.'),
+    'a repeated request ID is refused before connect',
   );
   send({ method: 'notifications/initialized' });
   send({ method: 'notifications/cancelled' });
   send({ method: 'notifications/cancelled', params: { requestId: 1 } });
-  tool(14);
   const [channel] = channels;
   channel.emit('connect');
   await settle();
-  assert.equal(channel.sent.length, 12, 'the cancelled request frees one slot');
+  assert.equal(channel.sent.length, 12, 'the cancelled request is not sent');
   assert.equal(
     channel.sent.every(({ type }) => type === 'call'),
     true,
@@ -125,7 +133,7 @@ test('MCP limits pending calls and cancels a request before it reaches the socke
   assert.equal(replies.has(1), false, 'the cancelled request has no JSON-RPC reply');
 });
 
-test('MCP returns JPEGs separately and leaves metadata in structured content', async (t) => {
+test('MCP returns images separately and leaves metadata in structured content', async (t) => {
   const { tool, channels, replies } = fixture(t);
   tool(1);
   const [channel] = channels;
@@ -140,6 +148,9 @@ test('MCP returns JPEGs separately and leaves metadata in structured content', a
     [2, { ...jpeg, mimeType: 'image/png' }],
     [3, { ...jpeg, data: 42 }],
     [4, null],
+    [5, { ...jpeg, mimeType: 'text/plain' }],
+    [6, { data: jpeg.data }],
+    [7, { ...jpeg, mimeType: 'image/webp' }],
   ]) {
     if (id > 1) {
       tool(id);
@@ -149,13 +160,28 @@ test('MCP returns JPEGs separately and leaves metadata in structured content', a
     const metadata = { tabId: 7 };
     channel.receive({ id: call, result: { ...metadata, image } });
     const content = [{ type: 'text', text: JSON.stringify(metadata) }];
-    if (id === 1) content.push({ type: 'image', ...jpeg });
+    if ([1, 2, 7].includes(id)) content.push({ type: 'image', ...image });
     assert.deepEqual(
       replies.get(id)?.result,
       { structuredContent: metadata, content },
-      'only a JPEG with string data becomes an MCP image',
+      'only an image MIME type with string data becomes an MCP image',
     );
   }
+});
+
+test('MCP keeps base64 artifact pages in text content and leaves only metadata in structured content', async (t) => {
+  const { tool, channels, replies } = fixture(t);
+  tool(1);
+  const [channel] = channels;
+  channel.emit('connect');
+  await settle();
+  const { id } = channel.sent.at(-1);
+  const metadata = { encoding: 'base64', mimeType: 'image/png', offset: 0, nextOffset: 1000 };
+  channel.receive({ id, result: { ...metadata, imageData: 'AAAB' } });
+  assert.deepEqual(replies.get(1)?.result, {
+    structuredContent: metadata,
+    content: [{ type: 'text', text: JSON.stringify({ ...metadata, text: 'AAAB' }) }],
+  });
 });
 
 test('MCP destroys a channel after a decoding error and reports the lost in-flight call', async (t) => {
@@ -167,7 +193,7 @@ test('MCP destroys a channel after a decoding error and reports the lost in-flig
   channel.emit('data', Buffer.from('\n'));
   await settle();
   assert.equal(channel.destroyed, true, 'a malformed frame destroys the channel');
-  assert.deepEqual(replies.get(1)?.result, toolError(disconnected), 'the call reports the disconnected channel');
+  assert.deepEqual(await answer(replies, 1), toolError(disconnected), 'the call reports the disconnected channel');
 });
 
 test('MCP does not write when its just-connected socket has already been destroyed', async (t) => {
@@ -178,7 +204,18 @@ test('MCP does not write when its just-connected socket has already been destroy
   channel.destroy();
   await settle();
   assert.deepEqual(channel.sent, [], 'no frame is written to the destroyed connection');
-  assert.deepEqual(replies.get(1)?.result, toolError(offline), 'the caller gets the connection failure');
+  assert.deepEqual(await answer(replies, 1), toolError(offline), 'the caller gets the connection failure');
+});
+
+test('MCP drops a browser error that is still being explained at shutdown', async (t) => {
+  const { tool, channels, mcp, replies } = fixture(t);
+  tool(1);
+  channels[0].destroy();
+  await settle();
+  mcp.close();
+  // Long enough for the look for a version difference to finish.
+  await delay(50);
+  assert.equal(replies.has(1), false);
 });
 
 test('MCP destroys a socket that opens after shutdown and suppresses connection failures', async (t) => {
@@ -186,6 +223,7 @@ test('MCP destroys a socket that opens after shutdown and suppresses connection 
   tool(1);
   mcp.close();
   const [channel] = channels;
+  assert.ok(channel.destroyed);
   channel.emit('connect');
   await settle();
   assert.equal(channel.destroyed, true, 'a late connection is destroyed');
@@ -193,7 +231,7 @@ test('MCP destroys a socket that opens after shutdown and suppresses connection 
   assert.equal(replies.has(1), false, 'shutdown clears an already pending call');
 
   tool(2);
-  channels[1].emit('error', new Error('not listening'));
+  assert.equal(channels.length, 1, 'late input never opens another channel');
   await settle();
   assert.equal(replies.has(2), false, 'connection errors from late input are also silent after shutdown');
 });
@@ -260,4 +298,44 @@ test('MCP closes the active channel on malformed input', async (t) => {
   await settle();
   assert.equal(channel.destroyed, true, 'the invalid request frame closes the connection');
   assert.equal(replies.has(1), false, 'malformed input clears pending results');
+});
+
+test('legacy MCP preserves text and reports oversized results and empty errors', async (t) => {
+  const { send, tool, channels, replies } = fixture(t);
+  send({ id: 'legacy', method: 'initialize', params: { protocolVersion: '2025-03-26' } });
+  for (const id of [1, 2, 3, 4]) tool(id);
+  const [channel] = channels;
+  channel.emit('connect');
+  await settle();
+  const text = 'a'.repeat(160000);
+  channel.receive({ id: channel.sent[0].id, result: { text } });
+  assert.deepEqual(replies.get(1).result, { content: [{ type: 'text', text: JSON.stringify({ text }) }] });
+  channel.receive({ id: channel.sent[1].id, error: '' });
+  assert.deepEqual(await answer(replies, 2), toolError(''));
+  channel.receive({ id: channel.sent[2].id });
+  assert.equal(replies.get(3).result.content[0].text, '{}');
+  channel.receive({ id: channel.sent[3].id, result: { text: '"'.repeat(300_000) } });
+  assert.equal((await answer(replies, 4)).isError, true);
+});
+
+test('oversized error IDs fall back to null and shutdown suppresses queued input', async (t) => {
+  const { send, replies, input, mcp } = fixture(t);
+  // The request still fits one 1 MiB message, and its error reply does not.
+  send({ id: 'x'.repeat(1024 * 1024 - 64), method: 'unknown' });
+  assert.equal(replies.get(null).error.code, -32601);
+  mcp.close();
+  input.emit('data', encodeMessage({ jsonrpc: '2.0', id: 5, method: 'ping' }));
+  assert.ok(!replies.has(5));
+});
+
+test('routing calls respect cancellation and duplicate IDs', async (t) => {
+  const { send, replies } = fixture(t);
+  const list = (id) => send({ method: 'tools/call', id, params: { name: 'list_connected_browsers' } });
+  list(1);
+  list(1);
+  list(2);
+  for (const requestId of [1, 2]) send({ method: 'notifications/cancelled', params: { requestId } });
+  await settle();
+  assert.match(replies.get(1).result.content[0].text, /Duplicate/);
+  assert.ok(!replies.has(2));
 });

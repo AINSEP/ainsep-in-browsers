@@ -44,10 +44,8 @@ export const recordClip = {
   requiredTool: 'browser_record',
   browsers: ['chrome'],
   dpr: [1],
-  async run({ mcp, fixture, findPage, note }) {
-    const url = fixture.url('/record');
-    const { tabId } = await mcp.call('browser_open', { url });
-    const page = await findPage(url);
+  async run({ mcp, openFixture, note }) {
+    const { tabId, page } = await openFixture('/record');
     const x = await page.evaluate('Math.floor(innerWidth / 2) - 80');
     const options = {
       tabId,

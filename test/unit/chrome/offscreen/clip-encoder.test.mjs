@@ -83,8 +83,8 @@ test('the offscreen encoder writes GIF dimensions, markers, and captions', async
   assert.equal(mimeType, 'image/gif');
   const gif = Buffer.from(await blobs.get(url).arrayBuffer());
   assert.equal(gif.length, bytes);
-  assert.equal(gif.readUInt16LE(6), 260);
-  assert.equal(gif.readUInt16LE(8), 130);
+  assert.equal(gif.readUInt16LE(6), 320);
+  assert.equal(gif.readUInt16LE(8), 160);
   await command('discard');
   assert.equal(blobs.size, 0);
   await command('discard');
@@ -116,12 +116,26 @@ test('the offscreen WebM encoder closes tracks and propagates encoder errors', a
   await command('start', { input: { format: 'webm', clicks: true, pointer: true } });
   await command('add', { frame });
   const recorderState = recorder();
-  recorderState.ondataavailable({ data: { size: 12 * 1024 * 1024 } });
-  await assert.rejects(command('add', { frame }), /size limit/);
+  recorderState.ondataavailable({ data: { size: 13 * 1024 * 1024 } });
+  await command('add', { frame });
   recorderState.state = 'inactive';
   recorderState.onerror();
   await assert.rejects(command('discard'), /WebM encoder stopped/);
   assert.equal(stop.mock.callCount(), 2);
+});
+
+test('only the original session key can recover an interrupted offscreen recording', async (t) => {
+  const { command, stop } = setup(t);
+  const sessionKey = 'fixture-session';
+  await assert.rejects(command('recover', { input: { sessionKey } }), /belongs to this session/);
+  await command('start', { input: { format: 'webm', sessionKey } });
+  await command('add', { frame });
+  await assert.rejects(command('recover'), /belongs to this session/);
+  await assert.rejects(command('recover', { input: { sessionKey: 'different' } }), /belongs to this session/);
+  const file = { mimeType: 'video/webm', bytes: 4 };
+  assert.deepEqual(await command('recover', { input: { sessionKey } }), file);
+  assert.deepEqual(await command('recover', { input: { sessionKey } }), file);
+  assert.equal(stop.mock.callCount(), 1);
 });
 
 test('offscreen document creation is shared and can retry', async (t) => {

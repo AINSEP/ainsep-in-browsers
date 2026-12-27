@@ -15,7 +15,7 @@ async function verifyReconnect(session) {
   // Require the panel to show the connection loss as well as recovery.
   const reconnected = await waitFor(
     async () => {
-      const states = await panel.evaluate('window.fixtureConnectionStates');
+      const states = await panel.evaluate('window.fixtureConnection.states');
       const lost = states.indexOf('Disconnected');
       if (lost < 0 || !states.slice(lost + 1).includes('Connected')) return;
       const nextPid = await nativeHost.pid();

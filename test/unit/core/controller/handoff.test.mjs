@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { setImmediate } from 'node:timers/promises';
 import test from 'node:test';
 import { authState, shouldResumeHandoff } from '../../../../src/core/controller/handoff.js';
-import { controllerFixture, owner, ref, tabId } from './fixture.mjs';
+import { childRef, controllerFixture, owner, ref, tabId } from './fixture.mjs';
 
 const status = { ready: { tabId, status: 'ready' }, waiting: { tabId, status: 'waiting_for_user' } };
 
@@ -25,7 +25,10 @@ test('handoff waits for Continue without losing the owning tab', async (t) => {
       frameId,
       elements,
     })),
-    [{ frameId: 0, elements: [{ ref, role: 'textbox', label: 'Fixture' }] }],
+    [
+      { frameId: 0, elements: [{ ref, role: 'textbox', label: 'Fixture' }] },
+      { frameId: 3, elements: [{ ref: childRef, role: 'textbox', label: 'Fixture' }] },
+    ],
   );
   assert.deepEqual(panel().handoffs, []);
 });
@@ -118,4 +121,18 @@ test('recording scope stays with its owner and closes while the user has control
   await assert.rejects(controller.visualScope(tabId, owner), /user has control/);
   controller.release(tabId);
   await assert.rejects(controller.visualScope(tabId, owner), /Share this tab/);
+});
+
+test('an agent ends the handoff it asked for, and a take-over stays with the person', async (t) => {
+  const { call, controller, panel } = await controllerFixture(t);
+  assert.deepEqual(await call('browser_handoff', { action: 'resume' }), status.ready);
+  await call('browser_handoff', { action: 'request', reason: 'manual' });
+  const waiting = call('browser_handoff', { action: 'wait' });
+  await setImmediate();
+  assert.deepEqual(await call('browser_handoff', { action: 'resume' }), status.ready);
+  assert.deepEqual(await waiting, status.ready);
+  assert.deepEqual(panel().handoffs, []);
+  await controller.takeOver(tabId);
+  await assert.rejects(call('browser_handoff', { action: 'resume' }), /user took over/);
+  assert.deepEqual(await call('browser_handoff', { action: 'status' }), status.waiting);
 });

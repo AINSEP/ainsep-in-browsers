@@ -1,4 +1,4 @@
-// WebM samples at the sidebar's half-second interval. A second per GIF frame fits the shared 120-frame encoder.
+// WebM samples at the sidebar's half-second interval. GIF frames are a second apart, which keeps long clips small.
 const captureInterval = 500;
 const gifInterval = 1000;
 
@@ -20,35 +20,46 @@ async function addFrame(clip, { frame, encode }) {
 }
 
 async function finishClip(clip, { frame, encode, stopOwned, setTimer, clearTimer }) {
+  const signal = AbortSignal.any([clip.abort.signal, clip.grantSignal]);
   try {
-    while (!clip.abort.signal.aborted) {
-      await pause(clip.abort.signal, { setTimer, clearTimer, interval: clip.interval });
-      if (!clip.abort.signal.aborted) await addFrame(clip, { frame, encode });
+    while (!signal.aborted) {
+      await pause(signal, { setTimer, clearTimer, interval: clip.interval });
+      if (!signal.aborted) await addFrame(clip, { frame, encode });
     }
   } catch (error) {
-    if (!clip.abort.signal.aborted) clip.note = error.message;
+    if (!signal.aborted) clip.note = error.message;
   } finally {
+    if (clip.grantSignal.aborted) clip.note = 'The recorded tab was closed or stopped being shared.';
     await stopOwned(clip.owner, clip.id);
   }
   return encode.finish(clip.id);
 }
 
-async function startClip(services, owner, { input, signal }) {
+async function startClip(services, owner, { input, signal, sessionKey }) {
   const { browser, controller, start, frame, encode, clips, stopOwned } = services;
   const { tabId, pointer, clicks } = input;
   const scope = await controller.visualScope(tabId, owner);
   signal?.throwIfAborted();
   const { windowId } = await browser.focusTab(tabId);
   await scope.check();
-  const { id } = await start({ ...input, owner, panel: owner, windowId, pointerOverlay: pointer || clicks });
+  const { id } = await start({
+    ...input,
+    owner,
+    panel: owner,
+    windowId,
+    pointerOverlay: pointer || clicks,
+    signal,
+    preparedScope: scope,
+  });
   const interval = input.format === 'gif' ? gifInterval : captureInterval;
-  const clip = { id, owner, interval, abort: new AbortController() };
+  const clip = { id, owner, interval, grantSignal: scope.grantSignal, abort: new AbortController() };
   clips.set(id, clip);
   try {
     signal?.throwIfAborted();
-    await encode.start(id, input);
+    await encode.start(id, { ...input, ...(sessionKey && { sessionKey }) });
     await addFrame(clip, { frame, encode });
     signal?.throwIfAborted();
+    scope.grantSignal.throwIfAborted();
     clip.finished = finishClip(clip, services);
     // The stop and export calls surface encoding failures.
     clip.finished.catch(() => {});
@@ -61,15 +72,31 @@ async function startClip(services, owner, { input, signal }) {
   }
 }
 
+async function recoverClip(services, recordingId, { owner, sessionKey }) {
+  if (!sessionKey) return undefined;
+  const finished = services.encode.recover(recordingId, sessionKey);
+  await finished;
+  const existing = services.clips.get(recordingId);
+  if (existing) return existing;
+  const clip = {
+    owner,
+    abort: new AbortController(),
+    finished,
+    note: 'The browser background restarted. The recording contains the frames captured before it restarted.',
+  };
+  services.clips.set(recordingId, clip);
+  return clip;
+}
+
 export function bindAgentRecording(ports, timers) {
   const { encode } = ports;
   const clips = new Map();
   const services = { ...ports, ...timers, clips };
 
-  async function call({ input, owner, signal }) {
+  async function call({ input, owner, signal, sessionKey }) {
     const { action, recordingId } = input;
-    if (action === 'start') return startClip(services, owner, { input, signal });
-    const clip = clips.get(recordingId);
+    if (action === 'start') return startClip(services, owner, { input, signal, sessionKey });
+    const clip = clips.get(recordingId) ?? (await recoverClip(services, recordingId, { owner, sessionKey }));
     if (clip?.owner !== owner || !clip.finished) throw new Error('No recording with this ID belongs to this session.');
     clip.abort.abort();
     if (action === 'stop') {
@@ -93,5 +120,12 @@ export function bindAgentRecording(ports, timers) {
     }
   }
 
-  return { call, disconnect };
+  function interrupt(id) {
+    const clip = clips.get(id);
+    if (!clip) return;
+    clip.note = 'The recording was interrupted because the browser debugger disconnected.';
+    clip.abort.abort();
+  }
+
+  return { call, disconnect, interrupt };
 }
