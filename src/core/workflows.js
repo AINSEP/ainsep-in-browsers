@@ -144,7 +144,8 @@ function recordOutcome({ mutate, now }, id, { copy, matched }) {
  */
 async function findDocument({ browser, wait }, tabId, options) {
   const { signal, ...target } = options;
-  for (let attempt = 0; attempt < 40; attempt++) {
+  // At 220 ms a try this gives a slow page about 30 seconds.
+  for (let attempt = 0; attempt < 136; attempt++) {
     signal?.throwIfAborted();
     const page = await completedDocument(browser, tabId, target);
     if (page) return page;
