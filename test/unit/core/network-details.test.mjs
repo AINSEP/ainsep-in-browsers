@@ -130,6 +130,17 @@ test('text bodies are kept with secrets masked in prose, markup, XML and scripts
   assert.equal(text(`session ${session} ended`, 'text/plain'), 'session [redacted] ended');
 });
 
+test('a private element hides the child elements it holds', () => {
+  const body = [
+    '<a><password><value>first</value></password><client_secret><![CDATA[second]]></client_secret>',
+    '<token/><token><unclosed><b><c>kept</c></b></a>',
+  ].join('');
+  const { body: shown } = redactBody(body, 'application/xml');
+  assert.doesNotMatch(shown, /first|second/);
+  assert.match(shown, /<password>\[redacted\]<\/password>/);
+  assert.match(shown, /kept/);
+});
+
 test('a full body store releases the oldest bodies and always keeps the newest', () => {
   const keep = createBodyStore(10);
   const details = [{ body: 'first' }, { body: 'second' }, { body: 'third' }];

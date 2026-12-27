@@ -1,6 +1,6 @@
 // Match credential headers and common sensitive form names, regardless of case, spaces or separators.
 const privateName =
-  /authorization|cookie|password|passwd|passcode|secret|token|api.?key|private.?key|seed.?phrase|routing.?number|credit.?card|card.?number|cc[-_]\w|cvv|cvc|one.?time|security.?code|verification.?code|(?:^|[\s_-])(?:pin|otp|ssn)(?:$|[\s_-])/i;
+  /authorization|cookie|password|passwd|passcode|secret|token|api.?key|private.?key|seed.?phrase|routing.?number|credit.?card|card.?number|cc[-_](?:num|exp|csc|cvv|cvc|type|name|given|additional|family)|cvv|cvc|one.?time|security.?code|verification.?code|(?:^|[\s_-])(?:pin|otp|ssn)(?:$|[\s_-])/i;
 const masked = '[redacted]';
 
 export function redactHeaders(headers, base = '') {
@@ -80,9 +80,28 @@ function redactTag(match, ...[name, attributes, close, text]) {
   return `<${name}${safe}${close}${text.trim() ? masked : text}`;
 }
 
+// A start tag that opens content, so not one that closes itself.
+const openingTag = /<([\w.:-]+)(?:\s[^<>]*)?(?<!\/)>/g;
+
+// A private element hides everything inside it. Without this, a secret held by its child elements would be shown.
+function redactNested(body) {
+  let shown = '';
+  let cursor = 0;
+  for (const { 0: tag, 1: name, index } of body.matchAll(openingTag)) {
+    const start = index + tag.length;
+    if (index < cursor || !privateName.test(name)) continue;
+    const end = body.indexOf(`</${name}`, start);
+    if (end < 0 || !body.slice(start, end).includes('<')) continue;
+    shown += body.slice(cursor, start) + masked;
+    cursor = end;
+  }
+  return shown + body.slice(cursor);
+}
+
 function redactTextBody(body) {
   if (bareToken.test(body)) return { format: 'text', body: masked };
-  return { format: 'text', body: redactText(body.replace(markupTag, redactTag)).replace(webToken, masked) };
+  const markup = redactNested(body).replace(markupTag, redactTag);
+  return { format: 'text', body: redactText(markup).replace(webToken, masked) };
 }
 
 export function redactBody(body, contentType) {

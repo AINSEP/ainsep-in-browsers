@@ -107,3 +107,12 @@ test('file addresses are grouped by their scheme, because they have no origin', 
   assert.equal(addressPrefix(file.origin), 'file://');
   assert.equal(addressPrefix('https://fixture.test'), 'https://fixture.test');
 });
+
+test('a fragment that reads as a key is hidden, while places in a page stay', () => {
+  for (const fragment of ['Xk7pQ2mZ9aLr4TfB8nWc', '550e8400-e29b-41d4-a716-446655440000']) {
+    assert.equal(safeUrl(`https://fixture.test/s#${fragment}`), 'https://fixture.test/s#[redacted]', fragment);
+  }
+  for (const fragment of ['section-2-installation-guide', '/users/a1b2c3d4e5f6g7h8', 'configurationoptions']) {
+    assert.equal(safeUrl(`https://fixture.test/s#${fragment}`), `https://fixture.test/s#${fragment}`);
+  }
+});

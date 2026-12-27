@@ -75,6 +75,9 @@ const credentialName =
   /^(?:code|key|sig|signature|jwt|auth|sid|sas|session(?:[_-]?id)?|x-amz-(?:credential|signature))$/i;
 // A long run with both letters and digits reads as a generated credential rather than a word or a number.
 const credentialValue = /^(?=.*[a-z])(?=.*\d)[\w.~+/=-]{16,}$/i;
+// A fragment with no name that reads as generated, as a share link carries its key: one unbroken part with letters and
+// digits. Words joined by dashes or a route with slashes is a place in the page.
+const bareSecret = /^#(?=[^#]*\d)(?=[^#]*[a-z])(?![^#]*[a-z]{4,}[-_.])[\w~+=.-]{16,}$/i;
 // Key formats recognizable anywhere: provider API keys, access tokens and signed web tokens.
 const knownKey =
   /\b(?:sk-[\w-]{12,}|AIza[\w-]{30,}|gh[pousr]_[a-z0-9]{30,}|github_pat_\w{22,}|xox[abprs]-[\w-]{10,}|AKIA[0-9A-Z]{16}|eyJ[\w-]{8,}\.[\w-]{8,}\.[\w-]*)/gi;
@@ -91,6 +94,7 @@ function maskParameter(parameter) {
 export function maskedAddress(address) {
   const url = new URL(address);
   url.username = url.password = '';
+  if (bareSecret.test(url.hash)) url.hash = '[redacted]';
   const href = url.protocol === 'data:' ? url.href.slice(0, dataPreviewChars) : url.href;
   return href.replace(urlParameter, maskParameter).replace(knownKey, '[redacted]');
 }
