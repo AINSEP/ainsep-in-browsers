@@ -313,7 +313,7 @@ test('a full-page frame rejects geometry disagreement and mask movement before r
   }
   layout = fullLayout;
   await assert.rejects(session.frame(), /page shifted during capture/);
-  assert.deepEqual(operations, []);
+  assert.deepEqual(operations.map(({ type }) => type), ['close'], 'the discarded pixels are released unrendered');
 });
 
 test('a zoomed page is requested in device pixels and measured in CSS pixels', async (t) => {
@@ -477,7 +477,7 @@ test('a change in Chrome CSS geometry after capture reaches neither rendering no
   await assert.rejects(controller.call(owner, 'browser_screenshot', { args: { tabId: scope.tabId, fullPage: true } }), /reported different full-page geometry/);
   assert.deepEqual(calls.map(({ method }) => method), ['Page.getLayoutMetrics', 'Page.captureScreenshot', 'Page.getLayoutMetrics']);
   assert.deepEqual(phases, ['position', 'start', 'cancel']);
-  assert.deepEqual(operations, []);
+  assert.deepEqual(operations.map(({ type }) => type), ['close'], 'the discarded pixels are released unrendered');
 });
 
 test('cancelling a full-page capture discards raw bytes and releases capture state', async (t) => {
@@ -522,7 +522,7 @@ test('full-page byte retries resize only masked pixels and reject an image that 
   forceOversized = true;
   await assert.rejects(session.frame(), /masked image exceeds the tool size limit/);
   assert.deepEqual(operations.filter(({ type }) => type === 'encode').map(({ options }) => options.quality),
-    [0.58, 0.48, 0.48, 0.48, 0.48, 0.48, 0.48]);
+    [0.58, ...Array(30).fill(0.48)]);
   assert.equal(operations.at(-1).type, 'close');
 });
 

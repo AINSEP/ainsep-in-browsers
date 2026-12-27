@@ -77,6 +77,16 @@ function screenshotOptions(format, clip, fullPage) {
     fromSurface: true, captureBeyondViewport: Boolean(fullPage), clip };
 }
 
+// A bitmap holds graphics memory until it is closed, so a check that fails after the capture must release it.
+async function closingOnFailure(bitmap, work) {
+  try {
+    return await work();
+  } catch (error) {
+    bitmap.close();
+    throw error;
+  }
+}
+
 // A full page can be larger than one render, so it arrives as tiles. A viewport is one screenshot.
 function screenshotBitmap(send, { clip, layout, fullPage, settings, verify, pixelRatio }) {
   const format = fullPage || hasExplicitEncoding(settings) ? 'png' : 'jpeg';
@@ -86,7 +96,7 @@ function screenshotBitmap(send, { clip, layout, fullPage, settings, verify, pixe
     verify();
     const bytes = Uint8Array.from(atob(data), (character) => character.charCodeAt(0));
     const bitmap = await createImageBitmap(new Blob([bytes], { type: `image/${format}` }));
-    if (fullPage) verifyFullPageImage(bitmap, part, pixelRatio);
+    if (fullPage) await closingOnFailure(bitmap, () => verifyFullPageImage(bitmap, part, pixelRatio));
     return bitmap;
   };
   return fullPage ? stitchCapture(clip, clip.scale * pixelRatio, capture) : capture(clip);
@@ -106,11 +116,14 @@ async function captureFrame(api, target, frame) {
   verify();
   const shot = { clip, layout, fullPage, settings, verify, pixelRatio: before.pixelRatio };
   const bitmap = await screenshotBitmap(send, shot);
-  if (fullPage) verifyFullPageLayout(await send('Page.getLayoutMetrics'), before);
-  const { picture: finalPicture, ...after } = await mask('finish');
-  const pointer = readPointer ? visiblePointer(await readPointer(), after) : undefined;
-  verify();
-  verifyCaptureGeometry(before, after);
+  const { finalPicture, pointer } = await closingOnFailure(bitmap, async () => {
+    if (fullPage) verifyFullPageLayout(await send('Page.getLayoutMetrics'), before);
+    const { picture, ...after } = await mask('finish');
+    const sample = readPointer ? visiblePointer(await readPointer(), after) : undefined;
+    verify();
+    verifyCaptureGeometry(before, after);
+    return { finalPicture: picture, pointer: sample };
+  });
   const rendered = await renderCapture(bitmap, { fullPage, before, clip, clipped, imageBytes, verify, settings });
   return captureImage({ ...rendered, viewport, clipped, pointer: cropPointer(pointer, { viewport, clipped }) }, { fullPage, before, initialPicture, finalPicture });
 }
