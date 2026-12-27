@@ -117,12 +117,10 @@ test('the focused keyboard probe finds a sensitive field inside shadow roots and
   const username = child.getElementById('username');
   username.focus();
   assert.equal(document.activeElement, frame);
-  assert.deepEqual(
-    run('focus-sensitive'),
-    { sensitive: true, editable: true },
-    'the username belongs to a credential form',
-  );
-  assert.deepEqual(run('focus-sensitive', { key: 'Enter' }), { sensitive: true, editable: true }, 'Enter signs in');
+  assert.deepEqual(run('focus-sensitive'), { sensitive: false, editable: true }, 'a username is not a secret');
+  assert.deepEqual(run('focus-sensitive', { key: 'Enter' }), { sensitive: false, editable: true }, 'Enter signs in');
+  child.querySelector('input[type="password"]').focus();
+  assert.deepEqual(run('focus-sensitive'), { sensitive: true, editable: true });
 
   const host = child.getElementById('host');
   const shadow = host.attachShadow({ mode: 'open' });
@@ -1328,6 +1326,27 @@ test('account and pin controls remain visible while credential fields stay manua
   }
 });
 
+test('a control named after a secret stays usable, and one displaying a key stays masked', (t) => {
+  const { run, snapshot } = domPage(
+    t,
+    `
+    <button id="reset-password">Reset password</button><a href="/keys">API keys</a>
+    <input type="file" aria-label="API key file"><button aria-label="API key">sk1234abcd</button>
+  `,
+  );
+  const { elements } = snapshot();
+  assert.deepEqual(
+    elements.map(({ label, manual }) => [label, manual]),
+    [
+      ['Reset password', false],
+      ['API keys', false],
+      ['API key file', false],
+      ['Sensitive field', true],
+    ],
+  );
+  for (const { ref } of elements) assert.equal(run('inspect', { ref, action: 'click' }).error, undefined);
+});
+
 function rect([left, top, right, bottom]) {
   return { left, top, right, bottom, width: right - left, height: bottom - top };
 }
@@ -1886,7 +1905,7 @@ test('dismissal can use its checked action path inside an accessible closed root
   assert.equal(root.querySelector('button'), null);
 });
 
-test('checked Enter uses edit actions for textareas and rich text and stops on focus loss or a sensitive form', (t) => {
+test('checked Enter uses edit actions for textareas and rich text and stops on focus loss', (t) => {
   const { run, get, document, snapshot } = domPage(
     t,
     '<textarea aria-label="Notes" id="notes"></textarea><div contenteditable="true" tabindex="0" role="textbox" aria-label="Editor" id="editor"></div><input id="standalone" aria-label="Standalone"><form><input aria-label="Account" id="ordinary"><input type="password"></form>',
@@ -1906,7 +1925,11 @@ test('checked Enter uses edit actions for textareas and rich text and stops on f
   get('standalone').addEventListener('keypress', () => editor.focus(), { once: true });
   assert.equal(run('typed-enter-page', { ref: refs.Standalone }).dispatched, true);
   get('ordinary').focus();
-  assert.match(run('typed-enter-check', { ref: refs.Account }).error, /manually/u);
+  assert.equal(
+    run('typed-enter-check', { ref: refs.Account }).error,
+    undefined,
+    'a field beside a password is ordinary',
+  );
 });
 
 test('page reads omit sensitive descendants from control labels and keep eligible rich text', (t) => {

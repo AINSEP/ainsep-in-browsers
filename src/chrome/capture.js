@@ -17,7 +17,7 @@ function verifyFullPageLayout({ cssContentSize, cssLayoutViewport, cssVisualView
     ? sized(cssLayoutViewport) && sized(cssVisualViewport) : scrolled(cssLayoutViewport);
   const matchesContent = cssContentSize?.x === 0 && cssContentSize.y === 0
     && near(cssContentSize.width, documentSize.width) && near(cssContentSize.height, documentSize.height);
-  if (!matchesContent || !matchesViewports) {
+  if (!matchesContent || !cssVisualViewport || !matchesViewports) {
     throw new Error('Chrome and the shared document reported different full-page geometry. Try a viewport screenshot.');
   }
 }

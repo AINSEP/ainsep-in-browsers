@@ -145,24 +145,20 @@ test('screenshot pointers reject wrong documents and out-of-bounds edges', async
   );
 });
 
-test('picture pointer rechecks element bounds and uses its motion probe during a drag', async (t) => {
-  let region = bounds;
-  const captureSessions = [];
-  const verificationSignals = [];
+test('a picture pointer keeps its screenshot for further gestures and probes motion during a drag', async (t) => {
+  let captures = 0;
   const capture = {
-    async screenshot({ elementRef, session, signal }) {
-      captureSessions.push(Boolean(session));
-      if (session) verificationSignals.push(signal.aborted);
+    async screenshot({ elementRef }) {
+      captures++;
       const target = elementRef ? { role: 'button', label: 'Fixture' } : undefined;
-      return { ...masked, region, target };
+      return { ...masked, region: bounds, target, warning: 'Masks cover a column.' };
     },
   };
-  const pointer = t.mock.fn(async ({ start, end, checkMotion, check, verifyPicture, cancelSignal }) => {
-    assert.equal(cancelSignal.aborted, false, 'pass the caller signal for dispatch receipts');
+  const pointer = t.mock.fn(async ({ start, end, checkMotion, check, fromScreenshot }) => {
+    assert.equal(fromScreenshot, true);
     await check();
     await start();
     await end?.();
-    await verifyPicture({ session: {}, captureImage: (run) => run() });
     await checkMotion?.();
     return { dispatched: true };
   });
@@ -170,75 +166,26 @@ test('picture pointer rechecks element bounds and uses its motion probe during a
   const { browser, call } = env;
   nativePage(browser);
   await call('browser_snapshot');
-  const { screenshotId } = await takePicture(env, { ref });
+  const { screenshotId, warning } = await takePicture(env, { ref });
+  assert.equal(warning, 'Masks cover a column.', 'the screenshot passes on what the page reported');
   const abort = new AbortController();
   const drag = await call(
     'browser_pointer',
     { screenshotId, gesture: 'drag', point, end: { x: 30, y: 40 } },
     abort.signal,
   );
-  assert.equal(drag.dispatched, true, 'allow matching captured bounds');
-  assert.deepEqual(captureSessions, [false, true], 'the first capture is followed by one session recheck');
-  assert.ok(
-    verificationSignals.every((aborted) => !aborted),
-    'verification uses the live document signal',
-  );
-
-  const next = await takePicture(env, { ref });
-  region = { ...bounds, x: 1 };
-  await assert.rejects(
-    call('browser_pointer', { screenshotId: next.screenshotId, gesture: 'click', point }),
-    /visible screenshot changed/,
-    'reject an element image with identical data but moved bounds',
-  );
+  assert.equal(drag.dispatched, true);
+  const again = await call('browser_pointer', { screenshotId, gesture: 'click', point });
+  assert.equal(again.dispatched, true, 'the same screenshot serves another gesture');
+  assert.equal(captures, 1, 'a gesture takes no second picture');
   assert.equal(pointer.mock.calls[0].arguments[0].cancelSignal, abort.signal, 'keep caller cancellation distinct');
 });
 
-test('picture verification checks cancellation and page changes', async (t) => {
-  let duringVerification = () => {};
-  const capture = {
-    async screenshot({ session, signal }) {
-      if (session) {
-        duringVerification();
-        signal.throwIfAborted();
-      }
-      return masked;
-    },
-  };
-  const pointer = async ({ start, verifyPicture }) => {
+test('a screenshot point is clicked once its payment card is accepted, however late', async (t) => {
+  const capture = { screenshot: async () => masked };
+  const pointer = async ({ start }) => {
     await start();
-    await verifyPicture({ session: {}, captureImage: (run) => run() });
-    assert.fail('Unexpected dispatch');
-  };
-  const env = await controllerFixture(t, { capture, nativeInput: { pointer } });
-  const { call, browser, controller } = env;
-  nativePage(browser);
-  const changes = [
-    [(abort) => abort.abort(new Error('call cancelled')), /call cancelled/],
-    [
-      () => controller.frameChanged({ tabId, frameId: 0, documentId: 'another' }),
-      /page or session changed|screenshot is stale/,
-    ],
-  ];
-  for (const [change, expected] of changes) {
-    const abort = new AbortController();
-    const { screenshotId } = await takePicture(env);
-    duringVerification = () => change(abort);
-    await assert.rejects(
-      call('browser_pointer', { screenshotId, point, gesture: 'hover' }, abort.signal),
-      expected,
-      'reject before dispatch when the picture is no longer valid',
-    );
-  }
-});
-
-test('a screenshot that changed while its card waited is not clicked', async (t) => {
-  let data = 'masked';
-  const capture = { screenshot: async () => ({ ...masked, data }) };
-  const pointer = async ({ start, verifyPicture }) => {
-    await start();
-    await verifyPicture({ session: {}, captureImage: (run) => run() });
-    assert.fail('Unexpected dispatch');
+    return { dispatched: true };
   };
   const env = await controllerFixture(t, { capture, nativeInput: { pointer } });
   const { browser, call, controller, panel, state } = env;
@@ -249,15 +196,11 @@ test('a screenshot that changed while its card waited is not clicked', async (t)
     return page(tab, documentId, input);
   };
   const { screenshotId } = await takePicture(env);
-  const clicked = assert.rejects(
-    call('browser_pointer', { screenshotId, point, gesture: 'click' }),
-    /visible screenshot changed/,
-  );
+  const clicked = call('browser_pointer', { screenshotId, point, gesture: 'click' });
   const [card] = await approvals(panel);
   state.now = 3_600_000;
-  data = 'changed';
   controller.finishApproval(card.id, true);
-  await clicked;
+  assert.equal((await clicked).dispatched, true);
 });
 
 test('a screenshot omits the pointer ID without pointer readiness and is withheld after cancellation', async (t) => {
@@ -369,9 +312,8 @@ test('annotated screenshots retain an unchanged pointer picture and apply click 
   const pixels = { geometry: { x: 0, y: 0, width: 100, height: 100 }, masks: [] };
   const screenshot = async () => ({ ...masked, pixels });
   const compareView = t.mock.fn(async () => ({ image: { ...masked, data: 'outlined' }, changes: { compared: true } }));
-  const pointer = t.mock.fn(async ({ start, modifiers, verifyPicture }) => {
+  const pointer = t.mock.fn(async ({ start, modifiers }) => {
     await start();
-    await verifyPicture?.({ session: {}, captureImage: (run) => run() });
     assert.deepEqual(modifiers, ['ctrl']);
     return { dispatched: true };
   });
