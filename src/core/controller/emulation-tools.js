@@ -4,8 +4,8 @@ import { clearPicture } from './sessions.js';
 
 const geometry = new Set(['viewport', 'touch', 'media']);
 
-function invalidateGeometry(context, state) {
-  clearPicture(context, state);
+function invalidateGeometry(state) {
+  clearPicture(state);
   state.refs = new Map();
   state.treeRead = undefined;
 }
@@ -23,7 +23,7 @@ async function applySections(context, handle, { scope, state, signal, changes })
     if (!result.active) await scope.features.disposer('emulation')?.();
     return { tabId, ...result };
   } finally {
-    if (invalidate && !scope.signal.aborted) invalidateGeometry(context, state);
+    if (invalidate && !scope.signal.aborted) invalidateGeometry(state);
   }
 }
 

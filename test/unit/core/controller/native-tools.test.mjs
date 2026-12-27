@@ -110,14 +110,13 @@ test('a keyboard failure closes the opening listener and keeps the original canc
   assert.equal(close.mock.callCount(), 1, 'always close the opening listener');
 });
 
-test('screenshot pointers reject wrong documents, stale timers and out-of-bounds edges', async (t) => {
+test('screenshot pointers reject wrong documents and out-of-bounds edges', async (t) => {
   const nativeInput = { pointer: () => assert.fail('Unexpected pointer dispatch') };
   const capture = { screenshot: async ({ region }) => ({ ...masked, region }) };
   const env = await controllerFixture(t, { nativeInput, capture });
-  const { call, root, state, timers } = env;
+  const { call, root, state } = env;
   const input = (screenshotId, chosen = point) => ({ screenshotId, gesture: 'click', point: chosen });
   const first = await takePicture(env, { region: { ...bounds, x: 2, y: 3 } });
-  const [[, firstExpiry]] = timers;
   for (const outside of [
     { x: 1, y: 15 },
     { x: 10, y: 2 },
@@ -131,7 +130,6 @@ test('screenshot pointers reject wrong documents, stale timers and out-of-bounds
     );
   }
   const latest = await takePicture(env);
-  firstExpiry();
   root.documentId = 'another-root';
   await assert.rejects(
     call('browser_pointer', input(latest.screenshotId)),
@@ -139,19 +137,11 @@ test('screenshot pointers reject wrong documents, stale timers and out-of-bounds
     'bind the approved photo to the captured document',
   );
   root.documentId = 'root';
-  state.now = 120_000;
+  state.now = 3_600_000;
   await assert.rejects(
-    call('browser_pointer', input(latest.screenshotId)),
-    /screenshot is stale/,
-    'check expiry even before the timer runs',
-  );
-  const [[timer, expire]] = timers;
-  expire();
-  assert.equal(timers.has(timer), false, 'clear the timer for the active picture');
-  await assert.rejects(
-    call('browser_pointer', input(latest.screenshotId)),
-    /screenshot is stale/,
-    'forget the expired picture',
+    call('browser_pointer', input(latest.screenshotId, { x: 5000, y: 15 })),
+    /inside the approved screenshot/,
+    'keep the photo however old it is',
   );
 });
 
@@ -211,35 +201,26 @@ test('picture pointer rechecks element bounds and uses its motion probe during a
   assert.equal(pointer.mock.calls[0].arguments[0].cancelSignal, abort.signal, 'keep caller cancellation distinct');
 });
 
-test('picture approval checks cancellation, expiry and picture replacement after the decision', async (t) => {
+test('picture approval checks cancellation and page changes after the decision', async (t) => {
   const capture = { screenshot: async () => masked };
   const pointer = async ({ start, approve }) => {
     await approve({ start: await start(), session: {}, captureImage: (run) => run() });
     assert.fail('Unexpected dispatch');
   };
   const env = await controllerFixture(t, { capture, nativeInput: { pointer } });
-  const { call, browser, controller, panel, state, timers } = env;
+  const { call, browser, controller, panel } = env;
   nativePage(browser);
-  for (const outcome of ['abort', 'expires', 'cleared']) {
-    const abort = new AbortController();
-    const { screenshotId } = await takePicture(env);
-    const expected = outcome === 'abort' ? /call cancelled/ : /screenshot is stale/;
-    const failed = assert.rejects(
-      call('browser_pointer', { screenshotId, point, gesture: 'hover' }, abort.signal),
-      expected,
-      'reject before rechecking when the approved action is no longer valid',
-    );
-    await setImmediate();
-    const [review] = panel().approvals;
-    controller.finishApproval(review.id, true);
-    if (outcome === 'abort') abort.abort(new Error('call cancelled'));
-    if (outcome === 'expires') state.now += 120_000;
-    if (outcome === 'cleared') {
-      const [clear] = timers.values();
-      clear();
-    }
-    await failed;
-  }
+  const abort = new AbortController();
+  const cancelled = await takePicture(env);
+  const failed = assert.rejects(
+    call('browser_pointer', { screenshotId: cancelled.screenshotId, point, gesture: 'hover' }, abort.signal),
+    /call cancelled/,
+    'reject before rechecking when the approved action is cancelled',
+  );
+  await setImmediate();
+  controller.finishApproval(panel().approvals[0].id, true);
+  abort.abort(new Error('call cancelled'));
+  await failed;
   const { screenshotId } = await takePicture(env);
   const invalidated = assert.rejects(
     call('browser_pointer', { screenshotId, point, gesture: 'hover' }),

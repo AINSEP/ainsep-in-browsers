@@ -2462,10 +2462,8 @@ export function operateOnDocument(operation) {
       state.observer.disconnect();
       state.points.clear();
       window.removeEventListener('scroll', state.invalidate, true);
-      clearTimeout(state.timer);
     };
     state.observer = new MutationObserver(state.invalidate);
-    state.timer = setTimeout(state.invalidate, 125_000);
     globalThis.__ainsepPicture = state;
     state.observer.observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
     // Scrolling any visible container can move the pixels without a DOM mutation.

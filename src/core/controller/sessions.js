@@ -34,9 +34,7 @@ export function record(context, key, details = {}) {
   onChange();
 }
 
-export function clearPicture(context, state) {
-  const { clearTimer } = context;
-  clearTimer(state?.picture?.timer);
+export function clearPicture(state) {
   if (state) state.picture = undefined;
 }
 
@@ -51,7 +49,7 @@ export function release(context, tabId, { announce = false } = {}) {
   state.pageAbort.abort(new TabReleasedError());
   state.network?.stop();
   state.handoffWait?.resolve(false);
-  clearPicture(context, state);
+  clearPicture(state);
   onInvalidated(tabId, 'released');
   cancelTabApprovals(context, tabId);
   if (announce) record(context, 'activityTabReleased', { origin: state.origin });
@@ -393,7 +391,7 @@ export function tabChanged(context, tabId, change) {
   }
   invalidateDocument(state);
   state.refs = new Map();
-  clearPicture(context, state);
+  clearPicture(state);
   onInvalidated(tabId, 'navigating');
   cancelTabApprovals(context, tabId);
   onChange();
@@ -410,7 +408,7 @@ export function frameChanged(context, { tabId, frameId, documentId, url }) {
     invalidateDocument(state);
     state.pageAbort.abort(new Error('The page changed.'));
     state.pageAbort = new AbortController();
-    clearPicture(context, state);
+    clearPicture(state);
     void syncAgentGlow(context, tabId);
   }
   if (
@@ -500,7 +498,7 @@ export async function handoff(context, owner, { tabId, action, reason, instructi
   if (state.handoff) return { tabId, status: 'waiting_for_user' };
   const stopHold = pointerHoldDisposer(state);
   if (interrupt) invalidateDocument(state);
-  clearPicture(context, state);
+  clearPicture(state);
   state.refs = new Map();
   state.handoff = { id: newId(), tabId, origin: url.origin, label: clients.get(owner), reason, instructions };
   state.handoffWait = Promise.withResolvers();
