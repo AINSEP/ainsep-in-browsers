@@ -61,6 +61,11 @@ test('agent recordings keep queries and identify an interrupted recording to its
   assert.equal((await invoke('record_discard', { recordingId: opened.recordingId })).state, 'discarded');
 });
 
+// The outline holds the same elements in an embedded frame and in the page itself.
+function snapshotOf({ elements = [], frameOmitted = true, omitted = false }) {
+  return { frames: [{ frameId: 1, elements, omitted: frameOmitted }, { frameId: 0, elements, omitted }] };
+}
+
 function fixture(data = {}, { setTimeout, withNotifications = true } = {}) {
   const stored = structuredClone(data);
   const tabs = new Map([[active.id, { ...active }]]);
@@ -94,7 +99,7 @@ function fixture(data = {}, { setTimeout, withNotifications = true } = {}) {
       assert.equal(signal.aborted, false, 'replay passes a live cancellation signal');
       calls.push({ name, args });
       if (name === 'browser_navigate') tabs.get(args.tabId).url = args.url;
-      if (name === 'browser_snapshot') return { frames: [{ frameId: 1, elements: state.elements ?? [], omitted: state.frameOmitted ?? true }, { frameId: 0, elements: state.elements ?? [], omitted: state.omitted ?? false }] };
+      if (name === 'browser_snapshot') return snapshotOf(state);
       if (name === 'browser_list_attachments') return { files: state.files ?? [] };
       return { dispatched: state.dispatched ?? true, ...(state.enter && { enter: state.enter }) };
     },

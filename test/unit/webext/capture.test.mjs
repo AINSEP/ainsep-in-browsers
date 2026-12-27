@@ -3,6 +3,7 @@ import test from 'node:test';
 import {
   captureViewport,
   fullPageClip,
+  stitchCapture,
   validateRegion,
   verifyCaptureGeometry,
   visibleRegion,

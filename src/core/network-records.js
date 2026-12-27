@@ -77,7 +77,11 @@ export function trackBody(entry, pending) {
   void pending.then(() => record.pending.delete(pending));
 }
 
-/** @param {{body: string | undefined, contentType: string | undefined}} captured */
+/**
+ * @param {object} entry
+ * @param {string} side
+ * @param {{body: string | undefined, contentType: string | undefined}} captured
+ */
 export function recordBody(entry, side, { body, contentType }) {
   entry.details[side] = redactBody(body, contentType);
   requestMetadata(entry)?.keepBody(entry.details, side, body?.length ?? 0);

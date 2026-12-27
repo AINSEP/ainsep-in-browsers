@@ -198,21 +198,7 @@ test('HTML is transformed in the isolated world and JSON is identified in the si
   fetch.mock.mockImplementation(async () => Response.json({ status: 'ready' }));
   assert.equal((await run({ ...request, format: 'auto' })).format, 'json');
   assert.equal((await run({ ...request, format: 'text' })).format, 'text');
-  fetch.mock.mockImplementationOnce(async () => ({
-    url: request.url,
-    status: 200,
-    ok: true,
-    headers: new Headers(),
-    body: {
-      getReader: () => ({
-        read: async () => ({ done: true }),
-        cancel: async () => {
-          throw new Error('Already closed.');
-        },
-        releaseLock() {},
-      }),
-    },
-  }));
+  fetch.mock.mockImplementationOnce(async () => new Response(null));
   assert.equal((await run({ ...request, format: 'text' })).text, '');
 });
 

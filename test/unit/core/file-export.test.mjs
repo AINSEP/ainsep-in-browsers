@@ -830,7 +830,12 @@ test('a private tab fetches and saves its own download without the normal profil
     readCompletedFile: async () => ({ path: '/fixture/ainsep-file', filename: 'ainsep-file', bytes: 2 }),
   };
   const exports = createFileExports(
-    { downloads, verify: env.verify, prepareUrl: env.prepareUrl, findPrivateTab: async () => ({ fetch: request, start }) },
+    {
+      downloads,
+      verify: env.verify,
+      prepareUrl: env.prepareUrl,
+      findPrivateTab: async () => ({ fetch: request, start }),
+    },
     { fetcher: env.fetcher },
   );
   const receipt = await exports.download({ origin, url, tabId: 7 });

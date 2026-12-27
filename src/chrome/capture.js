@@ -5,19 +5,24 @@ import {
 } from '../webext/capture.js';
 import { acquireDebugger } from './debugger-lease.js';
 
-function verifyFullPageLayout({ cssContentSize, cssLayoutViewport, cssVisualViewport }, before) {
-  const { documentSize, x, y, width, height } = before;
-  // At a browser zoom, Chrome rounds some of these sizes to whole CSS pixels and reports others as fractions.
-  const tolerance = cssVisualViewport?.zoom === 1 ? 0 : 1;
-  const near = (first, second) => Math.abs(first - second) <= tolerance;
+function matchesViewports({ cssLayoutViewport, cssVisualViewport }, { x, y, width, height }, near) {
   const scrolled = (viewport) => viewport && near(viewport.pageX, x) && near(viewport.pageY, y);
   const sized = (viewport) => scrolled(viewport) && near(viewport.clientWidth, width) && near(viewport.clientHeight, height);
   // Pinch zoom shrinks and moves only the visual viewport, so only the document's scroll can be compared then.
-  const matchesViewports = cssVisualViewport?.scale === 1
+  return cssVisualViewport.scale === 1
     ? sized(cssLayoutViewport) && sized(cssVisualViewport) : scrolled(cssLayoutViewport);
-  const matchesContent = cssContentSize?.x === 0 && cssContentSize.y === 0
+}
+
+function matchesContent({ cssContentSize }, { documentSize }, near) {
+  return cssContentSize?.x === 0 && cssContentSize.y === 0
     && near(cssContentSize.width, documentSize.width) && near(cssContentSize.height, documentSize.height);
-  if (!matchesContent || !cssVisualViewport || !matchesViewports) {
+}
+
+function verifyFullPageLayout(layout, before) {
+  // At a browser zoom, Chrome rounds some of these sizes to whole CSS pixels and reports others as fractions.
+  const tolerance = layout.cssVisualViewport?.zoom === 1 ? 0 : 1;
+  const near = (first, second) => Math.abs(first - second) <= tolerance;
+  if (!layout.cssVisualViewport || !matchesContent(layout, before, near) || !matchesViewports(layout, before, near)) {
     throw new Error('Chrome and the shared document reported different full-page geometry. Try a viewport screenshot.');
   }
 }

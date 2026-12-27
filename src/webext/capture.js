@@ -86,8 +86,8 @@ export async function stitchCapture(clip, density, capture) {
   const context = canvas.getContext('2d');
   for (const tile of tiles) {
     const bitmap = await capture(tile);
-    const at = [(tile.x - clip.x) * density, (tile.y - clip.y) * density];
-    context.drawImage(bitmap, ...at, tile.width * density, tile.height * density);
+    const [left, top] = [(tile.x - clip.x) * density, (tile.y - clip.y) * density];
+    context.drawImage(bitmap, left, top, tile.width * density, tile.height * density);
     bitmap.close();
   }
   return createImageBitmap(canvas);

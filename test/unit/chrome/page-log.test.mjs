@@ -492,7 +492,7 @@ test('stopping a running log disables its domains while the dialog watch stays a
 });
 
 test('network detail returns redacted headers and bodies across origins', async () => {
-  const { api, calls, emit } = fakeChrome((method) => {
+  const { api, emit } = fakeChrome((method) => {
     if (method === 'Network.getResponseBody') return { body: '{"token":"secret","result":"ok"}' };
   });
   const logs = createPageLog(api);

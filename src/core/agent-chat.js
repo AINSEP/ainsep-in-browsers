@@ -41,21 +41,26 @@ function makeInbox({ setTimeout: setTimer = setTimeout, clearTimeout: clearTimer
     for (const listener of listeners) listener.finish();
   }
 
+  // Adds one queued message to a reply, or its first part. Answers false when the reply is full.
+  function deliver({ id, entry, owner }, messages) {
+    const { owner: recipient, windowId, ...message } = entry;
+    if (recipient !== undefined && recipient !== owner) return true;
+    const whole = fitsInbox(id, [...messages, message]);
+    // A message that cannot share this reply waits for the next one.
+    if (!whole && messages.length) return false;
+    const sent = whole ? message : firstPart(id, message);
+    if (whole) queued.delete(id);
+    // The rest stays first in line, for the agent that received the start.
+    else queued.set(id, { ...entry, owner, text: message.text.slice(sent.text.length), part: sent.part + 1 });
+    claim({ id, owner, windowId });
+    messages.push(sent);
+    return whole;
+  }
+
   function take(owner) {
     const messages = [];
     for (const [id, entry] of queued) {
-      const { owner: recipient, windowId, ...message } = entry;
-      if (recipient !== undefined && recipient !== owner) continue;
-      const whole = fitsInbox(id, [...messages, message]);
-      // A message that cannot share this reply waits for the next one.
-      if (!whole && messages.length) break;
-      const sent = whole ? message : firstPart(id, message);
-      if (whole) queued.delete(id);
-      // The rest stays first in line, for the agent that received the start.
-      else queued.set(id, { ...entry, owner, text: message.text.slice(sent.text.length), part: sent.part + 1 });
-      claim({ id, owner, windowId });
-      messages.push(sent);
-      if (!whole) break;
+      if (!deliver({ id, entry, owner }, messages)) break;
     }
     return { messages };
   }

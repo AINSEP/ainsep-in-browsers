@@ -61,8 +61,8 @@ function callIndex(calls, { index, id }) {
 }
 
 function addCall(calls, delta) {
-  const { index: _index, function: part = {}, ...fields } = delta;
-  const position = callIndex(calls, delta);
+  const { index, function: part = {}, ...fields } = delta;
+  const position = callIndex(calls, { index, id: fields.id });
   const call = (calls[position] ??= { type: 'function', function: { name: '', arguments: '' } });
   // Later pieces may repeat a field as empty.
   Object.assign(call, Object.fromEntries(Object.entries(fields).filter(([, value]) => value)));
@@ -99,16 +99,17 @@ function addPart(parts, part) {
   else parts.push(part);
 }
 
+function addCandidate(state, { candidates, promptFeedback }) {
+  const candidate = candidates?.[0];
+  state.role ??= candidate?.content?.role;
+  for (const part of candidate?.content?.parts ?? []) addPart(state.parts, part);
+  state.done ||= Boolean(candidate?.finishReason || promptFeedback?.blockReason);
+}
+
 function joinCandidates(parsed) {
-  const parts = [];
-  let role;
-  let done = false;
-  for (const { candidates, promptFeedback } of parsed) {
-    const candidate = candidates?.[0];
-    role ??= candidate?.content?.role;
-    for (const part of candidate?.content?.parts ?? []) addPart(parts, part);
-    done ||= Boolean(candidate?.finishReason || promptFeedback?.blockReason);
-  }
+  const state = { parts: [], role: undefined, done: false };
+  for (const reply of parsed) addCandidate(state, reply);
+  const { parts, role, done } = state;
   if (!done) throw new Error(unfinished);
   return { candidates: parts.length ? [{ content: { role: role ?? 'model', parts } }] : [] };
 }

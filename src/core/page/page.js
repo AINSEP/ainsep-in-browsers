@@ -15,7 +15,6 @@ export function operateOnDocument(operation) {
   const cardPattern = /(?:card.number|(?:^|[^a-z0-9])cc-\w|cvv|cvc|credit.card)/i;
   // The controller knows a payment or permission target by this prefix (core/controller/approvals.js).
   const approvalMarker = 'approval-needed:';
-  const pushButtons = 'button, input[type=button], input[type=submit], input[type=reset], input[type=image]';
   // PIN also names ordinary actions such as pinning a tab. Treat it as a credential on value controls.
   const pinPattern = /(?:^|[\s_-])pin(?:$|[\s_-])/i;
   const privateText = 'script, style, noscript, input, textarea, select, [contenteditable]';

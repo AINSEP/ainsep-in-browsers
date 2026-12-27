@@ -19,21 +19,6 @@ export async function fetchDocumentRequest({ id, url, format, method, headers = 
   const request = globalThis[Symbol.for('ainsep-page-requests')]?.get(id);
   if (!request) return { error: 'The document operation ended before dispatch.' };
   const { signal } = request.controller;
-  async function readBody(reader) {
-    const chunks = [];
-    try {
-      for (;;) {
-        signal.throwIfAborted();
-        const { value, done } = await reader.read();
-        if (done) break;
-        chunks.push(value);
-      }
-    } finally {
-      await reader.cancel().catch(() => undefined);
-      reader.releaseLock();
-    }
-    return chunks;
-  }
   function bodyKind(contentType) {
     if (contentType === 'text/html' || contentType === 'application/xhtml+xml') return 'html';
     // Structured and textual media types can be decoded as content. Other media types use the binary file path.
@@ -61,14 +46,16 @@ export async function fetchDocumentRequest({ id, url, format, method, headers = 
   }
   const response = await fetch(url, {
     method,
-    headers: headers.map(({ name, value }) => [name, value]),
+    headers: headers.map(({ name, value }) => /** @type {[string, string]} */ ([name, value])),
     body,
     credentials: 'include',
     signal,
   });
   const contentType = (response.headers.get('content-type') ?? '').split(';')[0].trim().toLowerCase();
   const metadata = { url: response.url, status: response.status, ok: response.ok, contentType };
-  const blob = new Blob(response.body ? await readBody(response.body.getReader()) : []);
+  // The signal also stops a body that is still arriving, so a cancelled request never returns part of one.
+  const blob = await response.blob();
+  signal.throwIfAborted();
   const kind = bodyKind(contentType);
   if (kind === 'binary') return hold({ ...metadata, format: 'binary' }, 'data', await base64(blob));
   if (kind === 'text') return hold({ ...metadata, format: textFormat(contentType) }, 'text', await blob.text());
