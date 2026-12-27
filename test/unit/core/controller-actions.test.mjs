@@ -37,7 +37,7 @@ async function fixture(t, extraPorts = {}) {
           return { dispatched: true };
         }
         if (operation.kind === 'rank-find') return { matches: state.findOversize
-          ? Array.from({ length: 10 }, () => ({ value: 'a'.repeat(120) }))
+          ? Array.from({ length: 10 }, () => ({ value: 'a'.repeat(20_000) }))
           : [{ value: 'a', score: 3, ref: state.currentRef }, { value: 'b', score: 0 }], omitted: false };
         if (operation.kind === 'read-ref') return { role: 'button', enabled: true };
         if (operation.kind === 'wait-probe') return { matched: state.matched ?? false, omitted: state.scanLimited };
@@ -399,7 +399,7 @@ test('batches retain oversized observations and stop when a pending write has an
   });
   const original = await control.call(owner, 'browser_find', { args: { tabId, query: 'a' } });
   assert.deepEqual(JSON.parse(recovered.text), original);
-  assert.ok(Buffer.byteLength(JSON.stringify(find.result)) <= 1100);
+  assert.ok(Buffer.byteLength(JSON.stringify(find.result)) <= 128 * 1024);
   assert.equal(result.entries[1].result.dispatched, 'unknown');
   assert.equal(result.status, 'inspect_before_continuing');
   assert.equal(log.filter(({ kind }) => kind === 'act').length, 1);

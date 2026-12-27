@@ -350,9 +350,6 @@ export const toolChecks = {
   browser_press(input) {
     if (!input.native && (!keys.includes(input.key) || Object.hasOwn(input, 'shift')))
       throw new Error('This key or modifier requires native input.');
-    if (input.shift && !['Tab', 'Home', 'End', ...keys.filter((key) => key.startsWith('Arrow'))].includes(input.key)) {
-      throw new Error('Shift is available with Tab, arrows, Home and End.');
-    }
   },
   browser_upload(input) {
     if (input.chooser && input.drop) throw new Error('Choose chooser or drop.');

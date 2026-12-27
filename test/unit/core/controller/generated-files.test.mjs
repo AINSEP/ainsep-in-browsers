@@ -9,12 +9,13 @@ import {
   storeGenerated,
 } from '../../../../src/core/controller/generated-files.js';
 import { createArtifacts } from '../../../../src/core/file-export.js';
-import { maxCompoundReceiptBytes } from '../../../../src/protocol/limits.js';
 import { maxImageBytes } from '../../../../src/protocol/tools.js';
 
 const owner = 'session';
 const fileId = '00000000-0000-4000-8000-000000000003';
 const tabId = 7;
+// A small inline room, so that short results are stored as files.
+const maxBytes = 1_100;
 
 function fixture() {
   const context = { artifacts: createArtifacts({ newId: () => fileId }) };
@@ -28,11 +29,11 @@ test('generated text stays complete when its encoded preview is bounded', () => 
   const received = presentGenerated(context, owner, {
     result,
     filename: 'report',
-    maxBytes: maxCompoundReceiptBytes,
+    maxBytes,
   });
   assert.equal(received.omitted, true);
   assert.ok(result.startsWith(received.preview));
-  assert.ok(encodedSize(received) <= maxCompoundReceiptBytes);
+  assert.ok(encodedSize(received) <= maxBytes);
   assert.deepEqual(received.file, {
     fileId,
     filename: 'report.txt',
@@ -86,7 +87,7 @@ test('masked JPEGs are stored as actual images and returned outside reply metada
   const received = presentGenerated(context, owner, {
     result: { image, untrustedPageContent: true },
     filename: 'capture',
-    maxBytes: maxCompoundReceiptBytes,
+    maxBytes,
     summary,
   });
   assert.deepEqual(received, {
@@ -119,7 +120,7 @@ test('a large PNG remains recoverable through ordered base64 pages', () => {
   const receipt = presentGenerated(context, owner, {
     result: { image },
     filename: 'capture',
-    maxBytes: maxCompoundReceiptBytes,
+    maxBytes,
   });
   assert.equal(receipt.file.filename, 'capture.png');
   assert.deepEqual(read().image, image);
