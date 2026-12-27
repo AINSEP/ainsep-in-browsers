@@ -46,7 +46,6 @@ export async function controllerFixture(t, ports = {}, options = {}) {
   const controller = createController(
     { ...ports, browser },
     {
-      reviewActions: true,
       // Most tests look at the action itself, so the extra page readings around it are off here.
       reportChanges: false,
       newId: () => `00000000-0000-4000-8000-${String(++sequence).padStart(12, '0')}`,
@@ -63,18 +62,6 @@ export async function controllerFixture(t, ports = {}, options = {}) {
   const share = (other = {}) => controller.share({ owner, panel: owner, tabId, origin, ...other });
   const call = (name, args = {}, signal) => controller.call(owner, name, { args: { tabId, ...args }, signal });
   const panel = () => controller.stateFor(owner, tab);
-  async function approve(allow = true) {
-    for (let attempt = 0; attempt < 30; attempt++) {
-      const [review] = panel().approvals;
-      if (!review) {
-        await setImmediate();
-        continue;
-      }
-      controller.finishApproval(review.id, allow);
-      return review;
-    }
-    assert.fail('The action did not request approval.');
-  }
   // Ends the short windows in which a click receipt waits for a navigation, child tab or download.
   async function finishReceipt() {
     await setImmediate();
@@ -83,7 +70,7 @@ export async function controllerFixture(t, ports = {}, options = {}) {
   controller.connect(owner, 'Fixture sidebar');
   t.after(() => controller.stop());
   await share();
-  return { controller, browser, tab, root, child, state, timers, share, call, panel, approve, finishReceipt };
+  return { controller, browser, tab, root, child, state, timers, share, call, panel, finishReceipt };
 }
 
 /** Expires pending timers until the work under test sets no more of them. */
