@@ -404,6 +404,7 @@ async function saveRecording({ state, replaceItems }, { newId, disarm }, name) {
 }
 
 async function createCheck({ replaceItems }, { activeShared, newId, installAlarm }, { tabId, panel, name, phrase, minutes = 0, own = false }) {
+  // Names of 80 and phrases of 180 characters stay readable in the list; 0 minutes means no interval of its own.
   const { url } = await activeShared(tabId, { panel, own });
   const item = {
     id: newId(), kind: 'check', name: shortText(name, 80, 'a check name'),

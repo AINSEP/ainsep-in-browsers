@@ -72,6 +72,7 @@ export async function fetchDocumentRequest({ id, url, format }) {
 export function readDocumentBody({ id, offset }) {
   const body = globalThis[Symbol.for('ainsep-page-requests')]?.get(id)?.body;
   if (body === undefined) return { error: 'The document operation ended before its body was read.' };
+  // A body is returned in 16 MiB pieces so that one transfer between the page and the extension stays small.
   let end = offset + 16 * 1024 * 1024;
   // A split surrogate pair would not survive the transfer, so keep both halves in one piece.
   const last = body.charCodeAt(end - 1);
