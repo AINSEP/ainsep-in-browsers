@@ -23,8 +23,8 @@ function savedPath({ pathname, search, hash }) {
   return `${pathname}${search}${hash}`;
 }
 
-function shortText(value, limit, label) {
-  if (typeof value !== 'string' || !value.trim() || value.length > limit) throw new Error(`Enter ${label}.`);
+function requiredText(value, label) {
+  if (typeof value !== 'string' || !value.trim()) throw new Error(`Enter ${label}.`);
   return value.trim();
 }
 
@@ -281,8 +281,8 @@ function recordingUrl(url, origin) {
 function isRecordedAction(message) {
   if (!Object.hasOwn(actionTools, message.action)) return false;
   if (typeof message.role !== 'string' || typeof message.label !== 'string'
-    || !message.label || message.role.length > 80 || message.label.length > 160) return false;
-  return message.action !== 'select' || (typeof message.option === 'string' && !!message.option && message.option.length <= 160);
+    || !message.label) return false;
+  return message.action !== 'select' || (typeof message.option === 'string' && !!message.option);
 }
 
 async function pageLoaded({ controller, browser, state, record, arm, disarm, onChange }, event) {
@@ -383,7 +383,7 @@ function replayValues(steps) {
 
 async function saveRecording({ state, replaceItems }, { newId, disarm }, name) {
   const draft = state.recording;
-  const title = shortText(name, 80, 'a workflow name');
+  const title = requiredText(name, 'a workflow name');
   if (!draft?.steps.length) throw new Error('Record at least one action first.');
   const item = { id: newId(), kind: 'recipe', name: title, origin: draft.origin, path: draft.startPath };
   return replaceItems((items) => {
@@ -406,8 +406,8 @@ async function saveRecording({ state, replaceItems }, { newId, disarm }, name) {
 async function createCheck({ replaceItems }, { activeShared, newId, installAlarm }, { tabId, panel, name, phrase, minutes = 0, own = false }) {
   const { url } = await activeShared(tabId, { panel, own });
   const item = {
-    id: newId(), kind: 'check', name: shortText(name, 80, 'a check name'),
-    phrase: shortText(phrase, 180, 'a phrase to look for'), origin: url.origin, path: localPath(savedPath(url)),
+    id: newId(), kind: 'check', name: requiredText(name, 'a check name'),
+    phrase: requiredText(phrase, 'a phrase to look for'), origin: url.origin, path: localPath(savedPath(url)),
     ...(minutes && { minutes }),
   };
   return replaceItems((items) => ({ items: [...items, item], result: item, afterSave: minutes ? () => installAlarm(item.id, minutes) : undefined }));
@@ -489,7 +489,7 @@ async function replayAction({ controller, documentAt }, /** @type {ReplayStepOpt
   }
   const args = { tabId, ref: matches[0].ref };
   if (step.action === 'select') args.label = step.option;
-  if (step.action === 'type') args.text = shortText(values[index], Infinity, `text for “${step.label}”`);
+  if (step.action === 'type') args.text = requiredText(values[index], `text for “${step.label}”`);
   if (step.action === 'upload') {
     const { files } = await controller.call(panel, 'browser_list_attachments', { args: { tabId }, signal: currentSignal });
     if (!files.length) throw new Error('Select the files for this workflow in the sidebar.');

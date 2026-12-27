@@ -166,7 +166,7 @@ test('typed workflow replay collects fresh values using the original step indexe
     const [, input] = label.children;
     assert.equal(input.required, true);
     assert.equal(input.value, '');
-    assert.equal(input.maxLength, 2048);
+    assert.equal(input.maxLength, undefined, 'replay text has no length cap');
     assert.equal(input.autocomplete, 'off');
   }
   assert.equal(first.children[0].textContent, 'Text for First name');

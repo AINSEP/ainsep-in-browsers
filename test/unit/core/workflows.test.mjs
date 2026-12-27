@@ -22,7 +22,8 @@ test('shortcut filters page through saved prompts and preserve prompt content fo
   assert.equal((await invoke('list', { offset: 0 })).shortcuts[0].id, 'check');
   assert.equal((await invoke('get', { shortcutId: 'prompt-25' })).prompt, 'Content for 25');
   assert.equal((await invoke('run', { shortcutId: 'prompt-25' })).prompt, 'Content for 25');
-  await assert.rejects(invoke('edit', { shortcutId: 'check', name: 'x'.repeat(81) }), /check name/);
+  const renamed = await invoke('edit', { shortcutId: 'check', name: 'x'.repeat(5_000) });
+  assert.equal(renamed.name.length, 5_000, 'a renamed check keeps a long name');
 });
 
 test('a recorded action replays on a start page with a query', async () => {
@@ -144,8 +145,7 @@ test('workflows bind recording to the current top document and persist only boun
   ]) workflows.receive(step, wrong);
   for (const change of [
     { id: 'stale' }, { action: 'script' }, { role: null }, { label: null }, { label: '' },
-    { role: 'r'.repeat(81) }, { label: 'l'.repeat(161) },
-    ...[null, '', 'o'.repeat(161)].map((option) => ({ action: 'select', option })),
+    ...[null, ''].map((option) => ({ action: 'select', option })),
   ]) workflows.receive({ ...step, ...change }, sender);
   state.owner = undefined;
   workflows.receive(step, sender);
@@ -530,7 +530,7 @@ test('workflow saves grow past the old caps and preserve the draft on quota erro
     'a saved check reopens the same address');
   tabs.get(7).url = first;
   await assert.rejects(workflows.createCheck({ ...details, name: null }), /Enter a check name/, 'require a text title');
-  await assert.rejects(workflows.createCheck({ ...details, phrase: 'x'.repeat(181) }), /Enter a phrase/, 'bound the phrase');
+  await assert.rejects(workflows.createCheck({ ...details, phrase: ' ' }), /Enter a phrase/, 'require a phrase');
   await Promise.all([workflows.createCheck(details), workflows.createCheck(details)]);
   assert.equal(stored[storageKey].items.length, 28);
   await workflows.start({ tabId: 7, panel });
