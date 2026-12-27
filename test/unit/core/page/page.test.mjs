@@ -315,9 +315,9 @@ test('accessible labels stop at the node and character budgets', (t) => {
     '<button id="nodes" name="Fallback"></button><span id="text"></span><button aria-labelledby="text"></button>',
   );
   const many = get('nodes');
-  many.append(...Array.from({ length: 500 }, () => many.ownerDocument.createComment('')), 'Past the node budget');
+  many.append(...Array.from({ length: 5_000 }, () => many.ownerDocument.createComment('')), 'Past the node budget');
   const long = get('text');
-  long.append('a'.repeat(240), ' API key');
+  long.append('a'.repeat(2_000), ' API key');
   assert.deepEqual(
     snapshot().elements.map(({ label, manual }) => [label, manual]),
     [

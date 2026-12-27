@@ -224,7 +224,7 @@ test('a page that is too large to compare says that something was left out', asy
   const { document, start, report } = changingPage(t, '<p>Fixture</p>');
   const nodes = document.createDocumentFragment();
   // One more than the number of nodes that a reading covers.
-  for (let count = 0; count <= 50_000; count++) nodes.append(document.createComment(''));
+  for (let count = 0; count <= 200_000; count++) nodes.append(document.createComment(''));
   document.body.append(nodes);
   start();
   assert.deepEqual(await report(), { changes: { omitted: true }, hidden: false });

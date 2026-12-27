@@ -77,6 +77,8 @@ export function operateOnDocument(operation) {
   // The reference schema numbers at most 999 references for each read id.
   const treeMaxRefs = 999;
   // A very long title would crowd every page header.
+  // Each kept page read holds its whole tree, so the oldest goes once this many are being paged.
+  const maxTreeReads = 16;
   const treeTitleLimit = 10_000;
   const treeEncoder = new TextEncoder();
 
@@ -197,7 +199,7 @@ export function operateOnDocument(operation) {
   }
 
   // Use a short default sample because snapshots and sensitive-field checks read many labels.
-  const labelScanChars = 240;
+  const labelScanChars = 2_000;
 
   function labelText(el, allowHidden = false, maxChars = labelScanChars) {
     return labelDetails(el, { allowHidden, maxChars }).text;
@@ -224,9 +226,9 @@ export function operateOnDocument(operation) {
     return { text: value.trim(), cut };
   }
 
-  // Extraction asks for a whole name. 500 nodes are enough to name any ordinary control.
+  // Extraction asks for a whole name. 5,000 nodes are enough to name any ordinary control.
   function labelScanNodes(maxChars) {
-    return maxChars === Infinity ? Infinity : 500;
+    return maxChars === Infinity ? Infinity : 5_000;
   }
 
   function readLabel(el, options = {}) {
@@ -564,9 +566,9 @@ export function operateOnDocument(operation) {
     let textNodes = 0;
     for (const node of readableNodes(documentRoot)) {
       // Bound the work on pages with sparse text as well as the bytes returned in a snapshot.
-      if (++visited > 8000 * scale || result.length >= limit) break;
+      if (++visited > 200_000 * scale || result.length >= limit) break;
       if (node.nodeType !== 3) continue;
-      if (++textNodes > 1000 * scale) break;
+      if (++textNodes > 50_000 * scale) break;
       if (!readableText(node)) continue;
       const value = clean(node.nodeValue, nodeChars);
       result = appendExcerpt(result, value);
@@ -2828,7 +2830,7 @@ export function operateOnDocument(operation) {
     let visited = 0;
     for (const node of readableNodes(documentRoot)) {
       // Menus are often added at the end of the body, so read further than the searches that repeat while waiting.
-      if (++visited > 50_000) {
+      if (++visited > 200_000) {
         state.cut = true;
         break;
       }
@@ -3767,7 +3769,7 @@ export function operateOnDocument(operation) {
     let visited = 0;
     for (const { node } of walkTree(area)) {
       // Calendars are small. A larger element is a part of the page around an inline one.
-      if (++visited > 2000) break;
+      if (++visited > 20_000) break;
       if (node.nodeType === 3) {
         if (!days.includes(composedParent(node)) && readableText(node)) level.text += ` ${node.nodeValue}`;
       } else if (node instanceof HTMLElement && visible(node)) {
@@ -4197,13 +4199,19 @@ export function operateOnDocument(operation) {
       filter: operation.filter, maxDepth: operation.depth ?? Infinity };
     for (const [ref, entry] of read.nodes) if (entry.stable && !entry.el.isConnected) read.nodes.delete(ref);
     treeVisit(root, { depth: 0, named: false, flow: {}, text: false }, read);
-    globalThis.__ainsepTreeRead = read;
+    keepTreeRead(read);
     return read;
   }
 
+  function keepTreeRead(read) {
+    const reads = (globalThis.__ainsepTreeReads ??= new Map());
+    reads.set(read.id, read);
+    if (reads.size > maxTreeReads) reads.delete(reads.keys().next().value);
+  }
+
   function treeResume({ id, offset }) {
-    const read = globalThis.__ainsepTreeRead;
-    if (read?.id !== id || read.nodes !== globalThis.__ainsepDocumentNodes || offset >= read.entries.length) {
+    const read = globalThis.__ainsepTreeReads?.get(id);
+    if (!read || read.nodes !== globalThis.__ainsepDocumentNodes || offset >= read.entries.length) {
       return { error: 'This page read expired. Read the page again without a cursor.' };
     }
     return read;
@@ -4454,8 +4462,8 @@ export function operateOnDocument(operation) {
   }
 
   function pageTextTitle() {
-    // Long titles are rare. Keep the existing limit so the receipt leaves room for content.
-    return document.title.slice(0, 300).toWellFormed();
+    // Long titles are rare, and this leaves the rest of the reply for content.
+    return document.title.slice(0, treeTitleLimit).toWellFormed();
   }
 
   function contentNode(node, { style, tokens }) {

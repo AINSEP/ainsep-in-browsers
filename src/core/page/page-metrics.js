@@ -29,8 +29,9 @@ export function pageMetricsEntry(operation) {
       frame: 'frame',
     };
     const resources = /** @type {PerformanceResourceTiming[]} */ (performance.getEntriesByType('resource'));
-    // Sampling keeps a resource-heavy page cheap to summarize.
-    for (const entry of resources.slice(0, 500)) {
+    // Counting this many takes a few milliseconds. A page can raise its own resource buffer far beyond it.
+    const sampleLimit = 100_000;
+    for (const entry of resources.slice(0, sampleLimit)) {
       resourceTypes[Object.hasOwn(group, entry.initiatorType) ? group[entry.initiatorType] : 'other']++;
     }
     return {
@@ -49,8 +50,8 @@ export function pageMetricsEntry(operation) {
       }),
       // The count and the flag report the same sample cap.
       resourceTypes,
-      sampledResources: Math.min(resources.length, 500),
-      sampleLimited: resources.length > 500,
+      sampledResources: Math.min(resources.length, sampleLimit),
+      sampleLimited: resources.length > sampleLimit,
     };
   }
 

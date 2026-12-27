@@ -380,8 +380,8 @@ test('the visible caption excludes hidden text and editable values', (t) => {
 });
 
 test('visible caption scanning is bounded by nodes and text length', (t) => {
-  const manyNodes = actionButton('Many nodes', [...Array.from({ length: 500 }, () => new PageElement('span')), 'Buy now']);
-  const longText = actionButton('Long text', ['a'.repeat(240), 'Buy now']);
+  const manyNodes = actionButton('Many nodes', [...Array.from({ length: 5_000 }, () => new PageElement('span')), 'Buy now']);
+  const longText = actionButton('Long text', ['a'.repeat(2_000), 'Buy now']);
   const operate = pageFixture(t, [manyNodes, longText]);
   for (const [label, ref] of Object.entries(snapshotRefs(operate))) {
     assert.equal(operate('inspect', { action: 'click', ref }).label, label);
@@ -1449,7 +1449,7 @@ test('select actions dispatch the unique enabled option and report the live sele
 test('page metrics report bounded resource groups and optional navigation timings', (t) => {
   const navigation = [{ responseStart: 12.8, domInteractive: 0, domContentLoadedEventEnd: 4_000_000, loadEventEnd: Infinity }];
   const resources = ['script', 'css', 'img', 'fetch', 'frame', '__proto__'].map((initiatorType) => ({ initiatorType }));
-  resources.push(...Array.from({ length: 495 }, () => ({ initiatorType: 'other' })));
+  resources.push(...Array.from({ length: 99_995 }, () => ({ initiatorType: 'other' })));
   const operate = pageFixture(t, [], {
     performance: { getEntriesByType: (type) => type === 'navigation' ? navigation : resources },
     visualViewport: { width: 99.6 }, innerWidth: 90, innerHeight: 80,
@@ -1458,8 +1458,8 @@ test('page metrics report bounded resource groups and optional navigation timing
   assert.deepEqual(operate('page-metrics'), {
     readyState: 'complete', viewport: { width: 100, height: 80 },
     timingMs: { responseStart: 13, domInteractive: undefined, domContentLoaded: 3_600_000, load: undefined },
-    resourceTypes: { script: 1, stylesheet: 1, image: 1, request: 1, frame: 1, other: 495 },
-    sampledResources: 500, sampleLimited: true,
+    resourceTypes: { script: 1, stylesheet: 1, image: 1, request: 1, frame: 1, other: 99_995 },
+    sampledResources: 100_000, sampleLimited: true,
   }, 'bounds grouped resources and normalizes only positive finite timings');
   navigation.length = 0;
   resources.length = 0;
@@ -1652,9 +1652,9 @@ test('snapshot text stops before prose beyond the excerpt node and length budget
   const operate = pageFixture(t, []);
   const text = () => operate('snapshot', { snapshotId: 'excerpt-limit', maxElements: 1, includeText: true }).text;
   const runs = (parts) => parts.map((nodeValue) => ({ nodeType: 3, nodeValue, parentElement: document.body }));
-  document.body.childNodes = [...Array(8_000).fill({ nodeType: 8 }), ...runs(['Past the node budget'])];
+  document.body.childNodes = [...Array(200_000).fill({ nodeType: 8 }), ...runs(['Past the node budget'])];
   assert.equal(text(), '', 'does not read beyond the excerpt traversal budget');
-  document.body.childNodes = runs([...Array(1000).fill(' '), 'Past the text-node budget']);
+  document.body.childNodes = runs([...Array(50_000).fill(' '), 'Past the text-node budget']);
   assert.equal(text(), '', 'counts even empty text runs toward the excerpt text-node budget');
   document.body.childNodes = runs([...Array(9).fill('a'.repeat(280)), 'Past the character budget']);
   assert.equal(

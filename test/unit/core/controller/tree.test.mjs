@@ -72,11 +72,7 @@ test('a page tree read registers references and continues with a cursor in the s
   assert.deepEqual(subtreeReads[0].ref, `${firstId}:2`, 'start from a reference registered by the first page');
   assert.equal(subtree.url, root.url);
   assert.equal(subtree.frames, undefined);
-  await assert.rejects(
-    call('browser_read_page', { cursor: first.nextCursor }),
-    /read expired/,
-    'a newer read replaced it',
-  );
+  assert.equal((await call('browser_read_page', { cursor: first.nextCursor })).url, root.url, 'a newer read keeps it');
   assert.equal((await call('browser_read_page', { ref: `${firstId}:2` })).url, root.url);
 });
 
@@ -130,8 +126,8 @@ test('tree boxes are translated from nested frames into the shared viewport and 
   const unplaced = await call('browser_read_page', { frameId: grand.frameId, includeBoxes: true });
   assert.equal(unplaced.coordinateSpace, 'frame-css', 'a frame that cannot be placed keeps its own coordinates');
   assert.deepEqual(unplaced.tree[0].children[0].box, box);
-  const staleCursor = call('browser_read_page', { cursor: first.nextCursor });
-  await assert.rejects(staleCursor, /read expired/, 'a newer observation invalidates the old cursor');
+  const again = await call('browser_read_page', { cursor: first.nextCursor });
+  assert.equal(again.coordinateSpace, 'frame-css', 'an earlier cursor still works after newer reads');
 });
 
 test('page tree reads pass filters, depth and element starts, and expire after a snapshot', async (t) => {
