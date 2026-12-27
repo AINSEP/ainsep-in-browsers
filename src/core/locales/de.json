@@ -281,7 +281,6 @@
     "one": "Nach {count} Schritt gestoppt. {message}",
     "other": "Nach {count} Schritten gestoppt. {message}"
   },
-  "attachmentLimit": "Wähle Dateien mit insgesamt höchstens {limit} MiB aus.",
   "attachmentReadFailed": "Die Datei konnte nicht gelesen werden.",
   "outlineRow": "{role} · {label}",
   "outlineDisabled": "{role} · {label} (deaktiviert)",

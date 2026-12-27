@@ -3,6 +3,7 @@ import test from 'node:test';
 import { JSDOM } from 'jsdom';
 import { frameChain } from '../../../../src/core/frame-chain.js';
 import { frameGeometry } from '../../../../src/core/page/frame-geometry.js';
+import { stageFilePiece } from '../../../../src/core/page/file-pieces.js';
 import { pageEntry } from '../../../../src/core/page/operations.js';
 import { createInteractionDriver } from '../../../../src/chrome/interactions.js';
 import { observeVisualPointer } from '../../../../src/chrome/visual/visual-pointer.js';
@@ -1339,6 +1340,13 @@ test('uploads enforce file count and accept rules before dispatching input and c
   assert.deepEqual(operate('act', { ...request, files, signature }), {
     dispatched: true, observed: 'The page changed the file input after attachment.',
   }, 'detects a change listener clearing the attached files');
+  input.dispatchEvent = () => true;
+  // A large file reaches the document ahead of the action, as separately valid base64 pieces.
+  assert.deepEqual(stageFilePiece({ index: 0, piece: 0, data: 'aGk=' }), { staged: true });
+  stageFilePiece({ index: 0, piece: 1, data: 'aGk=' });
+  operate('act', { ...request, files: [{ name: txt.name, mimeType: txt.mimeType }], signature });
+  assert.equal(input.files[0].size, 4, 'staged pieces are joined into one file');
+  assert.equal(globalThis[Symbol.for('ainsep-file-pieces')], undefined, 'no staged bytes stay on the page');
 });
 
 test('a file drop follows the drag order and reports whether the page accepted it', async (t) => {

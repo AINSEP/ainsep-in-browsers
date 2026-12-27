@@ -187,6 +187,22 @@ test('panel commands forward ownership, active tab, and boolean choices', async 
   }
 });
 
+test('a large sidebar selection arrives in parts and is attached once', async (t) => {
+  const { port, controller } = fixture(t);
+  const file = { id: '1', index: 0 };
+  await port.request('attachment-part', {
+    part: { ...file, type: 'upload-file', name: 'large.txt', mimeType: 'text/plain' },
+  });
+  for (const data of ['Zml4', 'dHVyZQ=='])
+    await port.request('attachment-part', { part: { ...file, type: 'upload-chunk', data } });
+  await port.request('attachments', { tabId: tab.id, origin: 'https://fixture.test', upload: '1' });
+  assert.deepEqual(controller.attachFiles.mock.calls[0].arguments, [
+    tab.id,
+    'https://fixture.test',
+    [{ name: 'large.txt', mimeType: 'text/plain', data: 'Zml4dHVyZQ==' }],
+  ]);
+});
+
 test('workflow and recording commands pass only the requested settings to their ports', async (t) => {
   const { port, workflows, visual, controller } = fixture(t);
   const tabId = tab.id;

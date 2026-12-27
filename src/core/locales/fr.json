@@ -293,7 +293,6 @@
     "many": "Arrêté après {count} étapes. {message}",
     "other": "Arrêté après {count} étapes. {message}"
   },
-  "attachmentLimit": "Choisissez des fichiers d’un total d’au plus {limit} MiB.",
   "attachmentReadFailed": "Impossible de lire le fichier.",
   "outlineRow": "{role} · {label}",
   "outlineDisabled": "{role} · {label} (désactivé)",

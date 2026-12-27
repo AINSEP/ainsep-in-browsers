@@ -1,4 +1,4 @@
-import { artifactBytes, maxFileBytes } from '../file-export.js';
+import { artifactBytes } from '../file-export.js';
 import { textPage } from '../bounded-text.js';
 import { renderMarkdown } from '../markdown.js';
 import { parseRedactedJSON, redactField, redactFormFields } from '../network-details.js';
@@ -161,7 +161,6 @@ export async function fetchPage(context, owner, { input, signal }) {
       id: context.newId(),
       url: destination.href,
       format,
-      byteLimit: maxFileBytes,
     },
   );
   return presentFetch(context, owner, { input, result, destination });

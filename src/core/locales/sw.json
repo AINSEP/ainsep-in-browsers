@@ -281,7 +281,6 @@
     "one": "Imesimamishwa baada ya hatua {count}. {message}",
     "other": "Imesimamishwa baada ya hatua {count}. {message}"
   },
-  "attachmentLimit": "Chagua faili zisizozidi jumla ya {limit} MiB.",
   "attachmentReadFailed": "Faili haikuweza kusomwa.",
   "outlineRow": "{role} · {label}",
   "outlineDisabled": "{role} · {label} (imezimwa)",

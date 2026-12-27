@@ -269,7 +269,6 @@
   "workflowStoppedSteps": {
     "other": "在 {count} 個步驟後停止。{message}"
   },
-  "attachmentLimit": "請選擇總大小不超過 {limit} MiB 的檔案。",
   "attachmentReadFailed": "無法讀取檔案。",
   "outlineRow": "{role} · {label}",
   "outlineDisabled": "{role} · {label}（已停用）",

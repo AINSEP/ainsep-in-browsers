@@ -1,5 +1,3 @@
-// Bound assembled attachment data in memory because each transport chunk fits the frame but the file spans many chunks.
-export const maxAttachmentBytes = 6 * 1024 * 1024;
 // Give each operation time for browser replies while still recovering from a stalled companion.
 export const callWorkUnitMs = 110_000;
 // JavaScript timers above the signed 32-bit delay range can fire immediately. Schedule long waits in chunks.

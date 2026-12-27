@@ -269,7 +269,6 @@
   "workflowStoppedSteps": {
     "other": "Đã dừng sau {count} bước. {message}"
   },
-  "attachmentLimit": "Chọn các tệp có tổng dung lượng không quá {limit} MiB.",
   "attachmentReadFailed": "Không thể đọc tệp.",
   "outlineRow": "{role} · {label}",
   "outlineDisabled": "{role} · {label} (đã vô hiệu hóa)",

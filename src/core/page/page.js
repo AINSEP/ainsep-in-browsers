@@ -3986,10 +3986,14 @@ export function operateOnDocument(operation) {
 
   function fileTransfer(Transfer = DataTransfer) {
     const data = new Transfer();
-    for (const file of operation.files) {
-      const bytes = Uint8Array.from(atob(file.data), (character) => character.charCodeAt(0));
-      data.items.add(new File([bytes], file.name, { type: file.mimeType }));
+    const staged = globalThis[Symbol.for('ainsep-file-pieces')];
+    for (const [index, file] of operation.files.entries()) {
+      // A large file was staged on this document beforehand, in pieces that are each valid base64.
+      const pieces = file.data === undefined ? staged[index] : [file.data];
+      const parts = pieces.map((piece) => Uint8Array.from(atob(piece), (character) => character.charCodeAt(0)));
+      data.items.add(new File(parts, file.name, { type: file.mimeType }));
     }
+    delete globalThis[Symbol.for('ainsep-file-pieces')];
     return data;
   }
 

@@ -293,7 +293,6 @@
     "many": "Parado após {count} etapas. {message}",
     "other": "Parado após {count} etapas. {message}"
   },
-  "attachmentLimit": "Escolha arquivos com tamanho total de até {limit} MiB.",
   "attachmentReadFailed": "Não foi possível ler o arquivo.",
   "outlineRow": "{role} · {label}",
   "outlineDisabled": "{role} · {label} (desativado)",

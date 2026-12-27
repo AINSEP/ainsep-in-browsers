@@ -281,7 +281,6 @@
     "one": "{count} चरण के बाद रोका गया। {message}",
     "other": "{count} चरणों के बाद रोका गया। {message}"
   },
-  "attachmentLimit": "कुल मिलाकर {limit} MiB से अधिक न होने वाली फ़ाइलें चुनें।",
   "attachmentReadFailed": "फ़ाइल पढ़ी नहीं जा सकी।",
   "outlineRow": "{role} · {label}",
   "outlineDisabled": "{role} · {label} (अक्षम)",

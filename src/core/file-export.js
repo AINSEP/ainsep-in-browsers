@@ -1,15 +1,16 @@
 import { BrowserToolError, toolFailures } from '../protocol/errors.js';
 import { createStartedDownloadWatch } from './started-download.js';
 
-// The browser save pipeline holds one file within the existing export budget.
-export const maxFileBytes = 8 * 1024 * 1024;
-// A long session can save many large files. Keep the newest ones within both a byte and an entry budget.
-const maxRetainedBytes = 64 * 1024 * 1024;
-const maxRetainedEntries = 200;
+// A long session can save many large files. Keep the newest ones within both a byte and an entry budget, set high
+// so that one batch of large files stays readable together.
+const maxRetainedBytes = 2 * 1024 * 1024 * 1024;
+const maxRetainedEntries = 10_000;
 // Release the prepared URL after two minutes even if the browser has more work to finish the file.
 const lifetimeMs = 120_000;
-// Leave time to deliver the receipt after the 30-second fetch and before the 45-second scenario RPC deadline.
+// Leave time to deliver the receipt after the fetch and before the 45-second scenario RPC deadline.
 const completionWaitMs = 10_000;
+// A download that stops moving for this long is abandoned. A large one that keeps arriving continues.
+const stallMs = 30_000;
 
 function checkedDestination(value) {
   let url;
@@ -48,10 +49,8 @@ function downloadBasename(value) {
 
 export function appendFileBytes(chunks, bytes, total) {
   if (!(bytes instanceof Uint8Array)) throw new Error('The browser returned invalid file data.');
-  const size = total + bytes.length;
-  if (size > maxFileBytes) throw new Error('The file exceeds the 8 MiB export limit.');
   if (bytes.length) chunks.push(bytes);
-  return size;
+  return total + bytes.length;
 }
 
 /**
@@ -253,13 +252,8 @@ function markdownCell(value) {
   return escaped.replaceAll(/\r\n?|\n/g, ' ');
 }
 
-async function readResponse(response, signal) {
+async function readResponse(response, signal, renew) {
   if (!response.body) throw new Error('The page returned no downloadable file.');
-  const length = Number(response.headers.get('content-length'));
-  if (length > maxFileBytes) {
-    await response.body.cancel().catch(() => {});
-    throw new Error('The file exceeds the 8 MiB export limit.');
-  }
   const reader = response.body.getReader();
   const chunks = [];
   let bytes = 0;
@@ -268,6 +262,7 @@ async function readResponse(response, signal) {
       signal.throwIfAborted();
       const { value, done } = await reader.read();
       if (done) break;
+      renew();
       bytes = appendFileBytes(chunks, value, bytes);
     }
   } finally {
@@ -341,11 +336,19 @@ async function withCompletionDeadline(completion, downloadId, { setTimer, clearT
   }
 }
 
-async function downloadFile(scope, { fetcher, verify, save }) {
-  const url = checkedDestination(scope.url);
-  await verify(scope);
-  const timeout = AbortSignal.timeout(30_000);
-  const signal = scope.signal ? AbortSignal.any([scope.signal, timeout]) : timeout;
+function stallDeadline(caller, { setTimer, clearTimer }) {
+  const stalled = new AbortController();
+  let timer;
+  function renew() {
+    clearTimer(timer);
+    timer = setTimer(() => stalled.abort(new DOMException('The download stalled.', 'TimeoutError')), stallMs);
+  }
+  renew();
+  const signal = caller ? AbortSignal.any([caller, stalled.signal]) : stalled.signal;
+  return { signal, renew, done: () => clearTimer(timer) };
+}
+
+async function fetchExact(fetcher, url, signal) {
   let response;
   try {
     response = await fetcher(url.href, {
@@ -366,7 +369,21 @@ async function downloadFile(scope, { fetcher, verify, save }) {
     await response.body?.cancel().catch(() => {});
     throw new Error('The URL did not return a downloadable file.');
   }
-  const file = await readResponse(response, signal);
+  return response;
+}
+
+async function downloadFile(scope, { fetcher, verify, save, setTimer, clearTimer }) {
+  const url = checkedDestination(scope.url);
+  await verify(scope);
+  const { signal, renew, done } = stallDeadline(scope.signal, { setTimer, clearTimer });
+  let response;
+  let file;
+  try {
+    response = await fetchExact(fetcher, url, signal);
+    file = await readResponse(response, signal, renew);
+  } finally {
+    done();
+  }
   signal.throwIfAborted();
   // The browser may rename a saved file to match its type, so only the artifact keeps the type the site declared.
   return save(scope, file, {
@@ -385,7 +402,6 @@ export function generatedFileReceipt({ fileId, filename, mimeType, bytes, downlo
 }
 
 async function saveGeneratedFile(save, scope, { file, format }) {
-  if (file.bytes > maxFileBytes) throw new Error('The file exceeds the 8 MiB export limit.');
   const filename = downloadBasename(format.filename);
   const result = await save(scope, file, { ...format, filename });
   const receipt = generatedFileReceipt({
@@ -450,7 +466,7 @@ export function createFileExports(
 
   return {
     save: (scope, file, format) => saveGeneratedFile(saveFile, scope, { file, format }),
-    download: (scope) => downloadFile(scope, { fetcher, verify, save: saveFile }),
+    download: (scope) => downloadFile(scope, { fetcher, verify, save: saveFile, setTimer, clearTimer }),
     readDownload: downloads.readDownload,
     findStartedDownloads: downloads.findStartedDownloads,
     ...createStartedDownloadWatch(downloads, { waitForFile, setTimer, clearTimer }),

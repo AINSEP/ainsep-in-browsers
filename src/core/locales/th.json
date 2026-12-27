@@ -269,7 +269,6 @@
   "workflowStoppedSteps": {
     "other": "หยุดหลังจาก {count} ขั้นตอน {message}"
   },
-  "attachmentLimit": "เลือกไฟล์ที่มีขนาดรวมไม่เกิน {limit} MiB",
   "attachmentReadFailed": "ไม่สามารถอ่านไฟล์ได้",
   "outlineRow": "{role} · {label}",
   "outlineDisabled": "{role} · {label} (ปิดใช้งาน)",

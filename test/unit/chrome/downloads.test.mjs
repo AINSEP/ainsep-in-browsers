@@ -105,14 +105,14 @@ test('local download blobs require the extension sender and valid bytes, and que
   assert.equal(message(clipboard, { id: ownId, tab: { id: 7 } }), undefined);
   assert.equal(message({ ...clipboard, id: 'not-a-uuid' }), undefined);
 
-  const limit = 8 * 1024 * 1024;
+  // Larger than one extension message, assembled from the runtime-sized chunks.
+  const limit = 9 * 1024 * 1024;
   const startFile = (id, mimeType = 'application/pdf', text = '%PDF-fixture') => {
     assert.deepEqual(message({ id, mimeType, bytes: text.length }), {});
     assert.deepEqual(append(btoa(text.slice(0, 5)), id), {});
     assert.deepEqual(append(btoa(text.slice(5)), id), {});
     return finish(id).url;
   };
-  assert.match(message({ bytes: limit + 1 }).error, /unsupported size or format/);
   assert.deepEqual(message({ bytes: limit, mimeType: 'application/octet-stream' }), {});
   const chunk = Buffer.alloc(256 * 1024).toString('base64');
   for (let written = 0; written < limit; written += 256 * 1024) assert.deepEqual(append(chunk), {});
@@ -152,6 +152,12 @@ test('local download blobs require the extension sender and valid bytes, and que
   assert.equal(await report.text(), json);
   t.mock.timers.tick(120_000);
   await assert.rejects(fetch(expiring), TypeError, 'expiry revokes a blob even without a download event');
+  assert.deepEqual(message({ bytes: 2 }), {});
+  t.mock.timers.tick(100_000);
+  assert.deepEqual(append(btoa('a')), {});
+  t.mock.timers.tick(100_000);
+  assert.deepEqual(append(btoa('b')), {}, 'a transfer that keeps moving outlives one lifetime');
+  message({ operation: 'revoke' });
   assert.deepEqual(message({ id: ids[4], operation: 'revoke' }), {}, 'revocation is idempotent after expiry');
   assert.deepEqual(message({ id: ids[1] }), {}, 'a pending file releases its slot on expiry');
 });

@@ -1,11 +1,10 @@
-import { maxFileBytes } from '../../core/file-export.js';
 import { createClipEncoder } from './clip-encoder.js';
 import { createClipboard } from './clipboard.js';
 import { listenForModelRequests } from './model-request.js';
 
 // Hold at most four temporary files in memory at once; later files wait their turn.
 const maxFiles = 4;
-// Release unfinished transfers and blob URLs if the background goes away before cleanup.
+// Release stalled transfers and blob URLs if the background goes away before cleanup.
 const lifetimeMs = 120_000;
 const files = new Map();
 const queued = [];
@@ -20,8 +19,12 @@ function release(id) {
   queued.shift()?.();
 }
 
+function expire(id) {
+  return setTimeout(() => release(id), lifetimeMs);
+}
+
 function openFile({ id, mimeType, bytes }) {
-  files.set(id, { mimeType, bytes, chunks: [], written: 0, timer: setTimeout(() => release(id), lifetimeMs) });
+  files.set(id, { mimeType, bytes, chunks: [], written: 0, timer: expire(id) });
   return {};
 }
 
@@ -31,7 +34,7 @@ function startFile(message) {
   if (files.has(id)) {
     return { error: 'Finish an existing local download before starting another.' };
   }
-  if (typeof mimeType !== 'string' || !mimeType || !Number.isSafeInteger(bytes) || bytes <= 0 || bytes > maxFileBytes) {
+  if (typeof mimeType !== 'string' || !mimeType || !Number.isSafeInteger(bytes) || bytes <= 0) {
     return { error: unsupportedFile };
   }
   if (files.size < maxFiles) return openFile(message);
@@ -55,13 +58,10 @@ function appendFile(file, data) {
   }
 }
 
-function finishFile(id, file) {
+function finishFile(file) {
   if (file.written !== file.bytes) return { error: unsupportedFile };
   file.url = URL.createObjectURL(new Blob(file.chunks, { type: file.mimeType }));
   file.chunks = [];
-  // Give the completed blob the existing lifetime measured from URL creation.
-  clearTimeout(file.timer);
-  file.timer = setTimeout(() => release(id), lifetimeMs);
   return { url: file.url };
 }
 
@@ -75,7 +75,10 @@ function exchangeFile(message) {
   }
   const file = files.get(id);
   if (!file || file.url) return { error: unsupportedFile };
-  return operation === 'append' ? appendFile(file, data) : finishFile(id, file);
+  // A large file may take longer than one lifetime to arrive, so each piece restarts it.
+  clearTimeout(file.timer);
+  file.timer = expire(id);
+  return operation === 'append' ? appendFile(file, data) : finishFile(file);
 }
 
 // A queued start answers once a slot frees, so its reply channel stays open.

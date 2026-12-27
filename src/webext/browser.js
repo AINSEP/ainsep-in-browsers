@@ -2,6 +2,7 @@ import { inflate } from './inflate.js';
 import { observeNetwork } from './network.js';
 import { createTabActions } from './tabs.js';
 import { operateOnDocument } from '../core/page/page.js';
+import { stageFilePiece } from '../core/page/file-pieces.js';
 import { evaluateElement } from './evaluate-element.js';
 import { runDocumentOperation } from './document-operation.js';
 import { pageEntry } from '../core/page/operations.js';
@@ -9,6 +10,30 @@ import { frameGeometry } from '../core/page/frame-geometry.js';
 import { agentGlowCss, renderAgentGlow } from '../core/page/agent-glow.js';
 import { BrowserToolError, toolFailures } from '../protocol/errors.js';
 import { permissionOrigin } from '../core/urls.js';
+
+// One injected argument list holds at most 64 MiB, so larger files reach the document in pieces. A multiple of
+// four keeps each base64 piece valid on its own.
+const filePieceLength = 16 * 1024 * 1024;
+
+async function runInPage(api, tabId, { documentId, operation }) {
+  const inject = (func, argument) => injectDocument(api, tabId, { documentId, func, operation: argument });
+  const files = operation.files ?? [];
+  const length = files.reduce((total, { data }) => total + (data?.length ?? 0), 0);
+  if (length <= filePieceLength) return inject(pageEntry(operation.kind), operation);
+  for (const [index, { data }] of files.entries()) await stageFile(inject, index, data);
+  const named = files.map(({ name, mimeType }) => ({ name, mimeType }));
+  return inject(pageEntry(operation.kind), { ...operation, files: named });
+}
+
+async function stageFile(inject, index, data) {
+  let piece = 0;
+  // An empty file still stages one empty piece.
+  do {
+    const start = piece * filePieceLength;
+    await inject(stageFilePiece, { index, piece, data: data.slice(start, start + filePieceLength) });
+    piece++;
+  } while (piece * filePieceLength < data.length);
+}
 
 export async function injectDocument(api, tabId, { documentId, func, operation, world = undefined }) {
   const [entry] = await api.scripting.executeScript({
@@ -160,8 +185,7 @@ export function createWebExtensionBrowser(api, { mapFrames = (frames) => frames 
     goForward: (tabId) => api.tabs.goForward(tabId),
     reload: (tabId) => api.tabs.reload(tabId),
     setAgentGlow: createGlowPort(api),
-    runInPage: (tabId, documentId, operation) =>
-      injectDocument(api, tabId, { documentId, func: pageEntry(operation.kind), operation }),
+    runInPage: (tabId, documentId, operation) => runInPage(api, tabId, { documentId, operation }),
     runInFrames: (tabId, targets, operation) => runInFrames(api, tabId, { targets, operation }),
     fillField: (tabId, documentId, operation) =>
       injectDocument(api, tabId, {
