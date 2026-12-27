@@ -26,20 +26,11 @@ test('session requests and grant lookup expose only the owning live session', as
   assert.equal(panel().active.owner, undefined, 'disconnect releases owned grants');
 });
 
-test('session limits reserve space only for new clients', async (t) => {
+test('any number of sessions connect and an existing client can rename itself', async (t) => {
   const { controller } = await controllerFixture(t);
-  for (let index = 1; index < 24; index++) controller.connect(`session-${index}`, 'Agent');
-  assert.throws(
-    () => controller.connect('overflow', 'Agent'),
-    /too many connected sessions/,
-    'enforce the session cap',
-  );
+  for (let index = 1; index <= 30; index++) controller.connect(`session-${index}`, 'Agent');
   controller.connect(owner, 'Renamed sidebar');
-  assert.equal(
-    controller.stateFor(owner, { id: tabId, url: origin }).active.ownerLabel,
-    'Renamed sidebar',
-    'allow an existing client to update its label at capacity',
-  );
+  assert.equal(controller.stateFor(owner, { id: tabId, url: origin }).active.ownerLabel, 'Renamed sidebar');
 });
 
 test('sharing interrupted by Stop preserves the paused state and refuses the old approval', async (t) => {

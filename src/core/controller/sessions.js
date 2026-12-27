@@ -10,8 +10,6 @@ import { cancelTabApprovals } from './approvals.js';
 import { createTabFeatures, pointerHoldDisposer } from './tab-features.js';
 import { endSession } from './session-keys.js';
 
-const maxSessions = 24;
-
 const siteInActivitySentence = new Set([
   'activityTabShared',
   'activityTabReleased',
@@ -94,7 +92,6 @@ export function disconnect(context, owner, { stopped = false } = {}) {
 
 export function connect(context, owner, label) {
   const { clients, onChange } = context;
-  if (clients.size >= maxSessions && !clients.has(owner)) throw new Error('Ainsep has too many connected sessions.');
   clients.set(owner, label);
   if (owner.startsWith('agent:') && !context.groupSessions.has(owner)) {
     context.groupSessions.set(owner, { ordinal: ++context.nextGroupOrdinal, name: '' });

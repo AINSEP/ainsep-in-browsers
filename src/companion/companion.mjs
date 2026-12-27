@@ -31,7 +31,6 @@ import { encodeMessage, readMessages } from './wire.mjs';
 
 export { socketPath } from './registration/socket-path.mjs';
 
-const maxClients = 16;
 const timeoutError = 'The browser call timed out. Inspect the page before retrying an action.';
 const partialTimeoutError = 'The browser call timed out. Delivery of the in-flight step is uncertain. Inspect the page before retrying.';
 
@@ -201,7 +200,7 @@ function bindClients(state, clients, bridge) {
           return;
         }
         if (request?.type !== 'session' && request?.type !== 'call') return;
-        if (!state.ready || clients.size >= maxClients) {
+        if (!state.ready) {
           end({ type: 'unavailable', error: 'The Ainsep extension is not ready for another session.' });
           return;
         }
@@ -314,7 +313,7 @@ function receiveReady({ version }, { state, bridge, close, note }) {
 function receiveNativeMessage(message, context) {
   const { clients, bridge } = context;
   if (message?.type === 'ready') return receiveReady(message, context);
-  if (sessionClosures.has(message?.type)) closeClient(clients, message, bridge);
+  if (message?.type === 'session-stop') closeClient(clients, message, bridge);
   if (message?.type === 'result' || message?.type === 'checkpoint') receiveNativeReply(message, bridge);
 }
 
@@ -330,17 +329,11 @@ function receiveNativeTraffic(message, context) {
   receiveNativeMessage(message, context);
 }
 
-const sessionClosures = new Map([
-  ['session-rejected', 'The browser has too many sessions.'],
-  ['session-stop', 'This browser session was stopped.'],
-]);
-
-function closeClient(clients, { type, owner }, bridge) {
+function closeClient(clients, { owner }, bridge) {
   const client = clients.get(owner);
   if (!client) return;
-  const error = sessionClosures.get(type);
   for (const id of client.requests.values()) retireCall(id, bridge);
-  client.end({ type: 'unavailable', error });
+  client.end({ type: 'unavailable', error: 'This browser session was stopped.' });
 }
 
 function listenOnce(server, socket) {

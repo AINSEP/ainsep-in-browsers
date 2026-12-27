@@ -44,8 +44,7 @@ export function createNativeSessions({ capabilities, controller, isCurrent, lost
     return true;
   }
 
-  const start = (channel, message, owner) =>
-    startSession(channel, message, { owner, controller, owners, number: ++sessionNumber });
+  const start = (message, owner) => startSession(message, { owner, controller, owners, number: ++sessionNumber });
   const receive = (channel, message) =>
     receiveSessionMessage(channel, message, {
       capabilities,
@@ -72,7 +71,7 @@ export function createNativeSessions({ capabilities, controller, isCurrent, lost
 function receiveSessionMessage(channel, message, context) {
   const { start, owners, end, calls, uploads, transitions } = context;
   const owner = `agent:${message.owner}`;
-  if (message.type === 'session-start') return start(channel, message, owner);
+  if (message.type === 'session-start') return start(message, owner);
   if (!owners.has(owner)) return;
   uploads.receive(message);
   if (message.type === 'session-end') end(owner);
@@ -107,14 +106,10 @@ function postSessionStop(channel, owner, channelLost) {
   }
 }
 
-function startSession(channel, { owner: id, label }, { owner, controller, owners, number }) {
-  try {
-    const generic = `MCP session ${number}`;
-    controller.connect(owner, (typeof label === 'string' && label.trim()) || generic);
-    owners.add(owner);
-  } catch {
-    channel.post({ type: 'session-rejected', owner: id });
-  }
+function startSession({ label }, { owner, controller, owners, number }) {
+  const generic = `MCP session ${number}`;
+  controller.connect(owner, (typeof label === 'string' && label.trim()) || generic);
+  owners.add(owner);
 }
 
 function acknowledge(transitions, { id, owner }) {

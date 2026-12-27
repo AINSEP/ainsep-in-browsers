@@ -75,7 +75,7 @@ function call(client, id) {
   client.receive({ type: 'call', id, name: 'browser_list_tabs' });
 }
 
-test('the host rejects early clients and caps open sessions', async (t) => {
+test('the host rejects early clients and admits any number of sessions', async (t) => {
   const { socket, server, messages, native, ready } = await fixture(t);
   assert.equal((await stat(socket)).mode & 0o777, 0o600, 'the listening endpoint gets private permissions');
   const early = server.connect();
@@ -85,29 +85,25 @@ test('the host rejects early clients and caps open sessions', async (t) => {
   ready();
   for (let count = 0; count < 16; count++) server.connect();
   const extra = server.connect();
-  assert.deepEqual(extra.sent, [unavailable], 'the seventeenth ready client is refused');
+  assert.deepEqual(extra.sent, [], 'the seventeenth ready client is admitted');
   assert.equal(
     messages.filter(({ type }) => type === 'session-start').length,
-    16,
-    'only admitted clients open browser sessions',
+    17,
+    'every admitted client opens a browser session',
   );
 });
 
-test('the host ends only the named rejected session and drops a client with a malformed frame', async (t) => {
+test('the host ends only the named stopped session and drops a client with a malformed frame', async (t) => {
   const { server, native, messages, ready, timers } = await fixture(t);
   ready();
-  const rejected = server.connect();
+  const stopped = server.connect();
   const malformed = server.connect();
   const [first, second] = messages.filter(({ type }) => type === 'session-start');
-  native({ type: 'session-rejected', owner: 'unknown-owner' });
-  assert.deepEqual(rejected.sent, [], 'an unknown owner gets no reply');
-  native({ type: 'session-rejected', owner: first.owner });
-  assert.deepEqual(
-    rejected.sent,
-    [{ type: 'unavailable', error: 'The browser has too many sessions.' }],
-    'the rejected client receives the browser session limit error',
-  );
-  assert.equal(rejected.ended, true, 'the rejected session is ended');
+  native({ type: 'session-stop', owner: 'unknown-owner' });
+  assert.deepEqual(stopped.sent, [], 'an unknown owner gets no reply');
+  native({ type: 'session-stop', owner: first.owner });
+  assert.deepEqual(stopped.sent, [{ type: 'unavailable', error: 'This browser session was stopped.' }]);
+  assert.equal(stopped.ended, true, 'the stopped session is ended');
   assert.equal(malformed.ended, false, 'another session stays open');
 
   call(malformed, 'pending');
