@@ -1,16 +1,19 @@
-import { append, consoleFilter } from './activity-log.js';
-import { clip } from './bounded-text.js';
+import { append, consoleFilter, maxLogReplyBytes } from './activity-log.js';
+import { fitEncoded } from './bounded-text.js';
 import { redactText, redactUrl } from './network-details.js';
 
-// Keep the same readable message size for retained entries and live notifications.
-const maxTextLength = 2000;
-
 export function safeConsoleText(text) {
-  return clip(redactText(text), maxTextLength);
+  return redactText(text);
 }
 
 export function safeConsoleUrl(url) {
   return url.startsWith('https:') || url.startsWith('http:') ? redactUrl(url) : redactText(url);
+}
+
+// A live event is one native message. A longer value is cut here and read whole with the after cursor.
+function fitLive(value) {
+  const { text, truncated } = fitEncoded(value, maxLogReplyBytes);
+  return truncated ? `${text}…` : text;
 }
 
 function deliver(subscriber, entry, generation) {
@@ -19,6 +22,8 @@ function deliver(subscriber, entry, generation) {
   const copy = { ...entry };
   delete copy.origin;
   delete copy.exceptionSource;
+  copy.text = fitLive(copy.text);
+  if (copy.url) copy.url = fitLive(copy.url);
   subscriber.emit({ subscriptionId: subscriber.id, generation, sequence: entry.sequence, entry: copy });
 }
 

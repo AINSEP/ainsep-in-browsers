@@ -70,7 +70,7 @@ test('the hook reports console calls once and still calls the page console', (t)
       ['error', 'failed 3'],
     ],
   );
-  assert.equal(page.entries[5].text.length, 2000, 'long messages are shortened in the page');
+  assert.equal(page.entries[5].text.length, 2500, 'long messages arrive whole');
   assert.ok(page.entries.every(({ timestamp }) => Number.isFinite(timestamp)));
   assert.deepEqual(
     page.calls.map(([method, self, args]) => [method, self, args.length]),

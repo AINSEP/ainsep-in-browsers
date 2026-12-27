@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { maxAttachmentBytes } from '../../../../src/protocol/limits.js';
 import { childRef, controllerFixture, origin, otherOrigin, owner, ref, tabId } from './fixture.mjs';
 
 function uploadPage(browser) {
@@ -108,9 +107,9 @@ test('a path upload without the matching staged files fails before the page is t
   assert.deepEqual(operations, []);
 });
 
-test('uploaded artifact IDs share the aggregate attachment limit', async (t) => {
+test('uploaded artifact IDs have no combined size limit', async (t) => {
   const { upload, operations, controller, share } = await uploadFixture(t);
-  const half = Math.floor(maxAttachmentBytes / 2) + 1;
+  const half = 4 * 1024 * 1024;
   const file = (name) => ({
     name,
     mimeType: 'application/octet-stream',
@@ -123,8 +122,8 @@ test('uploaded artifact IDs share the aggregate attachment limit', async (t) => 
     ({ id }) => id,
   );
   assert.equal(ids.length, 2);
-  await assert.rejects(upload({ fileIds: ids }), { message: 'Attachments must total at most 6 MiB.' });
-  assert.deepEqual(operations, [], 'the oversized selection never reaches the page');
+  await upload({ fileIds: ids });
+  assert.equal(operations.at(-1).files.length, 2, 'both large files reach the page');
 });
 
 test('a screenshot of the shared viewport is attached with a preview in the approval', async (t) => {
@@ -143,9 +142,7 @@ test('a screenshot of the shared viewport is attached with a preview in the appr
   assert.equal(review.description, 'Attach screenshot-1234.jpg to button “Choose file”');
   assert.equal(review.preview, 'data:image/jpeg;base64,AAAA', 'the approval shows the image to be attached');
   assert.equal((await uploading).dispatched, true);
-  assert.deepEqual(captures, [
-    { tabId, origin, documentId: root.documentId, signal: undefined, imageBytes: maxAttachmentBytes },
-  ]);
+  assert.deepEqual(captures, [{ tabId, origin, documentId: root.documentId, signal: undefined, imageBytes: Infinity }]);
   assert.deepEqual(operations.at(-1).files, [{ name: 'screenshot-1234.jpg', mimeType: 'image/jpeg', data: 'AAAA' }]);
   mimeType = 'image/png';
   const png = upload({ screenshot: true });

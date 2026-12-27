@@ -136,6 +136,9 @@ const sharedAdditions = [
   'core/controller/open-tabs.js',
   'core/controller/popups.js',
   'core/controller/reads.js',
+  // Holds the outline cursor, split out of reads.js.
+  'core/controller/snapshot.js',
+  'core/outline-pages.js',
   'core/controller/scopes.js',
   'core/controller/selectors.js',
   'core/controller/sessions.js',

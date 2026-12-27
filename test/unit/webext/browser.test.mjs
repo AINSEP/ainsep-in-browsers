@@ -3,6 +3,34 @@ import test from 'node:test';
 import { agentGlowCss, renderAgentGlow } from '../../../src/core/page/agent-glow.js';
 import { createWebExtensionBrowser } from '../../../src/webext/browser.js';
 
+test('large upload files are staged on the document in pieces before the action', async (t) => {
+  const piece = 16 * 1024 * 1024;
+  const requests = [];
+  const executeScript = async (request) => {
+    requests.push(request);
+    return [{ result: { dispatched: true } }];
+  };
+  const adapter = createWebExtensionBrowser({ scripting: { executeScript } });
+  const files = [
+    { name: 'large.bin', mimeType: 'application/octet-stream', data: 'A'.repeat(piece + 4) },
+    { name: 'empty.txt', mimeType: 'text/plain', data: '' },
+  ];
+  assert.deepEqual(await adapter.runInPage(7, 'doc', { kind: 'act', files }), { dispatched: true });
+  assert.deepEqual(
+    requests.slice(0, -1).map(({ args: [{ index, piece: part, data }] }) => [index, part, data.length]),
+    [
+      [0, 0, piece],
+      [0, 1, 4],
+      [1, 0, 0],
+    ],
+  );
+  assert.ok(requests.every(({ target }) => target.documentIds[0] === 'doc'));
+  assert.deepEqual(
+    requests.at(-1).args[0].files,
+    files.map(({ name, mimeType }) => ({ name, mimeType })),
+  );
+});
+
 test('the shared browser adapter returns original frame data when constructed without options', async (t) => {
   const frames = [{ frameId: 0, documentId: 'doc', documentLifecycle: 'active' }];
   const getAllFrames = t.mock.fn(async () => frames);

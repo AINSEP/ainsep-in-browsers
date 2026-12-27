@@ -293,7 +293,6 @@
     "many": "Detenido tras {count} pasos. {message}",
     "other": "Detenido tras {count} pasos. {message}"
   },
-  "attachmentLimit": "Elige archivos que no superen {limit} MiB en total.",
   "attachmentReadFailed": "No se pudo leer el archivo.",
   "outlineRow": "{role} · {label}",
   "outlineDisabled": "{role} · {label} (deshabilitado)",
@@ -309,7 +308,6 @@
   "approvedScreenshot": "Captura con datos ocultos aprobada",
   "downloadScreenshot": "Descargar captura",
   "visualReady": "Graba un clip con datos ocultos de la pestaña compartida.",
-  "visualSizeLimit": "El clip alcanzó su límite de tamaño.",
   "visualEncoderStopped": "Chrome detuvo el codificador de video.",
   "visualRecordingLocal": "Grabando {origin} localmente · hasta {count} minutos",
   "visualEnded": "Grabación finalizada.",

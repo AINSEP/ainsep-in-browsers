@@ -1,7 +1,28 @@
 import { setPanelText, t } from './panel-copy.js';
-import { maxAttachmentBytes } from '../../protocol/limits.js';
+import { wholeOutline } from '../outline-pages.js';
+
+// One extension message holds at most 64 MiB, so a larger selection travels in pieces. A multiple of four keeps
+// each base64 piece whole.
+const pieceLength = 16 * 1024 * 1024;
+
+async function sendAttachments(send, target, { upload, files }) {
+  if (files.reduce((total, { data }) => total + data.length, 0) <= pieceLength)
+    return send('attachments', { ...target, files });
+  for (const [index, file] of files.entries()) await sendPieces(send, { upload, index, file });
+  return send('attachments', { ...target, upload });
+}
+
+async function sendPieces(send, { upload, index, file: { name, mimeType, data } }) {
+  const part = { id: upload, index };
+  await send('attachment-part', { part: { ...part, type: 'upload-file', name, mimeType } });
+  for (let start = 0; start < data.length; start += pieceLength) {
+    const piece = data.slice(start, start + pieceLength);
+    await send('attachment-part', { part: { ...part, type: 'upload-chunk', data: piece } });
+  }
+}
 
 function bindAttachments({ $, window, send, readView, notice }) {
+  let uploads = 0;
   $('attach').addEventListener('click', () => $('files').click());
   $('files').addEventListener('change', async () => {
     const active = readView()?.active;
@@ -9,10 +30,6 @@ function bindAttachments({ $, window, send, readView, notice }) {
     $('files').value = '';
     if (!active || !files.length) return;
     try {
-      // A MiB is 1,024 KiB of 1,024 bytes each.
-      if (files.reduce((total, file) => total + file.size, 0) > maxAttachmentBytes) {
-        throw new Error(t('attachmentLimit', { limit: maxAttachmentBytes / (1024 * 1024) }));
-      }
       const selected = await Promise.all(
         files.map(async (file) => {
           const data = await new Promise((resolve, reject) => {
@@ -24,7 +41,8 @@ function bindAttachments({ $, window, send, readView, notice }) {
           return { name: file.name, mimeType: file.type, data };
         }),
       );
-      await send('attachments', { tabId: active.id, origin: active.origin, files: selected });
+      const target = { tabId: active.id, origin: active.origin };
+      await sendAttachments(send, target, { upload: String(++uploads), files: selected });
       notice();
     } catch (error) {
       notice(error);
@@ -61,7 +79,9 @@ function bindInspect({ $, document, send, readView, saveSnapshot, notice }) {
     inspecting = true;
     notice();
     try {
-      const { frames, skippedFrames } = await send('call', { name: 'browser_snapshot', args: { tabId } });
+      const { frames, skippedFrames } = await wholeOutline((more) =>
+        send('call', { name: 'browser_snapshot', args: { tabId, ...more } }),
+      );
       const view = readView();
       if (!matchesSnapshot(view?.active, active) || view.active.owner !== view.panel) return;
       const rows = frames.flatMap((frame) => frame.elements);

@@ -6,7 +6,7 @@ import { serializeHar } from '../har.js';
 import { activityScope, startActivityLog } from './devtools.js';
 import { reportRouteInterruption } from './developer-interruptions.js';
 import { documentScope, grantScope } from './scopes.js';
-import { artifactSink, presentGenerated, storeGenerated } from './generated-files.js';
+import { artifactSink, presentGenerated, presentLog, storeGenerated } from './generated-files.js';
 
 const encoder = new TextEncoder();
 const mimeType = 'application/json';
@@ -29,7 +29,8 @@ async function saveRecord(context, owner, { scope, signal, output, filename, res
   );
 }
 
-async function listNetwork(devtools, scope, { urlPattern, limit, clear, detail }) {
+async function listNetwork(context, owner, { devtools, scope, input }) {
+  const { urlPattern, limit, clear, detail } = input;
   const { tabId, origin } = scope;
   const activity = await devtools.readLog(tabId, {
     kind: 'network',
@@ -42,7 +43,10 @@ async function listNetwork(devtools, scope, { urlPattern, limit, clear, detail }
   });
   scope.grantSignal.throwIfAborted();
   if (detail) await scope.check();
-  return { tabId, ...activity, untrustedPageContent: true };
+  return presentLog(context, owner, {
+    result: { tabId, ...activity, untrustedPageContent: true },
+    filename: 'network',
+  });
 }
 
 async function getRequest(context, owner, { scope, signal, input, records }) {
@@ -87,7 +91,7 @@ export async function readNetwork(context, owner, { input, signal }) {
   const { tabId, action = 'list' } = input;
   if (routeActions.has(action)) return manageRoutes(context, owner, { input, signal });
   const { devtools, scope } = await activityScope(context, owner, { tabId, signal });
-  if (action === 'list') return listNetwork(devtools, scope, input);
+  if (action === 'list') return listNetwork(context, owner, { devtools, scope, input });
   const records = await devtools.networkRecords(tabId, input);
   signal?.throwIfAborted();
   await scope.check();

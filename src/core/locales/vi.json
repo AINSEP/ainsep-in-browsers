@@ -269,7 +269,6 @@
   "workflowStoppedSteps": {
     "other": "Đã dừng sau {count} bước. {message}"
   },
-  "attachmentLimit": "Chọn các tệp có tổng dung lượng không quá {limit} MiB.",
   "attachmentReadFailed": "Không thể đọc tệp.",
   "outlineRow": "{role} · {label}",
   "outlineDisabled": "{role} · {label} (đã vô hiệu hóa)",
@@ -283,7 +282,6 @@
   "approvedScreenshot": "Ảnh chụp màn hình đã che nội dung nhạy cảm đã được duyệt",
   "downloadScreenshot": "Tải ảnh chụp màn hình",
   "visualReady": "Ghi đoạn video đã che nội dung nhạy cảm của thẻ đang chia sẻ.",
-  "visualSizeLimit": "Video đã đạt giới hạn dung lượng.",
   "visualEncoderStopped": "Chrome đã dừng bộ mã hóa video.",
   "visualRecordingLocal": "Đang ghi cục bộ {origin} · tối đa {count} phút",
   "visualEnded": "Đã kết thúc ghi hình.",

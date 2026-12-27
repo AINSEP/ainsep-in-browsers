@@ -293,7 +293,6 @@
     "many": "Parado após {count} etapas. {message}",
     "other": "Parado após {count} etapas. {message}"
   },
-  "attachmentLimit": "Escolha arquivos com tamanho total de até {limit} MiB.",
   "attachmentReadFailed": "Não foi possível ler o arquivo.",
   "outlineRow": "{role} · {label}",
   "outlineDisabled": "{role} · {label} (desativado)",
@@ -309,7 +308,6 @@
   "approvedScreenshot": "Captura de tela mascarada aprovada",
   "downloadScreenshot": "Baixar captura",
   "visualReady": "Grave um clipe mascarado da aba compartilhada.",
-  "visualSizeLimit": "O clipe atingiu o limite de tamanho.",
   "visualEncoderStopped": "O Chrome interrompeu o codificador de vídeo.",
   "visualRecordingLocal": "Gravando {origin} localmente · até {count} minutos",
   "visualEnded": "Gravação encerrada.",

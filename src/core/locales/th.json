@@ -269,7 +269,6 @@
   "workflowStoppedSteps": {
     "other": "หยุดหลังจาก {count} ขั้นตอน {message}"
   },
-  "attachmentLimit": "เลือกไฟล์ที่มีขนาดรวมไม่เกิน {limit} MiB",
   "attachmentReadFailed": "ไม่สามารถอ่านไฟล์ได้",
   "outlineRow": "{role} · {label}",
   "outlineDisabled": "{role} · {label} (ปิดใช้งาน)",
@@ -283,7 +282,6 @@
   "approvedScreenshot": "ภาพหน้าจอที่ปิดบังข้อมูลที่อนุมัติแล้ว",
   "downloadScreenshot": "ดาวน์โหลดภาพหน้าจอ",
   "visualReady": "บันทึกคลิปแบบปิดบังข้อมูลของแท็บที่แชร์",
-  "visualSizeLimit": "คลิปมีขนาดถึงขีดจำกัดแล้ว",
   "visualEncoderStopped": "Chrome หยุดตัวเข้ารหัสวิดีโอแล้ว",
   "visualRecordingLocal": "กำลังบันทึก {origin} ในเครื่อง · สูงสุด {count} นาที",
   "visualEnded": "สิ้นสุดการบันทึกแล้ว",

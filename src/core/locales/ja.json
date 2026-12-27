@@ -269,7 +269,6 @@
   "workflowStoppedSteps": {
     "other": "{count} 件のステップの後に停止しました。{message}"
   },
-  "attachmentLimit": "合計 {limit} MiB 以下のファイルを選択してください。",
   "attachmentReadFailed": "ファイルを読み込めませんでした。",
   "outlineRow": "{role}・{label}",
   "outlineDisabled": "{role}・{label}（無効）",
@@ -283,7 +282,6 @@
   "approvedScreenshot": "承認済みのマスク済みスクリーンショット",
   "downloadScreenshot": "スクリーンショットをダウンロード",
   "visualReady": "共有タブのマスク済みクリップを録画します。",
-  "visualSizeLimit": "クリップがサイズ上限に達しました。",
   "visualEncoderStopped": "Chrome がビデオエンコーダーを停止しました。",
   "visualRecordingLocal": "{origin} をローカルに録画中・最大 {count} 分",
   "visualEnded": "録画を終了しました。",

@@ -14,8 +14,6 @@ export function hookPageConsole(eventName, enabled = true) {
   Object.defineProperty(globalThis, marker, { value: state });
   // Firefox stack frames read "name@url:line:column".
   const stackFrame = /@(.+):(\d+):\d+$/u;
-  // Long enough for a typical message with its stack trace.
-  const maxTextLength = 2000;
   // Stack lines: this hook's caller lookup, the console wrapper, then the page code that called the console.
   const callerFrame = 2;
   const levels = new Map([
@@ -56,7 +54,7 @@ export function hookPageConsole(eventName, enabled = true) {
   }
 
   function post(entry) {
-    const detail = JSON.stringify({ ...entry, text: entry.text.slice(0, maxTextLength), timestamp: Date.now() });
+    const detail = JSON.stringify({ ...entry, timestamp: Date.now() });
     // The document is the same object in both worlds, so the isolated relay hears events dispatched on it.
     document.dispatchEvent(new CustomEvent(eventName, { detail }));
   }

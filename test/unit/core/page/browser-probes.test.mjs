@@ -3,6 +3,7 @@ import test from 'node:test';
 import { JSDOM } from 'jsdom';
 import { frameChain } from '../../../../src/core/frame-chain.js';
 import { frameGeometry } from '../../../../src/core/page/frame-geometry.js';
+import { stageFilePiece } from '../../../../src/core/page/file-pieces.js';
 import { pageEntry } from '../../../../src/core/page/operations.js';
 import { createInteractionDriver } from '../../../../src/chrome/interactions.js';
 import { observeVisualPointer } from '../../../../src/chrome/visual/visual-pointer.js';
@@ -726,10 +727,10 @@ test('page extraction returns bounded structured fields, redacts cells, and supp
       name: 'Fixture [masked]',
       heading: [{ text: 'Inventory', level: 2 }],
       details: [{ text: 'Public details', path: '/public-details' }],
-      rows: [['Public item', ''], ...Array.from({ length: 7 }, (_, index) => [`Item ${index + 3}`])],
+      rows: [['Public item', ''], ...Array.from({ length: 8 }, (_, index) => [`Item ${index + 3}`])],
       body: 'Section prose.',
     },
-    omitted: ['rows'],
+    omitted: [],
   });
   assert.deepEqual(operate('extract', { ref, fields: [{ name: 'body', kind: 'text', match: 'Unrelated' }] }), {
     fields: { body: '' }, omitted: [],
@@ -771,7 +772,7 @@ test('page assertions read permitted live control state while detecting a replac
   assert.match(assertState('missing', 'visible').error, /fresh snapshot/);
 });
 
-test('extraction applies byte and item limits and skips hidden or invalid candidates', (t) => {
+test('extraction keeps a byte budget per reply and skips hidden or invalid candidates', (t) => {
   const hiddenHeading = new PageElement('h1', { matches: ['[hidden]'], children: ['Hidden'] });
   const customHeading = new PageElement('div', { matches: ['[role=heading]'],
     attrs: { 'aria-level': '9', 'aria-label': 'Custom heading' } });
@@ -780,18 +781,19 @@ test('extraction applies byte and item limits and skips hidden or invalid candid
     { href: 'https://name:pass@fixture.test/account' });
   const badLink = Object.assign(new PageElement('a', { matches: ['a[href]'], children: ['Invalid link'] }),
     { href: 'https://[' });
-  const prose = new PageElement('p', { children: Array.from({ length: 5 }, () => '文'.repeat(401)) });
+  const prose = new PageElement('p', { children: Array.from({ length: 40 }, () => '文'.repeat(401)) });
   const operate = pageFixture(t, [hiddenHeading, customHeading, ...headings, privateLink, badLink, prose]);
   const read = (kind) => operate('extract', { fields: [{ name: 'content', kind }] });
   const result = read('headings');
-  assert.equal(result.fields.content.length, 12, 'stops after twelve structured items');
+  assert.equal(result.fields.content.length, 13, 'returns every structured item that fits');
   assert.deepEqual(result.fields.content[0], { text: 'Custom heading' }, 'drops an out-of-range level and skips the hidden heading');
-  assert.deepEqual(result.omitted, ['content'], 'reports the structured item limit');
+  assert.deepEqual(result.omitted, []);
   assert.deepEqual(read('links'), { fields: { content: [] }, omitted: [] }, 'omits URLs with credentials or invalid syntax');
   const text = operate('extract', { fields: [{ name: 'content', kind: 'text', match: '文' }] });
-  assert.equal(text.fields.content, Array(3).fill('文'.repeat(400)).join(' '),
+  assert.equal(text.fields.content, Array(26).fill('文'.repeat(401)).join(' '),
     'counts encoded bytes and keeps only whole text parts within budget');
-  assert.deepEqual(text.omitted, ['content'], 'reports truncated or over-budget text');
+  assert.deepEqual(text.omitted, ['content'], 'reports over-budget text');
+  assert.deepEqual(text.omissions, { content: [{ reason: 'limit', count: 14, next: 26 }] });
 });
 
 test('reference identity ignores expanded state changes but keeps the current public state', (t) => {
@@ -1339,6 +1341,13 @@ test('uploads enforce file count and accept rules before dispatching input and c
   assert.deepEqual(operate('act', { ...request, files, signature }), {
     dispatched: true, observed: 'The page changed the file input after attachment.',
   }, 'detects a change listener clearing the attached files');
+  input.dispatchEvent = () => true;
+  // A large file reaches the document ahead of the action, as separately valid base64 pieces.
+  assert.deepEqual(stageFilePiece({ index: 0, piece: 0, data: 'aGk=' }), { staged: true });
+  stageFilePiece({ index: 0, piece: 1, data: 'aGk=' });
+  operate('act', { ...request, files: [{ name: txt.name, mimeType: txt.mimeType }], signature });
+  assert.equal(input.files[0].size, 4, 'staged pieces are joined into one file');
+  assert.equal(globalThis[Symbol.for('ainsep-file-pieces')], undefined, 'no staged bytes stay on the page');
 });
 
 test('a file drop follows the drag order and reports whether the page accepted it', async (t) => {
@@ -1652,31 +1661,31 @@ test('snapshot text uses text range geometry when its parent has no layout box',
   );
 });
 
-test('snapshot and extraction cap node traversal and the number of returned references', (t) => {
+test('snapshot and extraction walk any number of nodes and cap returned references', (t) => {
   const operate = pageFixture(t, [actionButton('First', []), actionButton('Second', [])]);
   const snapshot = () => operate('snapshot', { snapshotId: 'bounded', maxElements: 1, includeText: true });
   const limited = snapshot();
   assert.equal(limited.elements.length, 1, 'reports at most the requested number of elements');
   assert.equal(limited.omitted, true, 'a second eligible element marks the snapshot incomplete');
+  const rest = operate('snapshot', { snapshotId: 'next', maxElements: 1, offset: 1 });
+  assert.deepEqual(
+    [rest.elements.map(({ label }) => label), rest.omitted],
+    [['Second'], false],
+    'an offset continues after the earlier elements',
+  );
+  assert.equal(operate('read-ref', { ref: limited.elements[0].ref }).label, 'First', 'earlier references stay usable');
   const comment = { nodeType: 8 };
   document.body.childNodes = [...Array(20_000).fill(comment), ...document.body.childNodes];
   assert.deepEqual(
-    snapshot(),
-    { title: 'Fixture [masked]', elements: [], omitted: true, text: '' },
-    'ends the snapshot before reaching controls beyond the node budget',
+    snapshot().elements.map(({ label }) => label),
+    ['First'],
+    'reaches controls after any number of other nodes',
   );
   const fields = [
     { name: 'prose', kind: 'text' },
     { name: 'sections', kind: 'headings' },
   ];
-  assert.deepEqual(
-    operate('extract', { fields }),
-    {
-      fields: { prose: '', sections: [] },
-      omitted: ['prose', 'sections'],
-    },
-    'reports both text and element extractions interrupted by the traversal budget',
-  );
+  assert.deepEqual(operate('extract', { fields }).omitted, [], 'extraction walks past any number of nodes');
 });
 
 test('snapshot text stops before prose beyond the excerpt node and length budgets', (t) => {
@@ -1693,6 +1702,8 @@ test('snapshot text stops before prose beyond the excerpt node and length budget
     Array(9).fill('a'.repeat(280)).join(' ').slice(0, 2400),
     'stops collecting runs once enough characters have been read',
   );
+  const longer = operate('snapshot', { snapshotId: 'long-text', maxElements: 1, includeText: true, textChars: 6000 });
+  assert.ok(longer.text.endsWith('Past the character budget'), 'a snapshot can ask for more text');
 });
 
 test('workflow checks match a masked title, rendered body, or a visible reference', (t) => {

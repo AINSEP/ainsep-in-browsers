@@ -19,6 +19,8 @@ import {
 import {
   callWorkUnitMs,
   defaultInboxWaitMs,
+  pdfFetchMs,
+  pdfReadMs,
   maxCompoundReceiptBytes,
   maxPendingCalls,
   maxTimerDelayMs,
@@ -75,7 +77,14 @@ function requestedDuration(name, args) {
   if (name === 'browser_batch') {
     return args.steps.reduce((total, step) => total + requestedDuration(step.name, step.arguments), 0);
   }
-  return 0;
+  return pdfDuration(name, args);
+}
+
+// A tab can show a very large PDF, which takes minutes to fetch and read.
+function pdfDuration(name, args) {
+  const pdfMs = pdfFetchMs + pdfReadMs;
+  if (name === 'browser_page_text') return pdfMs;
+  return name === 'browser_open' && args.read ? (args.urls?.length ?? 1) * pdfMs : 0;
 }
 
 function armDeadline(id, remaining, bridge) {
@@ -98,7 +107,7 @@ function acceptCall({ requestId, name, args }, client, bridge) {
   }
   // Leave room for every requested wait before applying the stalled-companion deadline.
   const budget = callWorkUnits(name, args) * callWorkUnitMs + requestedDuration(name, args);
-  const call = { requestId, client, name, args, deadline: now() + budget, entries: [] };
+  const call = { requestId, client, name, args, budget, deadline: now() + budget, entries: [] };
   pending.set(id, call);
   client.requests.set(requestId, id);
   const steps = callSteps(name, args);
@@ -117,13 +126,27 @@ const waitsForPerson = ({ name, args }) => name === 'browser_handoff' && args.ac
 
 const uploadPaths = ({ name, args }) => (name === 'browser_upload' && args.paths) || [];
 
+// A large upload keeps its call alive while its pieces keep moving.
+function restartDeadline(id, call, bridge) {
+  // Waiting for a person has no deadline, and arriving pieces must not give it one.
+  if (call.deadline === Infinity) return;
+  const { now, clearTimer } = bridge;
+  clearTimer(call.timer);
+  call.deadline = now() + call.budget;
+  // A call that ended meanwhile has left the pending map, so no new timer is set for it.
+  armDeadline(id, call.budget, bridge);
+}
+
 // Local files travel ahead of the call in chunks, and the extension reassembles them by call ID.
 async function forwardUpload(message, { paths, call }, bridge) {
   const { id, owner } = message;
   call.upload = new AbortController();
   const isLive = () => bridge.pending.get(id) === call;
   try {
-    const send = (part) => bridge.send({ ...part, owner, id }, call.upload.signal);
+    const send = async (part) => {
+      await bridge.send({ ...part, owner, id }, call.upload.signal);
+      restartDeadline(id, call, bridge);
+    };
     if ((await sendFiles(paths, { isLive, send, open: bridge.open })) && isLive()) bridge.post(message);
   } catch (error) {
     if (!isLive()) return;

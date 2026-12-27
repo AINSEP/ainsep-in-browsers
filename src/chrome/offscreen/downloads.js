@@ -1,13 +1,13 @@
-import { maxFileBytes } from '../../core/file-export.js';
 import { createClipEncoder } from './clip-encoder.js';
 import { createClipboard } from './clipboard.js';
 import { listenForModelRequests } from './model-request.js';
 
-// Preserve the existing offscreen budget for concurrent temporary files.
+// Hold at most four temporary files in memory at once; later files wait their turn.
 const maxFiles = 4;
-// Release unfinished transfers and blob URLs if the background goes away before cleanup.
+// Release stalled transfers and blob URLs if the background goes away before cleanup.
 const lifetimeMs = 120_000;
 const files = new Map();
+const queued = [];
 const unsupportedFile = 'The local download has an unsupported size or format.';
 
 function release(id) {
@@ -16,18 +16,29 @@ function release(id) {
   files.delete(id);
   clearTimeout(file.timer);
   if (file.url) URL.revokeObjectURL(file.url);
+  queued.shift()?.();
+}
+
+function expire(id) {
+  return setTimeout(() => release(id), lifetimeMs);
+}
+
+function openFile({ id, mimeType, bytes }) {
+  files.set(id, { mimeType, bytes, chunks: [], written: 0, timer: expire(id) });
+  return {};
 }
 
 /** @param {LocalFileMessage} message */
-function startFile({ id, mimeType, bytes }) {
-  if (files.has(id) || files.size >= maxFiles) {
+function startFile(message) {
+  const { id, mimeType, bytes } = message;
+  if (files.has(id)) {
     return { error: 'Finish an existing local download before starting another.' };
   }
-  if (typeof mimeType !== 'string' || !mimeType || !Number.isSafeInteger(bytes) || bytes <= 0 || bytes > maxFileBytes) {
+  if (typeof mimeType !== 'string' || !mimeType || !Number.isSafeInteger(bytes) || bytes <= 0) {
     return { error: unsupportedFile };
   }
-  files.set(id, { mimeType, bytes, chunks: [], written: 0, timer: setTimeout(() => release(id), lifetimeMs) });
-  return {};
+  if (files.size < maxFiles) return openFile(message);
+  return new Promise((resolve) => queued.push(() => resolve(openFile(message))));
 }
 
 function appendFile(file, data) {
@@ -47,13 +58,10 @@ function appendFile(file, data) {
   }
 }
 
-function finishFile(id, file) {
+function finishFile(file) {
   if (file.written !== file.bytes) return { error: unsupportedFile };
   file.url = URL.createObjectURL(new Blob(file.chunks, { type: file.mimeType }));
   file.chunks = [];
-  // Give the completed blob the existing lifetime measured from URL creation.
-  clearTimeout(file.timer);
-  file.timer = setTimeout(() => release(id), lifetimeMs);
   return { url: file.url };
 }
 
@@ -67,7 +75,17 @@ function exchangeFile(message) {
   }
   const file = files.get(id);
   if (!file || file.url) return { error: unsupportedFile };
-  return operation === 'append' ? appendFile(file, data) : finishFile(id, file);
+  // A large file may take longer than one lifetime to arrive, so each piece restarts it.
+  clearTimeout(file.timer);
+  file.timer = expire(id);
+  return operation === 'append' ? appendFile(file, data) : finishFile(file);
+}
+
+// A queued start answers once a slot frees, so its reply channel stays open.
+function answer(result, reply) {
+  if (!(result instanceof Promise)) return reply(result);
+  result.then(reply);
+  return true;
 }
 
 /**
@@ -100,7 +118,7 @@ function exchangeText(clipboard, { operation, text }) {
     // Match the background's UUID and accept requests only from internal extension pages.
     if (message?.type !== 'ainsep-local-file' || sender.id !== chrome.runtime.id || sender.tab
       || typeof message.id !== 'string' || !/^[a-f0-9-]{36}$/.test(message.id)) return;
-    if (['start', 'append', 'finish', 'revoke'].includes(message.operation)) reply(exchangeFile(message));
+    if (['start', 'append', 'finish', 'revoke'].includes(message.operation)) return answer(exchangeFile(message), reply);
     // The clipboard shares this channel, so its text passes the same sender check as file bytes.
     if (message.operation === 'copy' || message.operation === 'paste') reply(exchangeText(clipboard, message));
   });

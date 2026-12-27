@@ -4,11 +4,10 @@ import { unknownMark } from '../pdf/content.js';
 import { byteString } from '../pdf/streams.js';
 import { readPdfText } from '../pdf/text.js';
 import { pdfLimits } from '../pdf/work.js';
+import { pdfFetchMs } from '../../protocol/limits.js';
 
 // The same page size as the plain text reader.
 const defaultChars = 20_000;
-// The browser usually still has the file, but a large one can arrive slowly.
-const fetchMs = 30_000;
 // A long PDF takes several calls. Keep the last one, so that each call does not fetch and read the file again.
 const lastRead = new WeakMap();
 // Viewers accept other bytes before the mark of a PDF, but only this many.
@@ -46,7 +45,7 @@ async function fetchPdf({ browser, setTimer, clearTimer }, href, signal) {
   try {
     const accepts = { otherTypes, startBytes, start: hasPdfMark };
     const file = browser.readFile(href, { maxBytes: pdfLimits.fileBytes, accepts, signal });
-    const timing = { milliseconds: fetchMs, setTimeout: setTimer, clearTimeout: clearTimer };
+    const timing = { milliseconds: pdfFetchMs, setTimeout: setTimer, clearTimeout: clearTimer };
     bytes = await withBrowserDeadline(file, 'The file did not arrive.', timing);
   } catch {
     signal?.throwIfAborted();

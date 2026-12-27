@@ -164,12 +164,9 @@ test('an invalid attachment leaves the previous selection intact', async (t) => 
     await assert.rejects(attach([approvedFile, file]), { message: 'An attachment could not be read.' }, caseName);
   }
   const large = { ...approvedFile, data: 'A'.repeat(4 * 1024 * 1024 + 12) };
-  await assert.rejects(
-    attach([large, large]),
-    { message: 'Attachments must total at most 6 MiB.' },
-    'enforce the aggregate attachment size limit',
-  );
   assert.deepEqual(await call('browser_list_attachments'), before, 'retain the selected attachment after rejection');
+  await attach([large, large]);
+  assert.equal((await call('browser_list_attachments')).files.length, 2, 'large selections are all kept');
 });
 
 test('sharing checks the connection before and after browser access', async (t) => {

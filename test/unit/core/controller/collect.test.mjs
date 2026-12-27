@@ -74,7 +74,7 @@ test('a long list stops at its time, and the reply holds a part of what the file
   };
   const missing = { column: 'title', reason: 'missing' };
   const omissions = [
-    { reason: 'scan-limit' },
+    { reason: 'hidden', count: 1 },
     { ...missing, records: [0, 39] },
     { column: 'title', reason: 'type', text: 'x', records: [39] },
   ];
@@ -86,7 +86,7 @@ test('a long list stops at its time, and the reply holds a part of what the file
   assert.ok(shown > 20 && shown < 40, `The reply holds ${shown} records.`);
   assert.deepEqual(result.omitted, ['rows']);
   assert.deepEqual(result.omissions.rows, [
-    { reason: 'scan-limit' },
+    { reason: 'hidden', count: 1 },
     { ...missing, records: [0] },
     { reason: 'limit', count: 40 - shown },
   ]);

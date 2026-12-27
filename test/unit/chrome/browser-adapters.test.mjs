@@ -517,7 +517,7 @@ test('PDF export streams bounded bytes into an offscreen blob and returns a loca
   assert.equal(downloads[0].url, 'blob:chrome-extension://fixture/temporary');
 });
 
-test('downloads fetch the exact URL across origins and enforce the byte bound', async () => {
+test('downloads fetch the exact URL across origins at any size', async () => {
   const { api, messages, downloads } = fakeExports();
   const url = 'https://another.test/report%20name.csv?scope=fixture';
   const requests = [];
@@ -533,8 +533,8 @@ test('downloads fetch the exact URL across origins and enforce the byte bound', 
   assert.equal(requests[0].init.redirect, 'error');
   assert.equal(transferredBytes(messages), 'one,two');
   assert.equal(downloads[0].url, 'blob:chrome-extension://fixture/temporary');
-  await assert.rejects(exporter.download({ ...scope, url: origin + '/large' }), /8 MiB/);
-  assert.equal(downloads.length, 1);
+  await exporter.download({ ...scope, url: origin + '/large' });
+  assert.equal(downloads.length, 2, 'a large declared size is downloaded');
 });
 
 test('Chrome rejects unavailable download capabilities and invalid offscreen replies', async () => {

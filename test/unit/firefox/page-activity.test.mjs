@@ -135,7 +135,7 @@ test('console entries come only from the extension relay in the tracked top-leve
   });
   assert.deepEqual(
     { ...entries[1], text: entries[1].text.length, url: entries[1].url.length },
-    { level: 'other', text: 2001, url: 1001, timestamp: 42 },
+    { level: 'other', text: 2500, url: 1500, timestamp: 42 },
   );
   assert.deepEqual(entries[2], { level: 'other', text: '', timestamp: 42 });
   assert.deepEqual(entries[3], { level: 'other', text: 'empty url', timestamp: 42 });
