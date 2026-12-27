@@ -1,5 +1,5 @@
 import { BrowserToolError, staleRefError, toolFailures } from '../../protocol/errors.js';
-import { withBrowserDeadline, withReadDeadline } from '../browser-deadline.js';
+import { withReadDeadline } from '../browser-deadline.js';
 import { summarizeVitals } from '../performance-summary.js';
 import { matchesUrl, safeUrl, webUrl } from '../urls.js';
 import { presentGenerated } from './generated-files.js';
@@ -7,147 +7,40 @@ import { changeHighlight } from './highlight.js';
 import { collectRecords, replyPart } from './collect.js';
 import { waitForStartedDownload } from './download-watches.js';
 import { assertPageLoaded } from './load-failures.js';
-import { childTarget, documentScope, frameScope, observationTargets, referenceScope } from './scopes.js';
+import { documentScope, frameScope, observationTargets, referenceScope } from './scopes.js';
 import { getShared, requireSharedTab } from './sessions.js';
 import { probePageText, textIsAbsent, unreadReceipt } from './text-probe.js';
 
-const snapshotBudget = 4_600;
-// The outline covers the main document and the five most relevant frames that hold something to use.
-const snapshotFrames = 6;
-// One frame that is stalled or still loading must not hold up the outline of the rest of the page.
-const frameReadMs = 1000;
-// Enough for an embedded form or widget, while several frames still share one outline.
-const childElements = 10;
-const encoder = new TextEncoder();
-
-export async function snapshot(context, owner, { input: { tabId, includeText = false } }) {
-  const { tabs, browser, newId } = context;
-  const { state, url } = await getShared(context, owner, tabId);
-  const refs = new Map([...state.refs].filter(([, entry]) => entry.stable));
-  const identity = { state, refs };
-  state.refs = refs;
-  const candidates = (await browser.frames(tabId)) ?? [];
-  const { main, children } = selectSnapshotFrames(candidates, url);
-  assertSnapshotCurrent(tabs, tabId, identity);
-  const outline = (frame, maxElements) =>
-    browser.runInPage(tabId, frame.documentId, {
-      kind: 'snapshot',
-      origin: frame.origin,
-      snapshotId: newId(),
-      includeText,
-      maxElements,
-    });
-  const reads = [await outline(main, 40)]; // The main document gets most of the outline's space.
-  assertSnapshotCurrent(tabs, tabId, identity);
-  reads.push(...(await Promise.all(children.map((frame) => readSnapshotChild(context, frame, outline)))));
-  assertSnapshotCurrent(tabs, tabId, identity);
-  const frames = packSnapshot(reads, [main, ...children], { includeText, refs });
-  if (state.highlight && !refs.has(state.highlight.ref)) await state.developer.features.disposer('highlight')?.();
-  return { tabId, untrustedPageContent: true, frames, skippedFrames: candidates.length - frames.length };
-}
-
-async function readSnapshotChild({ browser, setTimer, clearTimer }, frame, outline) {
-  try {
-    if (!(await browser.hasAccess(new URL(frame.site)))) return undefined;
-    const read = await withBrowserDeadline(outline(frame, childElements), 'The frame did not answer.', {
-      milliseconds: frameReadMs,
-      setTimeout: setTimer,
-      clearTimeout: clearTimer,
-    });
-    // Tracking frames and empty adverts would otherwise crowd out a frame with a form.
-    return frame.embedded && !read.elements.length && !read.text ? undefined : read;
-  } catch {
-    // The frame navigated, closed, refused the script or did not answer, so the reply counts it as skipped.
-    return undefined;
-  }
-}
-
-function packSnapshot(reads, selected, { includeText, refs }) {
-  const budget = { remaining: snapshotBudget };
-  const frames = [];
-  for (const [index, read] of reads.entries()) {
-    const result = read && packSnapshotFrame(read, selected[index], { includeText, budget, refs });
-    if (result) frames.push(result);
-    if (frames.length === snapshotFrames) break;
-  }
-  return frames;
-}
-
-function assertSnapshotCurrent(tabs, tabId, { state, refs }) {
-  if (tabs.get(tabId) !== state || state.refs !== refs)
-    throw new BrowserToolError('The page changed during the snapshot.', toolFailures.navigation);
-}
-
-function selectSnapshotFrames(candidates, url) {
-  const main = candidates.find(
-    (frame) => frame.frameId === 0 && frame.documentLifecycle === 'active' && frame.documentId,
-  );
-  if (!main || new URL(main.url).href !== url.href)
-    throw new BrowserToolError('The page is still changing. Try a new snapshot.', toolFailures.navigation);
-  const root = { ...main, origin: url.origin, site: url.origin, embedded: false };
-  const children = candidates
-    .filter((frame) => frame !== main)
-    .map((frame) => childTarget(candidates, frame, root))
-    .filter(Boolean);
-  // The page's own frames come first when there are more frames than the outline can hold.
-  const foreign = ({ site }) => Number(site !== url.origin);
-  children.sort((a, b) => foreign(a) - foreign(b));
-  return { main: root, children };
-}
-
-function packSnapshotFrame(read, frame, { includeText, budget, refs }) {
-  const result = {
-    frameId: frame.frameId,
-    url: safeUrl(frame.url) || frame.url,
-    title: read.title,
-    elements: [],
-    omitted: read.omitted,
-  };
-  // The page's own text matters more than the text of any one frame.
-  if (includeText) result.text = read.text.slice(0, frame.frameId === 0 ? 1100 : 160);
-  budget.remaining -= encoder.encode(JSON.stringify(result)).length + 1;
-  if (budget.remaining < 0) return undefined;
-  for (const element of read.elements) {
-    const size = encoder.encode(JSON.stringify(element)).length + 1;
-    if (size > budget.remaining) {
-      result.omitted = true;
-      break;
-    }
-    budget.remaining -= size;
-    refs.set(element.ref, {
-      documentId: frame.documentId,
-      frameId: frame.frameId,
-      origin: frame.origin,
-      site: frame.site,
-      embedded: frame.embedded,
-      label: element.label,
-    });
-    result.elements.push(element);
-  }
-  return result;
-}
-
-// A short list keeps repeated controls useful without overcrowding the tool result.
-const findResults = 10;
+// The matches of one reply. The offset reaches the rest.
+const findResults = 50;
 // One nearby token can break a tie, but a smaller margin leaves the result for the caller to choose.
 const winningMargin = 2;
 
 export async function find(context, owner, { input }) {
-  const { tabId, query, pattern } = input;
+  const { tabId, query, pattern, offset = 0 } = input;
   const main = await documentScope(context, owner, tabId);
   const registry = main.references();
-  const operation = pattern ? { kind: 'pattern-find', pattern } : { kind: 'rank-find', query };
+  const search = pattern ? { kind: 'pattern-find', pattern } : { kind: 'rank-find', query };
+  // Every frame returns enough to fill the reply by itself, and one more to show that another reply follows.
+  const operation = { ...search, limit: offset + findResults + 1 };
   const read = await findMatches(context, owner, { main, registry, input, operation });
   await main.check();
   if (!pattern) read.matches.sort((a, b) => b.score - a.score);
-  const matches = read.matches.slice(0, findResults);
+  const matches = read.matches.slice(offset, offset + findResults);
+  const next = offset + findResults;
   for (const { ref, frameId, label } of matches) {
     const frame = read.targets.find((candidate) => candidate.frameId === frameId);
     if (ref) registry.set(ref, { ...frame, label, stable: true });
   }
-  const cut = Boolean(pattern) && read.matches.length > matches.length; // Each frame can fill the reply by itself.
-  const best = pattern ? undefined : clearWinner(matches);
-  return { tabId, untrustedPageContent: true, matches, ...(best && { best }), omitted: read.omitted || cut };
+  const best = pattern || offset ? undefined : clearWinner(matches);
+  return {
+    tabId,
+    untrustedPageContent: true,
+    matches,
+    ...(best && { best }),
+    omitted: read.omitted,
+    ...(read.matches.length > next && { nextOffset: next }),
+  };
 }
 
 function clearWinner([first, second]) {

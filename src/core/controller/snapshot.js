@@ -1,0 +1,180 @@
+import { BrowserToolError, toolFailures } from '../../protocol/errors.js';
+import { withBrowserDeadline } from '../browser-deadline.js';
+import { encodedSize } from '../bounded-text.js';
+import { safeUrl } from '../urls.js';
+import { childTarget } from './scopes.js';
+import { getShared } from './sessions.js';
+
+// The companion repeats the reply as text and structured content in one 256 KiB MCP message.
+const snapshotBudget = 64 * 1024;
+// The frames one reply reads at once. The cursor continues with the rest.
+const snapshotFrames = 50;
+// A reference ends in a number of at most three digits, so one read of a frame cannot pass 999.
+const mainElements = 500;
+const childElements = 200;
+// Page text beside the elements. browser_page_text pages through all of a longer page.
+const mainTextChars = 16_000;
+const childTextChars = 2_400;
+// One frame that is stalled or still loading must not hold up the outline of the rest of the page.
+const frameReadMs = 1000;
+
+export async function snapshot(context, owner, { input }) {
+  const { tabId, cursor } = input;
+  const { tabs, newId } = context;
+  const { state, url } = await getShared(context, owner, tabId);
+  const read = cursor ? continuedRead(state, cursor) : await startRead(context, { state, url, input });
+  const identity = { state, refs: read.refs };
+  assertSnapshotCurrent(tabs, tabId, identity);
+  const batch = read.queue.slice(0, snapshotFrames);
+  const pages = await readFrames(context, batch, { tabId, read, identity });
+  const { frames, rest, skipped } = packSnapshot(pages, batch, read);
+  const queue = [...rest, ...read.queue.slice(snapshotFrames)];
+  const nextCursor = queue.length ? `${newId()}:1` : undefined;
+  const skippedFrames = read.skipped + skipped;
+  state.snapshotRead = nextCursor && { ...read, token: nextCursor, queue, skipped: skippedFrames };
+  if (state.highlight && !read.refs.has(state.highlight.ref)) await state.developer.features.disposer('highlight')?.();
+  return { tabId, untrustedPageContent: true, frames, skippedFrames, ...(nextCursor && { nextCursor }) };
+}
+
+async function startRead({ browser, tabs }, { state, url, input: { tabId, includeText = false } }) {
+  const refs = new Map([...state.refs].filter(([, entry]) => entry.stable));
+  state.refs = refs;
+  const candidates = (await browser.frames(tabId)) ?? [];
+  const { main, children } = selectSnapshotFrames(candidates, url);
+  assertSnapshotCurrent(tabs, tabId, { state, refs });
+  const queue = [main, ...children].map((frame) => ({ frame }));
+  return { refs, includeText, queue, skipped: candidates.length - queue.length };
+}
+
+function continuedRead(state, cursor) {
+  const read = state.snapshotRead;
+  if (!read || read.token !== cursor || read.refs !== state.refs)
+    throw new Error('This snapshot expired. Take a new snapshot without a cursor.');
+  return { ...read, continued: true };
+}
+
+async function readFrames(context, batch, { tabId, read, identity }) {
+  const outline = ({ frame, offset = 0, sent }) =>
+    context.browser.runInPage(tabId, frame.documentId, {
+      kind: 'snapshot',
+      origin: frame.origin,
+      snapshotId: context.newId(),
+      includeText: read.includeText && !sent,
+      maxElements: frame.frameId === 0 ? mainElements : childElements,
+      textChars: frame.frameId === 0 ? mainTextChars : childTextChars,
+      // The page keeps the references of the earlier replies when it is given an offset.
+      ...(read.continued && { offset }),
+    });
+  const [first, ...others] = batch;
+  const head = first.frame.frameId === 0 ? [await outline(first)] : [];
+  assertSnapshotCurrent(context.tabs, tabId, identity);
+  const children = head.length ? others : batch;
+  const tail = await Promise.all(children.map((entry) => readSnapshotChild(context, entry, outline)));
+  assertSnapshotCurrent(context.tabs, tabId, identity);
+  return [...head, ...tail];
+}
+
+async function readSnapshotChild({ browser, setTimer, clearTimer }, entry, outline) {
+  const { frame, sent } = entry;
+  try {
+    if (!(await browser.hasAccess(new URL(frame.site)))) return undefined;
+    const read = await withBrowserDeadline(outline(entry), 'The frame did not answer.', {
+      milliseconds: frameReadMs,
+      setTimeout: setTimer,
+      clearTimeout: clearTimer,
+    });
+    // Tracking frames and empty adverts would otherwise crowd out a frame with a form.
+    return !sent && frame.embedded && !read.elements.length && !read.text ? undefined : read;
+  } catch {
+    // The frame navigated, closed, refused the script or did not answer, so the reply counts it as skipped.
+    return undefined;
+  }
+}
+
+function assertSnapshotCurrent(tabs, tabId, { state, refs }) {
+  if (tabs.get(tabId) !== state || state.refs !== refs)
+    throw new BrowserToolError('The page changed during the snapshot.', toolFailures.navigation);
+}
+
+function selectSnapshotFrames(candidates, url) {
+  const main = candidates.find(
+    (frame) => frame.frameId === 0 && frame.documentLifecycle === 'active' && frame.documentId,
+  );
+  if (!main || new URL(main.url).href !== url.href)
+    throw new BrowserToolError('The page is still changing. Try a new snapshot.', toolFailures.navigation);
+  const root = { ...main, origin: url.origin, site: url.origin, embedded: false };
+  const children = candidates
+    .filter((frame) => frame !== main)
+    .map((frame) => childTarget(candidates, frame, root))
+    .filter(Boolean);
+  // The page's own frames come first when one reply cannot hold them all.
+  const foreign = ({ site }) => Number(site !== url.origin);
+  children.sort((a, b) => foreign(a) - foreign(b));
+  return { main: root, children };
+}
+
+function packSnapshot(reads, batch, { includeText, refs }) {
+  const page = { remaining: snapshotBudget, frames: [], elements: 0 };
+  const rest = [];
+  let skipped = 0;
+  for (const [index, read] of reads.entries()) {
+    if (!read) skipped += 1;
+    else {
+      const left = packSnapshotFrame(page, read, { ...batch[index], includeText, refs });
+      if (left) rest.push(left);
+    }
+  }
+  return { frames: page.frames, rest, skipped };
+}
+
+// Adds what fits of one frame and returns what is left of it for the next reply.
+function packSnapshotFrame(page, read, { frame, offset = 0, sent = false, includeText, refs }) {
+  const result = {
+    frameId: frame.frameId,
+    url: safeUrl(frame.url) || frame.url,
+    title: read.title,
+    elements: [],
+    omitted: read.omitted,
+  };
+  if (includeText && !sent) result.text = read.text.slice(0, frame.frameId === 0 ? mainTextChars : childTextChars);
+  const size = encodedSize(result) + 1;
+  if (size > page.remaining && page.frames.length) return { frame, offset, sent };
+  page.remaining -= size;
+  page.frames.push(result);
+  const taken = packElements(page, read.elements, { frame, refs, result });
+  result.omitted = read.omitted || taken < read.elements.length;
+  return result.omitted ? { frame, offset: offset + taken, sent: true } : undefined;
+}
+
+function packElements(page, elements, { frame, refs, result }) {
+  let taken = 0;
+  for (const found of elements) {
+    // Every reply takes at least one element, so the cursor always moves forward.
+    const element = page.elements ? found : fitOptions(found, snapshotBudget / 2);
+    const size = encodedSize(element) + 1;
+    if (size > page.remaining && page.elements) break;
+    page.remaining -= size;
+    page.elements += 1;
+    taken += 1;
+    refs.set(element.ref, {
+      documentId: frame.documentId,
+      frameId: frame.frameId,
+      origin: frame.origin,
+      site: frame.site,
+      embedded: frame.embedded,
+      label: element.label,
+    });
+    result.elements.push(element);
+  }
+  return taken;
+}
+
+// A dropdown with thousands of choices would not fit in any reply, so it keeps as many as half a reply holds.
+function fitOptions(element, bytes) {
+  let kept = element;
+  while (kept.options?.length && encodedSize(kept) > bytes) {
+    const options = kept.options.slice(0, Math.floor(kept.options.length / 2));
+    kept = { ...element, options, moreOptions: element.options.length - options.length };
+  }
+  return kept;
+}

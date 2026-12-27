@@ -594,26 +594,30 @@ test('pattern find reads a line across inline elements and reports named element
   assert.ok(terms[0].ref);
 });
 
-test('pattern find stops at the result limit and reports an incomplete scan', (t) => {
-  const items = Array.from({ length: 12 }, (_, index) => `<p>Item ${index}</p>`).join('');
+test('pattern find returns matches up to the number asked for', (t) => {
+  const items = Array.from({ length: 60 }, (_, index) => `<p>Item ${index}</p>`).join('');
   const { read } = treePage(t, items);
-  const capped = read({ kind: 'pattern-find', pattern: 'Item' });
-  assert.equal(capped.matches.length, 10);
-  assert.equal(capped.omitted, true);
-  const last = read({ kind: 'pattern-find', pattern: '^Item (?!0)' });
-  assert.equal(last.matches.length, 10);
-  assert.equal(last.omitted, true, 'a match on the last line past the limit is reported as omitted');
+  assert.equal(read({ kind: 'pattern-find', pattern: 'Item' }).matches.length, 51, 'one more than a reply holds');
+  assert.equal(read({ kind: 'pattern-find', pattern: 'Item', limit: 101 }).matches.length, 60);
+  assert.equal(read({ kind: 'pattern-find', pattern: '^Item (?!0)', limit: 59 }).matches.length, 59);
   assert.deepEqual(read({ kind: 'pattern-find', pattern: 'Missing' }), { title: '', matches: [], omitted: false });
 });
 
-test('pattern find bounds the visited nodes and text nodes it scans', (t) => {
-  const { read } = treePage(t, `<p>${'<span>word</span>'.repeat(1801)}</p>`);
-  assert.equal(read({ kind: 'pattern-find', pattern: 'absent' }).omitted, true);
+test('pattern and ranked find read past any number of nodes', (t) => {
+  const { read } = treePage(t, `<p>${'<span>word </span>'.repeat(1801)}</p>${'<i></i>'.repeat(12_001)}<p>Needle</p>`);
+  const found = read({ kind: 'pattern-find', pattern: 'Needle' });
+  assert.deepEqual([found.matches.map(({ text }) => text), found.omitted], [['Needle'], false]);
+  const ranked = read({ kind: 'rank-find', query: 'Needle', snapshotId: 'whole' });
+  assert.deepEqual([ranked.matches.map(({ text }) => text), ranked.omitted], [['Needle'], false]);
 });
 
-test('pattern find bounds very large element scans', (t) => {
-  const { read } = treePage(t, '<i></i>'.repeat(12_001));
-  assert.equal(read({ kind: 'pattern-find', pattern: 'absent' }).omitted, true);
+test('find takes a new reference prefix after 999 matches', (t) => {
+  const { read } = treePage(t, '<button>Go</button>'.repeat(1001));
+  const { matches } = read({ kind: 'rank-find', query: 'Go', snapshotId: 'bulk', limit: 1001 });
+  assert.equal(matches.length, 1001);
+  assert.equal(matches[998].ref, 'bulk:999');
+  assert.match(matches[999].ref, /^[0-9a-f-]{36}:1$/);
+  assert.match(matches[1000].ref, /^[0-9a-f-]{36}:2$/);
 });
 
 const wait = (read, query, options) => read({ kind: 'wait-probe', query, ...options });

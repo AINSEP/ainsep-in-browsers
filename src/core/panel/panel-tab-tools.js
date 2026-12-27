@@ -1,4 +1,5 @@
 import { setPanelText, t } from './panel-copy.js';
+import { wholeOutline } from '../outline-pages.js';
 
 // One extension message holds at most 64 MiB, so a larger selection travels in pieces. A multiple of four keeps
 // each base64 piece whole.
@@ -78,7 +79,9 @@ function bindInspect({ $, document, send, readView, saveSnapshot, notice }) {
     inspecting = true;
     notice();
     try {
-      const { frames, skippedFrames } = await send('call', { name: 'browser_snapshot', args: { tabId } });
+      const { frames, skippedFrames } = await wholeOutline((more) =>
+        send('call', { name: 'browser_snapshot', args: { tabId, ...more } }),
+      );
       const view = readView();
       if (!matchesSnapshot(view?.active, active) || view.active.owner !== view.panel) return;
       const rows = frames.flatMap((frame) => frame.elements);

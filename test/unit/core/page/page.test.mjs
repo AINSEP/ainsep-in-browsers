@@ -436,48 +436,78 @@ test('ref reads suppress unsupported link destinations and submit controls honor
   );
 });
 
-test('structured extraction uses referenced headings, table captions, and per-field byte budgets', (t) => {
-  const long = 'a'.repeat(160);
+test('structured extraction uses referenced headings and table captions and pages rows by part', (t) => {
+  const long = 'a'.repeat(500);
+  const cell = 'x'.repeat(500);
   const { run } = domPage(
     t,
     `
     <span id="heading-label">Referenced heading</span><h2 aria-labelledby="heading-label">Fallback heading</h2>
-    ${Array.from({ length: 5 }, (_, index) => `<h2>${index}${long}</h2>`).join('')}
-    <a href="/${'a'.repeat(190)}">${long}</a><a href="/${'b'.repeat(190)}">${long}</a>
+    <h2>${long}</h2><a href="/${long}">${long}</a>
     <table hidden><caption>Inventory</caption></table>
     <table></table>
     <span id="table-label">Different table</span><table aria-labelledby="table-label"></table>
-    <table><caption>Inventory</caption><tbody><tr>
-      ${`<td>${'x'.repeat(120)}</td>`.repeat(81)}
-    </tr></tbody></table>
+    <table><caption>Inventory</caption><tbody>${`<tr>${`<td>${cell}</td>`.repeat(9)}</tr>`.repeat(12)}</tbody></table>
   `,
   );
   const rows = { name: 'rows', kind: 'table', match: 'inventory' };
+  const row = Array(9).fill(cell);
   assert.deepEqual(
     run('extract', { fields: [rows] }),
-    { fields: { rows: [Array(8).fill('x'.repeat(120))] }, omitted: ['rows'] },
-    'skips hidden and nonmatching tables and keeps at most eight visible cells per row',
+    {
+      fields: { rows: Array(7).fill(row) },
+      omitted: ['rows'],
+      omissions: { rows: [{ reason: 'limit', count: 5, next: 7 }] },
+    },
+    'skips hidden and nonmatching tables and returns whole rows until the reply is full',
+  );
+  assert.deepEqual(run('extract', { fields: [{ ...rows, start: 7 }] }), {
+    fields: { rows: Array(5).fill(row) },
+    omitted: [],
+  });
+  const fields = [
+    { name: 'sections', kind: 'headings' },
+    { name: 'links', kind: 'links' },
+  ];
+  assert.deepEqual(run('extract', { fields }), {
+    fields: {
+      sections: [
+        { text: 'Referenced heading', level: 2 },
+        { text: long, level: 2 },
+      ],
+      links: [{ text: long, path: `/${long}` }],
+    },
+    omitted: [],
+  });
+});
+
+test('extraction cuts one very long name or cell and reports it', (t) => {
+  const huge = 'y'.repeat(10_001);
+  const shown = 'y'.repeat(10_000);
+  const { run } = domPage(
+    t,
+    `<h2>${huge}</h2><a href="/a">${huge}</a><table><tbody><tr><td>${huge}</td></tr></tbody></table>`,
   );
   const fields = [
     { name: 'sections', kind: 'headings' },
     { name: 'links', kind: 'links' },
-    rows,
-    ...['one', 'two', 'three'].map((name) => ({ name, kind: 'title' })),
+    { name: 'rows', kind: 'table' },
   ];
-  const result = run('extract', { fields });
-  assert.deepEqual(
-    result.fields.sections[0],
-    { text: 'Referenced heading', level: 2 },
-    'reads the referenced heading label',
-  );
-  assert.equal(result.fields.sections.length, 4, 'stops when another whole heading would exceed the byte budget');
-  assert.deepEqual(
-    result.fields.links,
-    [{ text: long, path: `/${'a'.repeat(190)}` }],
-    'retains only links that fit in the allotted bytes',
-  );
-  assert.deepEqual(result.fields.rows, [], 'omits an entire over-budget table row');
-  assert.deepEqual(result.omitted, ['sections', 'links', 'rows'], 'reports all fields cut short during extraction');
+  const cut = [{ reason: 'truncated', count: 1 }];
+  assert.deepEqual(run('extract', { fields }), {
+    fields: { sections: [{ text: shown, level: 2 }], links: [{ text: shown, path: '/a' }], rows: [[shown]] },
+    omitted: ['sections', 'links', 'rows'],
+    omissions: { sections: cut, links: cut, rows: cut },
+  });
+});
+
+test('a long paragraph is returned in parts that join back to the same text', (t) => {
+  const words = 'word '.repeat(2000).trim();
+  const { run } = domPage(t, `<p>${words}</p><p>${'x'.repeat(9000)}</p>`);
+  const { fields, omitted } = run('extract', { fields: [{ name: 'report', kind: 'text' }] });
+  const unbroken = [4000, 4000, 1000].map((length) => 'x'.repeat(length)).join(' ');
+  assert.equal(fields.report, `${words} ${unbroken}`);
+  assert.deepEqual(omitted, []);
 });
 
 const orders = `
@@ -680,37 +710,28 @@ test('record text splits where the page shows a new line, whatever the element i
 test('a long record list continues from the reported position and always advances', (t) => {
   const total = 30;
   const long = 'x'.repeat(2100);
-  const page = domPage(t, `<ol>${`<li>${long}</li>`.repeat(total)}</ol><p>${long}</p><div id="many"></div>`);
+  const page = domPage(t, `<ol>${`<li>${long}</li>`.repeat(total)}</ol><p>${long}</p><b>${'z'.repeat(10_001)}</b>`);
   const request = { item: 'li', columns: [{ name: 'text' }] };
   const first = readRecords(page, request);
   const count = first.rows.length;
   assert.ok(count > 1 && count < total);
-  assert.equal(first.rows[0].text.length, 2000);
+  assert.equal(first.rows[0].text.length, 2100);
   assert.deepEqual(first.omitted, ['rows']);
-  assert.deepEqual(first.omissions, [
-    { column: 'text', reason: 'truncated', records: Array.from({ length: count }, (_, index) => index) },
-    { reason: 'limit', count: total - count, next: count },
-  ]);
+  assert.deepEqual(first.omissions, [{ reason: 'limit', count: total - count, next: count }]);
   const rest = readRecords(page, { ...request, start: count });
   assert.equal(rest.rows.length, total - count);
   assert.deepEqual(rest.omitted, []);
   assert.deepEqual(readRecords(page, { ...request, start: total + 1 }).rows, []);
   const wide = Array.from({ length: 25 }, (_, index) => ({ name: `text${index}` }));
+  const whole = readRecords(page, { item: 'p', columns: wide });
   assert.deepEqual(
-    readRecords(page, { item: 'p', columns: wide }),
-    { rows: [], omitted: ['rows'], omissions: [{ reason: 'limit', count: 1, next: 1 }] },
-    'a record that is larger than a whole reply is stepped over',
+    [whole.rows.length, whole.omitted, whole.omissions],
+    [1, [], []],
+    'a record that is larger than a whole reply still comes back',
   );
-  const item = page.document.createElement('p');
-  item.textContent = 'Found';
-  const nodes = [item, ...Array(50_000).fill(page.document.createComment(''))];
-  Object.defineProperty(page.get('many'), 'childNodes', { value: nodes });
-  page.get('many').append(item);
-  assert.deepEqual(readRecords(page, { within: '#many', item: 'p', columns: [{ name: 'text' }] }), {
-    rows: [{ text: 'Found' }],
-    omitted: ['rows'],
-    omissions: [{ reason: 'scan-limit' }],
-  });
+  const cut = readRecords(page, { item: 'b', columns: [{ name: 'text' }] });
+  assert.equal(cut.rows[0].text.length, 10_000);
+  assert.deepEqual(cut.omissions, [{ column: 'text', reason: 'truncated', records: [0] }]);
 });
 
 test('records do not take space from other fields', (t) => {
@@ -1891,12 +1912,18 @@ test('page reads omit sensitive descendants from control labels and keep eligibl
   assert.doesNotMatch(run('read-text').text, /private label|Omit textarea body/u);
 });
 
-test('text extraction stops scanning when its field has filled', (t) => {
-  const paragraphs = Array.from({ length: 16 }, (_, number) => `<p>Report ${number} ${'words '.repeat(50)}</p>`);
+test('a long text field continues from the reported part until it has every part', (t) => {
+  const paragraphs = Array.from({ length: 150 }, (_, number) => `<p>Report ${number} ${'words '.repeat(50)}</p>`);
   const { run } = domPage(t, `<article>${paragraphs.join('')}</article>`);
-  const result = run('extract', { fields: [{ name: 'report', kind: 'text' }] });
-  assert.ok(result.omitted.includes('report'), JSON.stringify(result));
-  assert.doesNotMatch(result.fields.report, /Report 15/u);
+  const read = (start) => run('extract', { fields: [{ name: 'report', kind: 'text', start }] });
+  const first = read();
+  assert.deepEqual(first.omitted, ['report']);
+  const [{ next, count }] = first.omissions.report;
+  assert.equal(next + count, paragraphs.length);
+  assert.doesNotMatch(first.fields.report, /Report 149 /u);
+  const rest = read(next);
+  assert.deepEqual(rest.omitted, []);
+  assert.match(rest.fields.report, /Report 149 words/u);
 });
 
 test('closed labels classify sensitive fields for refs, style reads and typed actions', (t) => {
