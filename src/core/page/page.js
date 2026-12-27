@@ -639,12 +639,15 @@ export function operateOnDocument(operation) {
     };
   }
 
+  function scanLimits(queryLength, whole) {
+    if (whole) return { scanLength: Infinity, nodeLimit: Infinity, textLimit: Infinity };
+    // Include enough of each node to search for a long query while keeping wait probes bounded. Repeated probes
+    // must yield quickly even when the requested text is absent.
+    return { scanLength: Math.max(1800, queryLength), nodeLimit: 12_000, textLimit: 1800 };
+  }
+
   function scanTextMatches({ append, full, root, queryLength, whole }) {
-    // Include enough of each node to search for a long query while keeping wait probes bounded.
-    const scanLength = whole ? Infinity : Math.max(1800, queryLength);
-    // Repeated wait probes must yield quickly even when the requested text is absent.
-    const nodeLimit = whole ? Infinity : 12_000;
-    const textLimit = whole ? Infinity : 1800;
+    const { scanLength, nodeLimit, textLimit } = scanLimits(queryLength, whole);
     const lines = textLines(({ parts }) => {
       // Joined numbers, such as a row of page links, can read as one private number, so try each piece first.
       // Join without a space because "#<b>1</b>" reads as "#1".

@@ -25,18 +25,22 @@ async function focusedDocument(browser, scope, frameId) {
   return { documentId: frame.documentId, origin: source.origin };
 }
 
+function assertTypable({ sensitive, editable }, key) {
+  if (sensitive && key !== 'Enter') throw new Error('Complete this sensitive action manually.');
+  if (!key && editable === false) throw new Error('Focus a writable text field before inserting text.');
+}
+
 function keyboardVerifier(browser, scope) {
   return async function verify(press, frameId = 0) {
     const { documentId, origin } = await focusedDocument(browser, scope, frameId);
     const key = press?.key;
     if (key && !press.printable && key !== 'Enter') return documentId;
-    const { sensitive, editable } = await browser.runInPage(scope.tabId, documentId, {
+    const focus = await browser.runInPage(scope.tabId, documentId, {
       kind: 'focus-sensitive',
       origin,
       ...((key === 'Enter' || key === 'Space') && { key }),
     });
-    if (sensitive && key !== 'Enter') throw new Error('Complete this sensitive action manually.');
-    if (!key && editable === false) throw new Error('Focus a writable text field before inserting text.');
+    assertTypable(focus, key);
     return documentId;
   };
 }

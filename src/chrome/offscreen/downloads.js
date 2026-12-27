@@ -23,6 +23,7 @@ function expire(id) {
   return setTimeout(() => release(id), lifetimeMs);
 }
 
+/** @param {LocalFileMessage} message */
 function openFile({ id, mimeType, bytes }) {
   files.set(id, { mimeType, bytes, chunks: [], written: 0, timer: expire(id) });
   return {};

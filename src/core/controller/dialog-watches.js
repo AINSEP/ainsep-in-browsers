@@ -1,6 +1,6 @@
 // A leave prompt can still appear during a provisional load. Both ways to start a watch serialize access to the
 // adapter's tab slot, and a watch lasts as long as the tab share unless it was opened only for a leave prompt.
-function startWatch(dialogs, scope, { open, onOpen }) {
+function startWatch(dialogs, scope, { open, onOpen = undefined }) {
   const { tabId, features, signal } = scope;
   let opened = false;
   return features
