@@ -372,3 +372,19 @@ test('an active response can outlast the previous absolute deadline', async (t) 
   }));
   assert.equal(history.at(-1).content, 'Finished');
 });
+
+test('the output ceiling falls back when an endpoint reports none or has no model list', async () => {
+  const lookups = [() => response({}), () => new Response('', { status: 404 })];
+  for (const lookup of lookups) {
+    const ceilings = [];
+    await runAssistant(input({
+      config: { provider: 'anthropic', model: 'fixture', key: 'fixture-key' },
+      async fetcher(_url, init) {
+        if (!init.method) return lookup();
+        ceilings.push(JSON.parse(init.body).max_tokens);
+        return response({ content: [{ type: 'text', text: 'Done' }] });
+      },
+    }));
+    assert.deepEqual(ceilings, [64_000]);
+  }
+});

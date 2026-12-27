@@ -78,9 +78,11 @@ const adapters = {
     headers: (key) => ({ 'x-api-key': key, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' }),
     // The Messages API requires max_tokens, and thinking counts toward it, so ask for all the model can write.
     async limits({ request, url }, { config, signal }) {
+      // A custom endpoint may not serve the model list, and the chat must still work through it.
       const info = await request(new URL(`/v1/models/${encodeURIComponent(config.model)}`, url), {
         headers: this.headers(config.key), signal, redirect: 'error', credentials: 'omit',
-      });
+      }).catch(() => ({}));
+      signal?.throwIfAborted();
       return { max_tokens: info.max_tokens ?? unreportedMaxTokens };
     },
     body: (model, messages, browserTools) => ({
