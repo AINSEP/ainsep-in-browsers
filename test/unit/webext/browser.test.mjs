@@ -153,6 +153,19 @@ test('the shared browser adapter stops early for a file of another kind', async 
   }
 });
 
+test('a file of a private tab is never read with the sign-ins of the normal profile', async (t) => {
+  const executeScript = async () => {
+    throw new Error('This page cannot be scripted');
+  };
+  const api = { tabs: { get: async () => ({ incognito: true }) }, scripting: { executeScript } };
+  const { readFile } = createWebExtensionBrowser(api);
+  const fetchFile = t.mock.method(globalThis, 'fetch', async () => new Response(Uint8Array.of(7)));
+  const accepts = { otherTypes: /^text/, startBytes: 1, start: () => true };
+  const file = await readFile('https://site.test/file', { maxBytes: 9, accepts, tabId: 5 });
+  assert.deepEqual(file, Uint8Array.of(7));
+  assert.equal(fetchFile.mock.calls[0].arguments[1].credentials, 'omit');
+});
+
 test('file access follows the browser setting and open web pages get the context menu listener', async (t) => {
   const contains = t.mock.fn(async () => true);
   const query = t.mock.fn(async () => [{ id: 1 }, { id: 2, discarded: true }, { id: 3 }]);

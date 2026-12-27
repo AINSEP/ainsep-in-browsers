@@ -439,3 +439,27 @@ test('host-permitted embedded references support reads without a write grant', a
   state.frames = [root];
   await assert.rejects(call('browser_wait', { ref: childRef }), /no longer active/);
 });
+
+test('an element that no longer fits after another frame waits for the next reply', async (t) => {
+  const { browser, call } = await controllerFixture(t);
+  // The two labels together are longer than one reply, and each alone fits.
+  browser.runInPage = async (_id, documentId) => ({
+    title: documentId,
+    elements: [{ ref: documentId === 'root' ? ref : childRef, label: 'x'.repeat(150_000) }],
+    omitted: false,
+  });
+  const first = await call('browser_snapshot', { includeText: false });
+  assert.deepEqual(
+    first.frames.map((frame) => [frame.elements.length, frame.omitted]),
+    [
+      [1, false],
+      [0, true],
+    ],
+  );
+  const rest = await call('browser_snapshot', { cursor: first.nextCursor });
+  assert.deepEqual(
+    rest.frames.map((frame) => frame.elements[0].ref),
+    [childRef],
+  );
+  assert.equal(rest.nextCursor, undefined);
+});

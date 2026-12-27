@@ -437,7 +437,8 @@ test('the recorder skips secret fields and records payment and ordinary clicks',
   const ordinary = actionButton('Open details', ['Open']);
   const recorded = [];
   const runtime = { async sendMessage(message) { recorded.push(message); throw new Error('Recorder disconnected'); } };
-  const operate = pageFixture(t, [manual, sensitive, ordinary], {
+  const shownSecret = new PageInput('text', { 'aria-label': 'Password' });
+  const operate = pageFixture(t, [manual, sensitive, ordinary, shownSecret], {
     Element: PageElement, __ainsepRecorder: undefined,
     browser: { runtime }, chrome: { runtime },
   });
@@ -446,6 +447,8 @@ test('the recorder skips secret fields and records payment and ordinary clicks',
   operate('record-start', { recordingId: 'workflow' });
   const click = (target) => listeners.get('click')({ isTrusted: true, composedPath: () => [target] });
   click(sensitive);
+  // A password shown as plain text reports changes, and the recorder still leaves it out.
+  listeners.get('change')({ isTrusted: true, composedPath: () => [shownSecret] });
   assert.deepEqual(recorded, []);
   click(manual);
   click(ordinary);
@@ -487,6 +490,23 @@ test('screenshot points check both actionable ancestors and the hit element', (t
   assert.deepEqual(point(), { label: 'Details', role: 'control', x: 5, y: 5 });
   hit.childNodes[0].nodeValue = 'Pay now';
   asksFirst(point());
+  document.elementFromPoint = () => null;
+  assert.deepEqual(point(), { error: 'The screenshot point has no visible target.' });
+});
+
+test('screenshot points ask for a payment control that only wraps the hit element', (t) => {
+  const hit = new PageElement('span', { attrs: { 'aria-label': 'Details' }, children: ['Save'] });
+  const card = new PageElement('div', {
+    attrs: { 'aria-label': 'Pay now' },
+    matches: ['[draggable=true]'],
+    children: [hit],
+  });
+  globals(t, { __ainsepPicture: { id: 'picture', geometry: [100, 100, 0, 0] } });
+  const operate = inputPage(t, [card], hit);
+  const point = (approved) => operate('picture-point', { pictureId: 'picture', point: { x: 5, y: 5 }, approved });
+  const refused = point();
+  asksFirst(refused);
+  assert.equal(point([refused.error.slice(approvalMarker.length)]).label, 'Pay now');
 });
 
 test('native Enter rechecks the default submit caption before sending any key', async (t) => {
@@ -1411,6 +1431,10 @@ test('a chooser upload fills the tagged input with the direct upload rules', (t)
   assert.deepEqual(events, ['remove', 'input', 'change'], 'an inserted input is taken out before it is filled');
   second.attrs['data-ainsep-file-chooser'] = 'token';
   assert.equal(fill({ files: [{ ...files[0], name: 'note.png', mimeType: 'image/png' }] }).dispatched, true);
+  second.attrs['data-ainsep-file-chooser'] = 'token';
+  assert.deepEqual(fill({ files: [files[0], files[0]] }), {
+    error: 'Choose a file input that accepts this number of files.',
+  });
 });
 
 test('select actions dispatch the unique enabled option and report the live selection', (t) => {
@@ -1815,6 +1839,7 @@ test('a viewport picture stays ready on a changing page until it scrolls', (t) =
 test('an invalidated full-page capture stays invalid and closes if it is never finished', (t) => {
   const { operate, window, viewport, observers, timers } = capturePage(t);
   const phase = (phase) => operate('mask', { fullPage: { phase, id: 'full' } });
+  assert.match(phase('finish').error, /page shifted/, 'a capture that never started cannot finish');
   phase('start');
   globalThis.scrollY = 5;
   window.dispatchEvent(new Event('scroll'));

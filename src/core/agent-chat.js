@@ -10,7 +10,8 @@ function queueable(message) {
   return fitsInbox(message.id, [{ ...message, text: partRoom }]) ? message : { ...message, url: null };
 }
 
-// The longest start of the text that fits one reply, ending between characters.
+// The longest start of the text that fits one reply. JSON escapes half of a surrogate pair as more bytes than the
+// whole pair takes, so the search never ends inside one.
 function firstPart(id, message) {
   const { text, part = 1 } = message;
   const head = (length) => ({ ...message, text: text.slice(0, length), part, moreText: true });
@@ -21,8 +22,6 @@ function firstPart(id, message) {
     if (fitsInbox(id, [head(middle)])) lower = middle;
     else upper = middle - 1;
   }
-  // A code point above the BMP uses two UTF-16 units. Cut before the pair if the endpoint falls inside it.
-  if (text.codePointAt(lower - 1) > 0xffff) lower--;
   return head(lower);
 }
 

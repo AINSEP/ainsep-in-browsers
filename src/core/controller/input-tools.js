@@ -32,7 +32,7 @@ function assertTypable({ sensitive, editable }, key) {
 }
 
 // Chords that write into the focused field as typing does: paste, undo, redo and Shift+Insert.
-const insertsText = ({ key, modifiers = [] }) =>
+const insertsText = ({ key, modifiers }) =>
   (/^[vyz]$/iu.test(key) && modifiers.some((name) => name === 'Control' || name === 'Meta')) ||
   (key === 'Insert' && modifiers.includes('Shift'));
 

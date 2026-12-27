@@ -301,6 +301,13 @@ test('a point in a frame of another site is mapped through nested, scaled and un
   Object.defineProperty(shadowed, 'contentWindow', { value: { parent: document.defaultView } });
   document.elementFromPoint = () => shadowed;
   assert.equal(probe().frame.path, null, 'a frame its parent does not list has no path');
+
+  root.innerHTML = '<iframe></iframe>';
+  const detached = root.querySelector('iframe');
+  Object.defineProperty(detached, 'contentDocument', { value: null });
+  Object.defineProperty(detached, 'contentWindow', { value: null });
+  document.elementFromPoint = () => detached;
+  assert.equal(probe().frame.path, null, 'a frame without a window has no path');
 });
 
 test('page probes skip the indicator host and everything below it', (t) => {
