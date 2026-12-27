@@ -264,6 +264,7 @@
   "scheduleHourly": "Cada hora",
   "scheduleDaily": "Diariamente",
   "scheduleWeekly": "Semanalmente",
+  "scheduleCustom": "Personalizado",
   "recordingActions": {
     "one": "Grabando · {count} acción",
     "many": "Grabando · {count} acciones",
@@ -275,6 +276,7 @@
     "other": "{count} acciones"
   },
   "scheduleFor": "Programación de {name}",
+  "scheduleMinutesFor": "Minutos entre ejecuciones de {name}",
   "schedule": "Programación",
   "checkNow": "Revisar ahora",
   "runWorkflow": "Ejecutar flujo",
@@ -445,7 +447,7 @@
   "theSitePermissionWasRevoked": "Se revocó el permiso del sitio.",
   "anotherWorkflowWasActive": "Había otro flujo activo.",
   "thePageRedirectedAwayFromTheSaved": "La página redirigió fuera de la dirección guardada.",
-  "chooseHourlyDailyOrWeekly": "Elige cada hora, diariamente o semanalmente.",
+  "enterWholeMinutes": "Introduce un número entero de minutos.",
   "theWorkflowWasRemoved": "Se eliminó el flujo.",
   "companionSetup": "Perfil y configuración",
   "disconnect": "Desconectar",

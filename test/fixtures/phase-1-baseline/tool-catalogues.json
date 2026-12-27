@@ -1061,7 +1061,7 @@
     },
     {
       "name": "browser_shortcuts",
-      "description": "List saved prompts and workflows with their latest saved outcomes, save a prompt or workflow, edit a shortcut, delete it or run it. Running a prompt returns its saved instructions for you to follow. Running a recorded workflow uses a shared tab and any supplied input values. Create and schedule read-only page checks or record a workflow alongside the sidebar.",
+      "description": "List saved prompts and workflows with their latest saved outcomes, save a prompt or workflow, edit a shortcut, delete it or run it. Running a prompt returns its saved instructions for you to follow. Running a recorded workflow uses a shared tab and any supplied input values. Create read-only page checks, schedule a check or workflow every given number of minutes (0 removes the schedule), or record a workflow alongside the sidebar.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1093,7 +1093,7 @@
           },
           "minutes": {
             "type": "integer",
-            "enum": [0, 60, 1440, 10080]
+            "minimum": 0
           },
           "offset": {
             "type": "integer",
@@ -3915,7 +3915,7 @@
     },
     {
       "name": "browser_shortcuts",
-      "description": "List saved prompts and workflows with their latest saved outcomes, save a prompt or workflow, edit a shortcut, delete it or run it. Running a prompt returns its saved instructions for you to follow. Running a recorded workflow uses a shared tab and any supplied input values. Create and schedule read-only page checks or record a workflow alongside the sidebar.",
+      "description": "List saved prompts and workflows with their latest saved outcomes, save a prompt or workflow, edit a shortcut, delete it or run it. Running a prompt returns its saved instructions for you to follow. Running a recorded workflow uses a shared tab and any supplied input values. Create read-only page checks, schedule a check or workflow every given number of minutes (0 removes the schedule), or record a workflow alongside the sidebar.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -3947,7 +3947,7 @@
           },
           "minutes": {
             "type": "integer",
-            "enum": [0, 60, 1440, 10080]
+            "minimum": 0
           },
           "offset": {
             "type": "integer",

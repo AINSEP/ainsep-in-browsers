@@ -1134,6 +1134,9 @@ li {
   align-items: center;
   gap: var(--ainsep-space-2);
 }
+#workflow-settings .schedule-field input {
+  grid-column: -2 / -1;
+}
 .workflow-status {
   color: var(--ainsep-text);
 }

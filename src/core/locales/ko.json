@@ -248,6 +248,7 @@
   "scheduleHourly": "매시간",
   "scheduleDaily": "매일",
   "scheduleWeekly": "매주",
+  "scheduleCustom": "맞춤설정",
   "recordingActions": {
     "other": "녹화 중 · 동작 {count}개"
   },
@@ -255,6 +256,7 @@
     "other": "동작 {count}개"
   },
   "scheduleFor": "{name} 예약",
+  "scheduleMinutesFor": "{name} 실행 간격(분)",
   "schedule": "예약",
   "checkNow": "지금 확인",
   "runWorkflow": "워크플로 실행",
@@ -419,7 +421,7 @@
   "theSitePermissionWasRevoked": "사이트 권한이 취소되었어요.",
   "anotherWorkflowWasActive": "다른 워크플로가 실행 중이었어요.",
   "thePageRedirectedAwayFromTheSaved": "페이지가 저장된 주소에서 다른 곳으로 리디렉션되었어요.",
-  "chooseHourlyDailyOrWeekly": "매시간, 매일 또는 매주 중에서 선택하세요.",
+  "enterWholeMinutes": "분을 정수로 입력하세요.",
   "theWorkflowWasRemoved": "워크플로가 삭제되었어요.",
   "companionSetup": "프로필 및 설정",
   "disconnect": "연결 해제",

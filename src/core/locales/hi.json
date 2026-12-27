@@ -256,6 +256,7 @@
   "scheduleHourly": "हर घंटे",
   "scheduleDaily": "रोज़ाना",
   "scheduleWeekly": "साप्ताहिक",
+  "scheduleCustom": "कस्टम",
   "recordingActions": {
     "one": "रिकॉर्डिंग · {count} एक्शन",
     "other": "रिकॉर्डिंग · {count} एक्शन्स"
@@ -265,6 +266,7 @@
     "other": "{count} एक्शन्स"
   },
   "scheduleFor": "{name} के लिए शेड्यूल",
+  "scheduleMinutesFor": "{name} के रन के बीच के मिनट",
   "schedule": "शेड्यूल",
   "checkNow": "अभी जाँचें",
   "runWorkflow": "वर्कफ़्लो चलाएँ",
@@ -432,7 +434,7 @@
   "theSitePermissionWasRevoked": "साइट की अनुमति रद्द कर दी गई।",
   "anotherWorkflowWasActive": "कोई अन्य वर्कफ़्लो सक्रिय था।",
   "thePageRedirectedAwayFromTheSaved": "पेज सेव किए गए पते से दूसरी जगह रीडायरेक्ट हो गया।",
-  "chooseHourlyDailyOrWeekly": "हर घंटे, रोज़ाना या साप्ताहिक चुनें।",
+  "enterWholeMinutes": "मिनटों की पूर्ण संख्या डालें।",
   "theWorkflowWasRemoved": "वर्कफ़्लो हटा दिया गया।",
   "companionSetup": "प्रोफ़ाइल और सेटअप",
   "disconnect": "डिस्कनेक्ट करें",

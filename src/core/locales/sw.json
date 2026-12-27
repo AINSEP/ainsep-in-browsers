@@ -256,6 +256,7 @@
   "scheduleHourly": "Kila saa",
   "scheduleDaily": "Kila siku",
   "scheduleWeekly": "Kila wiki",
+  "scheduleCustom": "Maalum",
   "recordingActions": {
     "one": "Inarekodi · kitendo {count}",
     "other": "Inarekodi · vitendo {count}"
@@ -265,6 +266,7 @@
     "other": "Vitendo {count}"
   },
   "scheduleFor": "Ratiba ya {name}",
+  "scheduleMinutesFor": "Dakika kati ya kila uendeshaji wa {name}",
   "schedule": "Ratiba",
   "checkNow": "Kagua sasa",
   "runWorkflow": "Endesha mtiririko wa kazi",
@@ -432,7 +434,7 @@
   "theSitePermissionWasRevoked": "Ruhusa ya tovuti ilibatilishwa.",
   "anotherWorkflowWasActive": "Mtiririko mwingine wa kazi ulikuwa unaendeshwa.",
   "thePageRedirectedAwayFromTheSaved": "Ukurasa ulielekezwa mbali na anwani iliyohifadhiwa.",
-  "chooseHourlyDailyOrWeekly": "Chagua kila saa, kila siku au kila wiki.",
+  "enterWholeMinutes": "Weka idadi kamili ya dakika.",
   "theWorkflowWasRemoved": "Mtiririko wa kazi uliondolewa.",
   "companionSetup": "Wasifu na usanidi",
   "disconnect": "Tenganisha",

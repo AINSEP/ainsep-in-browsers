@@ -256,6 +256,7 @@
   "scheduleHourly": "Hourly",
   "scheduleDaily": "Daily",
   "scheduleWeekly": "Weekly",
+  "scheduleCustom": "Custom",
   "recordingActions": {
     "one": "Recording · {count} action",
     "other": "Recording · {count} actions"
@@ -265,6 +266,7 @@
     "other": "{count} actions"
   },
   "scheduleFor": "Schedule for {name}",
+  "scheduleMinutesFor": "Minutes between runs of {name}",
   "schedule": "Schedule",
   "checkNow": "Check now",
   "runWorkflow": "Run workflow",
@@ -432,7 +434,7 @@
   "theSitePermissionWasRevoked": "The site permission was revoked.",
   "anotherWorkflowWasActive": "Another workflow was active.",
   "thePageRedirectedAwayFromTheSaved": "The page redirected away from the saved address.",
-  "chooseHourlyDailyOrWeekly": "Choose hourly, daily or weekly.",
+  "enterWholeMinutes": "Enter a whole number of minutes.",
   "theWorkflowWasRemoved": "The workflow was removed.",
   "companionSetup": "Profile and setup",
   "disconnect": "Disconnect",

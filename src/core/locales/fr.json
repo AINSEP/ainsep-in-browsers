@@ -264,6 +264,7 @@
   "scheduleHourly": "Toutes les heures",
   "scheduleDaily": "Tous les jours",
   "scheduleWeekly": "Toutes les semaines",
+  "scheduleCustom": "Personnalisée",
   "recordingActions": {
     "one": "Enregistrement · {count} action",
     "many": "Enregistrement · {count} actions",
@@ -275,6 +276,7 @@
     "other": "{count} actions"
   },
   "scheduleFor": "Planification pour {name}",
+  "scheduleMinutesFor": "Minutes entre deux exécutions de {name}",
   "schedule": "Planification",
   "checkNow": "Vérifier maintenant",
   "runWorkflow": "Exécuter le workflow",
@@ -445,7 +447,7 @@
   "theSitePermissionWasRevoked": "L’autorisation du site a été révoquée.",
   "anotherWorkflowWasActive": "Un autre workflow était actif.",
   "thePageRedirectedAwayFromTheSaved": "La page a redirigé en dehors de l’adresse enregistrée.",
-  "chooseHourlyDailyOrWeekly": "Choisissez toutes les heures, tous les jours ou toutes les semaines.",
+  "enterWholeMinutes": "Saisissez un nombre entier de minutes.",
   "theWorkflowWasRemoved": "Le workflow a été supprimé.",
   "companionSetup": "Profil et configuration",
   "disconnect": "Déconnecter",

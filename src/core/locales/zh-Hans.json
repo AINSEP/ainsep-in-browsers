@@ -248,6 +248,7 @@
   "scheduleHourly": "每小时",
   "scheduleDaily": "每天",
   "scheduleWeekly": "每周",
+  "scheduleCustom": "自定义",
   "recordingActions": {
     "other": "正在录制 · {count} 个操作"
   },
@@ -255,6 +256,7 @@
     "other": "{count} 个操作"
   },
   "scheduleFor": "{name} 的定时计划",
+  "scheduleMinutesFor": "{name} 的运行间隔（分钟）",
   "schedule": "定时计划",
   "checkNow": "立即检查",
   "runWorkflow": "运行工作流",
@@ -419,7 +421,7 @@
   "theSitePermissionWasRevoked": "该站点权限已被撤销。",
   "anotherWorkflowWasActive": "当前有另一个工作流正在运行。",
   "thePageRedirectedAwayFromTheSaved": "页面已重定向离开已保存的地址。",
-  "chooseHourlyDailyOrWeekly": "请选择每小时、每天或每周。",
+  "enterWholeMinutes": "请输入整数分钟数。",
   "theWorkflowWasRemoved": "该工作流已被移除。",
   "companionSetup": "配置与设置",
   "disconnect": "断开连接",
