@@ -265,12 +265,49 @@ test('coordinate input checks the hit in a same-origin frame without refusing fr
   assert.deepEqual(probe(), sensitive);
   assert.deepEqual(hit.mock.calls.at(-1).arguments, [7, 13]);
   // A frame the walk does not enter is named, so that the controller can check the same point inside it.
-  const inside = { ...point, frame: { path: [0], point: { x: 7, y: 13 } } };
+  const inside = { ...point, frame: { path: [0], point: { x: 7, y: 13 }, pays: false } };
   frame.style.transform = 'rotate(15deg)';
   assert.deepEqual(probe(), inside);
   Object.defineProperty(frame, 'contentDocument', { value: null });
   assert.deepEqual(probe(), inside);
   assert.equal(hit.mock.callCount(), 2);
+});
+
+test('a frame says that it takes a payment by its label or its address', (t) => {
+  const { document, get, run } = domPage(t, '<iframe id="frame"></iframe>');
+  const frame = get('frame');
+  Object.defineProperty(frame, 'contentDocument', { value: null });
+  document.elementFromPoint = () => frame;
+  const pays = (attributes) => {
+    for (const name of ['title', 'aria-label', 'name', 'src']) frame.removeAttribute(name);
+    for (const [name, value] of Object.entries(attributes)) frame.setAttribute(name, value);
+    return run('coordinate-point', { point: { x: 1, y: 1 } }).frame.pays;
+  };
+  const payments = [
+    { title: 'Secure payment input frame' },
+    { 'aria-label': 'Pay now' },
+    { name: 'paypal-buttons' },
+    { src: 'https://checkout.example/session' },
+    { src: 'https://shop.example/pay/42' },
+  ];
+  for (const attributes of payments) assert.equal(pays(attributes), true, JSON.stringify(attributes));
+  const others = [
+    {},
+    { title: 'Display advert' },
+    { src: 'https://player.example/embed?back=/checkout' },
+    { src: 'data:text/html,<p>Checkout</p>' },
+  ];
+  for (const attributes of others) assert.equal(pays(attributes), false, JSON.stringify(attributes));
+});
+
+test('inside the frame of another site a secret field takes a click', (t) => {
+  const { document, get, run } = domPage(t, '<input id="secret" type="password"><button id="pay">Pay now</button>');
+  const point = { x: 1, y: 1 };
+  document.elementFromPoint = () => get('secret');
+  assert.deepEqual(run('coordinate-point', { point }), { error: 'Complete this sensitive action manually.' });
+  assert.deepEqual(run('coordinate-point', { point, framed: true }), point);
+  document.elementFromPoint = () => get('pay');
+  assert.match(run('coordinate-point', { point, framed: true }).error, /^approval-needed:/);
 });
 
 test('a point in a frame of another site is mapped through nested, scaled and unlisted frames', (t) => {

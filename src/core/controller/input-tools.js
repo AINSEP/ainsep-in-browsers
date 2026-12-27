@@ -75,7 +75,7 @@ export async function keyboardInput(context, owner, { input: { tabId, keys, text
   try {
     const options = { tabId, signal, check, opening, verify };
     const receipt = keys
-      ? await nativeInput.keys({ ...options, keys, repeat })
+      ? await nativeInput.keys({ ...options, keys, repeat, pressed: browser.spendApproval })
       : await typeOrInsert(nativeInput, options, { text, pacing });
     record(context, 'activityKeyboard', { origin });
     return { tabId, action: keys ? 'keys' : 'text', ...receipt };

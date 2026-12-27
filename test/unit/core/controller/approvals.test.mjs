@@ -100,7 +100,47 @@ test('a tool action reads and writes the shared fields of the controller itself'
   scoped.nextGroupOrdinal++;
   context.paused = true;
   assert.deepEqual([context.nextGroupOrdinal, scoped.paused], [2, true]);
-  assert.equal(approvalScope(scoped, owner, { input: { tabId }, signal: undefined }), scoped);
+  const inner = approvalScope(scoped, owner, { input: { tabId }, signal: undefined });
+  assert.notEqual(inner.browser, scoped.browser, 'a step of a batch asks for itself');
+  assert.equal(inner.unscopedBrowser, context.browser);
+});
+
+test('one approval covers one press, so each repeat of a paying key asks again', async (t) => {
+  const page = guardedPage();
+  const sent = t.mock.fn();
+  async function keys({ verify, pressed, repeat }) {
+    for (let press = 0; press < repeat; press++) {
+      await verify({ key: 'Enter', printable: false, modifiers: [] });
+      sent();
+      pressed();
+    }
+    return { dispatched: true };
+  }
+  const { controller, call, panel } = await controllerFixture(t, {
+    nativeInput: { keys, insertText: t.mock.fn() },
+    browser: { runInPage: page.run },
+  });
+  const running = call('browser_keyboard', { keys: 'Enter', repeat: 3 });
+  for (let paid = 0; paid < 3; paid++) {
+    const [card] = await approvals(panel);
+    assert.equal(sent.mock.callCount(), paid, 'the press waits for its own card');
+    controller.finishApproval(card.id, true);
+  }
+  await running;
+  assert.equal(sent.mock.callCount(), 3);
+});
+
+test('two paying steps of one batch raise two cards', async (t) => {
+  const { controller, panel, keys } = await keyboardFixture(t);
+  const step = { name: 'browser_keyboard', arguments: { tabId, keys: 'Enter' } };
+  const running = controller.call(owner, 'browser_batch', { args: { steps: [step, step] } });
+  const [first] = await approvals(panel);
+  controller.finishApproval(first.id, true);
+  const [second] = await approvals(panel);
+  assert.notEqual(second.id, first.id);
+  controller.finishApproval(second.id, true);
+  await running;
+  assert.equal(keys.mock.callCount(), 2);
 });
 
 test('the test-side helper answers every card a test raises', async (t) => {

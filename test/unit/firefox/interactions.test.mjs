@@ -288,8 +288,10 @@ test('key sequences repeat and mark command shortcuts, and text is inserted as o
     ...Array(4).fill({ target: { tag: 'input', label: '' }, presses: 1, canceled: 0, emulated: ['selectAll'] }),
     { target: {}, inserted: false },
   ]);
-  const keys = await input.keys({ tabId, check, keys: 'ctrl+a meta+z', repeat: 2 });
-  assert.deepEqual([keys.presses, keys.canceled, keys.emulated], [4, 0, ['selectAll']]);
+  let pressed = 0;
+  const spend = () => pressed++;
+  const keys = await input.keys({ tabId, check, keys: 'ctrl+a meta+z', repeat: 2, pressed: spend });
+  assert.deepEqual([keys.presses, keys.canceled, keys.emulated, pressed], [4, 0, ['selectAll'], 4]);
   const presses = calls.flatMap(({ operation }) => operation.presses);
   assert.deepEqual(
     presses.map(({ key, command, ctrl, meta, text }) => [key, command, ctrl, meta, text]),

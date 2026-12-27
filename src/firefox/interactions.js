@@ -352,6 +352,7 @@ async function keySequence(api, presses, options) {
         presses: [syntheticPress(press)],
         beforeFrame: checkFocus(options, press),
       });
+      options.pressed?.();
       result.target ??= step.target;
       result.presses++;
       result.canceled += step.canceled;

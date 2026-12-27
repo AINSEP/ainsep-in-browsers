@@ -7,7 +7,7 @@ const point = { x: 10, y: 15 };
 const local = { x: 2, y: 3 };
 const pay = 'approval-needed:["Pay now",""]';
 const manual = 'Complete this sensitive action manually.';
-const unchecked = 'Click inside an embedded frame that AINSEP could not check for a payment';
+const unchecked = 'Click inside an embedded payment frame that AINSEP could not check';
 const masked = {
   width: 100,
   height: 100,
@@ -40,7 +40,7 @@ async function keys({ verify }) {
 }
 
 // The main page cannot look into its frame, so `inside` answers for the frame's own document.
-async function framedPage(t, inside) {
+async function framedPage(t, inside, { pays = false } = {}) {
   const insertText = async () => ({ dispatched: true });
   const env = await controllerFixture(t, {
     capture: { screenshot: async () => masked },
@@ -51,7 +51,8 @@ async function framedPage(t, inside) {
     env.state.reads.push({ documentId, ...operation });
     if (documentId === env.child.documentId) return inside(operation);
     if (operation.kind === 'focus-sensitive') return { sensitive: false, editable: null, frame: { path: [0] } };
-    return { ...operation.point, frame: { path: [0], point: local } };
+    const path = [operation.point.x < 100 ? 0 : 1];
+    return { ...operation.point, frame: { path, point: local, pays } };
   };
   return env;
 }
@@ -70,6 +71,7 @@ test('a click on a pay button inside a frame of another site waits for its card'
     kind: 'coordinate-point',
     origin: otherOrigin,
     point: local,
+    framed: true,
   });
 });
 
@@ -85,25 +87,42 @@ test('a screenshot click inside a frame raises the same card, and a hover does n
   await assert.rejects(clicked, /declined/);
 });
 
-test('a secret field inside a frame is refused, while scrolling over the frame stays free', async (t) => {
-  const env = await framedPage(t, () => {
-    throw pageError(manual);
-  });
-  await assert.rejects(env.call('browser_mouse', { action: 'click', point }), { message: manual });
+const unreachable = () => {
+  throw new Error('Cannot access contents of the page.');
+};
+
+test('a click inside a frame goes through, and scrolling over the frame does not look inside', async (t) => {
+  const env = await framedPage(t, (operation) => operation.point);
+  assert.equal((await env.call('browser_mouse', { action: 'click', point })).dispatched, true);
+  const reads = insideReads(env).length;
   const scrolled = await env.call('browser_mouse', { action: 'scroll', point, direction: 'down' });
   assert.equal(scrolled.dispatched, true);
-  assert.equal(insideReads(env).length, 1);
+  assert.equal(insideReads(env).length, reads);
 });
 
-test('a frame that cannot be checked leaves one card for the whole action', async (t) => {
-  const env = await framedPage(t, () => {
-    throw new Error('Cannot access contents of the page.');
-  });
+test('a frame that cannot be checked and says nothing of payment raises no card', async (t) => {
+  const env = await framedPage(t, unreachable);
+  assert.equal((await env.call('browser_mouse', { action: 'click', point })).dispatched, true);
+});
+
+test('a payment frame that cannot be checked leaves one card for the whole action', async (t) => {
+  const env = await framedPage(t, unreachable, { pays: true });
   const dragged = env.call('browser_mouse', { action: 'drag', point, end: { x: 20, y: 25 } });
   const [card] = await approvals(env.panel);
   assert.deepEqual([card.description, card.origin], [unchecked, origin]);
   env.controller.finishApproval(card.id, true);
   assert.equal((await dragged).dispatched, true);
+});
+
+test('a drag that ends in another frame is checked there after the first card', async (t) => {
+  const env = await framedPage(t, unreachable, { pays: true });
+  const dragged = env.call('browser_mouse', { action: 'drag', point, end: { x: 200, y: 25 } });
+  const [first] = await approvals(env.panel);
+  env.controller.finishApproval(first.id, true);
+  const [second] = await approvals(env.panel);
+  assert.equal(second.description, unchecked);
+  env.controller.finishApproval(second.id, false);
+  await assert.rejects(dragged, /declined/);
 });
 
 test('typing and pasting into a secret field of a focused frame are refused', async (t) => {

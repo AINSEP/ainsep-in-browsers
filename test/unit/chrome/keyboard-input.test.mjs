@@ -151,6 +151,13 @@ test('a repeated sequence presses every key on each pass', async () => {
   assert.match((await single.keys({ keys: 'ArrowDown' })).observed, /received the key press\./);
 });
 
+test('each finished press is reported, so an approval given for it is spent', async () => {
+  const { events, keys } = fixture();
+  const sent = [];
+  await keys({ keys: 'Enter', repeat: 3, pressed: () => sent.push(keyEvents(events).length) });
+  assert.deepEqual(sent, [2, 4, 6]);
+});
+
 for (const token of ['ctrl+Foo', 'hyper+a', 'ctrl+', '+a', 'constructor']) {
   test(`the unsupported token ${token} is rejected before any input`, async () => {
     const { events, keys } = fixture();

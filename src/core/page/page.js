@@ -2148,10 +2148,12 @@ export function operateOnDocument(operation) {
   }
 
   function coordinateTargetError(hit) {
+    // Inside another site's frame only a payment stops a click; see core/controller/embedded-frames.js.
+    const check = (el) => actionError(actionTarget(el), operation.framed);
     for (let el = hit; el; el = composedParent(el)) {
       if (el !== hit && !el.matches(pointerControls)) continue;
       const control = el.localName === 'label' && el.control;
-      const error = actionError(actionTarget(el)) || (control && actionError(actionTarget(control)));
+      const error = check(el) || (control && check(control));
       if (error) return error;
     }
   }
@@ -2193,11 +2195,23 @@ export function operateOnDocument(operation) {
     };
   }
 
+  // What a person can read about a frame that may not be checkable: its own label, and the address it loads.
+  function frameTakesPayment(frame) {
+    const label = ['title', 'aria-label', 'name'].map((name) => frame.getAttribute(name) ?? '').join(' ');
+    const source = frame.getAttribute('src') ?? frame.getAttribute('data') ?? '';
+    // A data: address is the frame's content, and a query often only names the page to return to.
+    const address = source.startsWith('data:') ? '' : source.split(/[?#]/)[0];
+    // Letters are refused on both sides, so words such as "display" do not count.
+    const payment = /(?<![a-z])(pay|payments?|paypal|checkout|purchase|buy now|place order|send money)(?![a-z])/i;
+    return payment.test(label) || payment.test(address);
+  }
+
   // A frame the walk did not enter is checked from inside, at the same point in its own viewport.
   /** @param {{hit?: any, x?: any, y?: any}} reached */
   function frameAtPoint({ hit, x, y }) {
     if (!hit?.matches(embeddedFrame)) return {};
-    return { frame: { path: framePath(hit.contentWindow), point: pointInFrame(hit, { x, y }) } };
+    const frame = { path: framePath(hit.contentWindow), point: pointInFrame(hit, { x, y }) };
+    return { frame: { ...frame, pays: frameTakesPayment(hit) } };
   }
 
   // Follows a viewport point into frames of the same origin and checks what it reaches at each level.

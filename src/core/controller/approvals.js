@@ -85,8 +85,7 @@ const approvalKey = (error, approved) => {
 };
 
 /** The browser port for one tool action: it asks the person, then repeats the refused page operation. */
-function approvingBrowser(context, request) {
-  const { browser } = context;
+function approvingBrowser(context, request, browser) {
   const approved = [];
   const run = async (operation, invoke) => {
     for (;;) {
@@ -103,14 +102,16 @@ function approvingBrowser(context, request) {
   return Object.assign(Object.create(browser), {
     runInPage: (tabId, documentId, operation) => run(operation, (next) => browser.runInPage(tabId, documentId, next)),
     fillField: (tabId, documentId, operation) => run(operation, (next) => browser.fillField(tabId, documentId, next)),
+    // One approval covers one payment, so input that presses again drops it and the person is asked anew.
+    spendApproval: () => approved.splice(0),
   });
 }
 
-/** Scopes approvals to one tool action. A tool that dispatches inner tools shares its scope with them. */
+/** Scopes approvals to one tool action. Each step of a batch asks for itself, because each step can pay again. */
 export function approvalScope(context, owner, { input, signal }) {
-  if (context.approvalScoped) return context;
+  const unscopedBrowser = context.unscopedBrowser ?? context.browser;
   const request = { owner, tabId: input.tabId, signal };
-  const scoped = { browser: approvingBrowser(context, request), approvalScoped: true };
+  const scoped = { browser: approvingBrowser(context, request, unscopedBrowser), unscopedBrowser };
   // A Proxy reads fields such as `paused` live, and unlike a child object it lets a tool's writes, such as the next
   // group number, reach the controller.
   return new Proxy(context, {

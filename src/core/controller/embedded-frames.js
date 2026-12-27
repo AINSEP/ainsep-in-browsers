@@ -6,7 +6,7 @@ import { childTarget } from './scopes.js';
 // Chrome reports at most ten frames in a chain, so a page cannot keep the walk going.
 const frameDepth = 10;
 /** @typedef {{frameId: number, documentId?: string, origin?: string}} FrameTarget */
-const uncheckedFrame = 'Click inside an embedded frame that AINSEP could not check for a payment';
+const uncheckedFrame = 'Click inside an embedded payment frame that AINSEP could not check';
 
 async function indexInParent(browser, tabId, { documentId, origin }) {
   try {
@@ -59,8 +59,10 @@ export async function inEmbeddedFrames(browser, main, { found, from = 0, operati
   let result = found;
   for (let depth = 0; result?.frame && depth < frameDepth; depth++) {
     const { path } = result.frame;
+    // Built first, so the caller hears about every frame on the way, including one that cannot be reached.
+    const next = operation(result.frame);
     parent = path ? await descend(tree, parent, path) : undefined;
-    result = parent && (await probeInside(tree, parent, operation(result.frame)));
+    result = parent && (await probeInside(tree, parent, next));
   }
   return result?.frame ? undefined : result;
 }
@@ -73,25 +75,33 @@ const pageTarget = (found) => {
 
 /**
  * Wraps a point check for one tool action. When a click lands in a frame the page could not look into, the point is
- * checked inside it: a pay button raises its card and a secret field is refused. A frame the extension cannot reach
- * leaves the decision to the person.
+ * checked inside it, where a pay button raises its card. A frame the extension cannot reach raises a card only when
+ * its label or address says it takes a payment.
  */
 export function pointThroughFrames(context, { owner, scope, signal, clicks }, probe) {
   const { tabId, origin } = scope;
-  let accepted = false;
-  const operation = ({ point }) => ({ kind: 'coordinate-point', point });
+  // The unreachable frames already approved. A drag that ends in another frame is checked and asked about again.
+  const accepted = new Set();
 
-  async function inspect(found) {
-    if (accepted || (await inEmbeddedFrames(context.browser, scope, { found, operation }))) return;
+  async function inspect(found, point) {
+    let pays = false;
+    const operation = (frame) => {
+      pays ||= frame.pays === true;
+      // A click types and reads nothing, so a secret field in the frame is not a reason to refuse it.
+      return { kind: 'coordinate-point', point: frame.point, framed: true };
+    };
+    if ((await inEmbeddedFrames(context.browser, scope, { found, operation })) || !pays) return;
+    const frame = JSON.stringify(found.frame.path ?? point);
+    if (accepted.has(frame)) return;
     await confirmAction(context, { owner, tabId, origin, description: uncheckedFrame, signal });
-    accepted = true;
+    accepted.add(frame);
   }
 
   return async function resolve(point) {
     const found = await probe(point);
     if (!found?.frame) return found;
     if (!clicks) return pageTarget(found);
-    await inspect(found);
+    await inspect(found, point);
     // A card may have waited long enough for the screen to change, so the page is read again.
     return pageTarget(await probe(point));
   };
