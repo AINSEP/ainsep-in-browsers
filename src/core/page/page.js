@@ -230,7 +230,7 @@ export function operateOnDocument(operation) {
     return maxChars === Infinity ? Infinity : 5_000;
   }
 
-  function readLabel(el, options = {}) {
+  function readLabel(el, options) {
     return labelDetails(el, { ...options, read: true }).text;
   }
 

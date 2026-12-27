@@ -5,6 +5,7 @@ import { acquireDebugger } from '../../../src/chrome/debugger-lease.js';
 import { createDialogTracker } from '../../../src/chrome/dialogs.js';
 import { createInteractionDriver } from '../../../src/chrome/interactions.js';
 import { createController } from '../../../src/core/controller/index.js';
+import { userWasActive } from '../../../src/core/page/user-activation.js';
 
 const origin = 'https://fixture.test';
 const tabId = 7;
@@ -579,4 +580,35 @@ test('a page that never answers Page.disable cannot hold up the end of its watch
   t.mock.timers.tick(500);
   await stopped;
   assert.deepEqual(calls.at(-1), ['detach', { tabId }]);
+});
+
+const leaving = () => ({ ...scope, documentId: 'doc', pageSignal: new AbortController().signal });
+
+test('leaving a page watches for its prompt only when the page was used', async (t) => {
+  const { tracker, state } = fixture();
+  t.after(() => tracker.stop(tabId));
+  let injection;
+  state.used = (request) => { injection = request; return false; };
+  await tracker.watchLeaving(leaving());
+  assert.deepEqual(injection, { target: { tabId, documentIds: ['doc'] }, func: userWasActive });
+  assert.equal(tracker.status(tabId).watching, false);
+  state.used = () => true;
+  await tracker.watchLeaving(leaving());
+  assert.equal(tracker.status(tabId).watching, true);
+});
+
+test('a page that never answers does not hold up leaving it', { timeout: 3_000 }, async () => {
+  const timers = [];
+  const cleared = [];
+  const { tracker, state, calls } = fixture({
+    setTimeout: (run, milliseconds) => timers.push({ run, milliseconds }),
+    clearTimeout: (timer) => cleared.push(timer),
+  });
+  state.used = () => new Promise(() => {});
+  const left = tracker.watchLeaving(leaving());
+  assert.equal(timers[0].milliseconds, 1000);
+  timers[0].run();
+  await assert.rejects(left, { message: 'The page did not answer before it was left.' });
+  assert.deepEqual(cleared, [1]);
+  assert.deepEqual(calls, []);
 });

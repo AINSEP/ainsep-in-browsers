@@ -31,6 +31,14 @@ test('large upload files are staged on the document in pieces before the action'
   );
 });
 
+test('a file named without its bytes goes to the page in one call', async (t) => {
+  const executeScript = t.mock.fn(async () => [{ documentId: 'doc', result: { label: 'Attach' } }]);
+  const adapter = createWebExtensionBrowser({ scripting: { executeScript } });
+  const operation = { kind: 'inspect', files: [{ name: 'notes.txt', mimeType: 'text/plain' }] };
+  assert.deepEqual(await adapter.runInPage(7, 'doc', operation), { label: 'Attach' });
+  assert.equal(executeScript.mock.callCount(), 1);
+});
+
 test('the shared browser adapter returns original frame data when constructed without options', async (t) => {
   const frames = [{ frameId: 0, documentId: 'doc', documentLifecycle: 'active' }];
   const getAllFrames = t.mock.fn(async () => frames);

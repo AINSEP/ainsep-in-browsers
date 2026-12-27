@@ -133,7 +133,7 @@ function packSnapshot(reads, batch, { includeText, refs }) {
 function packSnapshotFrame(page, read, { frame, offset = 0, optionFrom: from = 0, sent = false, includeText, refs }) {
   const result = {
     frameId: frame.frameId,
-    url: safeUrl(frame.url) || frame.url,
+    url: safeUrl(frame.url),
     title: read.title,
     elements: [],
     omitted: read.omitted,
