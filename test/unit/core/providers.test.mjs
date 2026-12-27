@@ -402,7 +402,7 @@ test('a history the provider refuses as too large is shortened and sent again', 
       history: Array.from({ length: 8 }, () => exchange('x'.repeat(50_000))).flat(),
       async fetcher(_url, { body }) {
         sizes.push(body.length);
-        if (sizes.length === 1) return new Response('', { status: 400 });
+        if (sizes.length === 1) return new Response('{"error":{"code":"context_length_exceeded"}}', { status: 400 });
         return response({ choices: [{ message: { content: 'Done.' } }] });
       },
     }),
@@ -416,15 +416,25 @@ test('a refusal that shortening cannot fix is reported', async () => {
   // Tool arguments are never shortened, so this turn stays the same size.
   const call = { id: 'a', type: 'function', function: { name: 'browser_type', arguments: 'x'.repeat(200_000) } };
   const messages = [...exchange('Type.'), { role: 'assistant', content: null, tool_calls: [call] }];
-  for (const [status, extra] of [
+  for (const [status, extra, reason = ''] of [
     [401, { history }],
-    [400, { prompt: 'x'.repeat(200_000) }],
+    [400, { prompt: 'x'.repeat(200_000) }, 'prompt is too long'],
     [413, { resume: { messages } }],
   ]) {
     let calls = 0;
-    const fetcher = async () => (calls++, new Response('', { status }));
+    const fetcher = async () => (calls++, new Response(reason, { status }));
     await assert.rejects(runAssistant(input({ ...extra, fetcher })), { message: new RegExp(`HTTP ${status}`) });
     // A 200,000-byte prompt takes two halvings to reach the smallest size worth retrying.
     assert.ok(calls <= 3);
+  }
+});
+
+test('a refusal for another reason leaves the history whole', async () => {
+  for (const reason of ['', '{"error":{"message":"max_tokens is too large"}}', 'Unknown tool schema.']) {
+    let calls = 0;
+    const history = exchange('x'.repeat(200_000));
+    const fetcher = async () => (calls++, new Response(reason, { status: 400 }));
+    await assert.rejects(runAssistant(input({ history, fetcher })), /HTTP 400/);
+    assert.equal(calls, 1, reason);
   }
 });

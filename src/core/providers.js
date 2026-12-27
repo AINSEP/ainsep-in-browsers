@@ -81,7 +81,7 @@ const adapters = {
     // The Messages API requires max_tokens, and thinking counts toward it, so ask for all the model can write.
     async limits({ request, url }, { config, signal }) {
       // A custom endpoint may not serve the model list, and the chat must still work through it.
-      const info = await request(new URL(`/v1/models/${encodeURIComponent(config.model)}`, url), {
+      const info = await request(new URL(`models/${encodeURIComponent(config.model)}`, url), {
         headers: this.headers(config.key), signal, redirect: 'error', credentials: 'omit',
       }).catch(() => ({}));
       signal?.throwIfAborted();
@@ -248,8 +248,7 @@ function assistantCursor(adapter, options) {
   return resume ?? { messages: [...history, adapter.user(prompt)] };
 }
 
-// A saved history can be longer than a small model reads. Providers answer that with one of these two statuses.
-const refusedSize = /HTTP (?:400|413)\)/;
+// A saved history can be longer than a small model reads. The request marks a refusal for that reason as too large.
 // A history this small fits any current model, so a refusal then has another cause.
 const smallestRetryBytes = 100_000;
 
@@ -259,7 +258,7 @@ async function requestReply(context, options, cursor) {
       return await modelRequest(context, options, cursor.messages);
     } catch (error) {
       const bytes = encodedSize(cursor.messages);
-      if (!refusedSize.test(error.message) || bytes <= smallestRetryBytes) throw error;
+      if (!error.tooLarge || bytes <= smallestRetryBytes) throw error;
       const shorter = trimMessages(cursor.messages, Math.floor(bytes / 2));
       if (encodedSize(shorter) >= bytes) throw error;
       cursor.messages = shorter;

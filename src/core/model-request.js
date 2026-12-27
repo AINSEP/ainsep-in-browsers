@@ -44,6 +44,17 @@ function parseReply(text) {
   }
 }
 
+// How providers word a refusal of a request that is longer than the model reads.
+const tooLongReason =
+  /context.{0,20}(?:length|window|size|limit)|(?:prompt|input|request|messages?) (?:(?:is|are) )?too (?:long|large)|too many tokens|token (?:count|limit).{0,60}exceed|exceed.{0,60}(?:token|context)|request_too_large/i;
+
+// Only whether the request was too long is taken from the body, which can echo credentials.
+async function refusal(response, touch) {
+  const error = new Error(`Model request failed (HTTP ${response.status}). Check the model and credentials.`);
+  const reason = response.status === 400 ? await readBody(response, touch).catch(() => '') : '';
+  return Object.assign(error, { tooLarge: response.status === 413 || tooLongReason.test(reason) });
+}
+
 /** @typedef {RequestInit & { signal: AbortSignal }} ModelRequestInit */
 /** @typedef {(url: URL, init: ModelRequestInit) => Promise<any>} RequestModel */
 
@@ -61,8 +72,7 @@ export async function requestModel(
   const signal = AbortSignal.any([init.signal, idle.signal]);
   try {
     const response = await fetchResponse(fetcher, url, { ...init, signal });
-    if (!response.ok)
-      throw new Error(`Model request failed (HTTP ${response.status}). Check the model and credentials.`);
+    if (!response.ok) throw await refusal(response, idle.touch);
     idle.touch();
     const body = await readBody(response, idle.touch).catch(() => {
       signal.throwIfAborted();
