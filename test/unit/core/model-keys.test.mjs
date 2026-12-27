@@ -105,7 +105,6 @@ test('entry details are checked before anything is stored', async () => {
   for (const [fields, message] of [
     [{ name: ' ' }, 'Enter a name for this key.'],
     [{ name: undefined }, 'Enter a name for this key.'],
-    [{ name: 'n'.repeat(61) }, 'Enter a name for this key.'],
     [{ provider: 'other' }, 'Choose a model provider.'],
     [{ model: undefined }, 'Enter a model ID.'],
     [{ provider: 'openai', endpoint: undefined }, /Invalid URL/],
@@ -114,6 +113,8 @@ test('entry details are checked before anything is stored', async () => {
     await assert.rejects(keys.save({ ...sampleEntry, ...fields }), { message });
   }
   assert.equal(secrets.items.size, 0);
+  await keys.save({ ...sampleEntry, name: 'n'.repeat(500), model: 'm'.repeat(500) });
+  assert.equal((await keys.list()).entries[0].name.length, 500, 'a long name and model ID are kept');
 });
 
 test('the default follows a removal and the removed key leaves the Keychain', async () => {

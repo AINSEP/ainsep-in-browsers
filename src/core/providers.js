@@ -13,7 +13,7 @@ export const providerDefaults = {
 
 export function providerUrl(provider, endpoint, model) {
   if (!Object.hasOwn(providerDefaults, provider)) throw new Error('Choose a model provider.');
-  if (!model?.trim() || model.length > 150) throw new Error('Enter a model ID.');
+  if (!model?.trim()) throw new Error('Enter a model ID.');
   const url = new URL(provider === 'openai' ? endpoint : providerDefaults[provider]);
   assertProviderEndpoint(url);
   if (provider === 'gemini') {
