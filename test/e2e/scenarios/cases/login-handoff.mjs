@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { assertOutcome, assertToolError } from './helpers.mjs';
+import { assertOutcome, assertToolError, handoffPending } from './helpers.mjs';
 
 export const loginHandoff = {
   id: 'login-handoff',
@@ -32,10 +32,7 @@ export const loginHandoff = {
     );
     assert.equal(cardButtons, 'Continue,Enable alerts', 'the card offers desktop alerts while they are off');
     const waiting = mcp.call('browser_handoff', { tabId, action: 'wait' });
-    assertToolError(
-      await mcp.callRaw('browser_snapshot', { tabId }),
-      'The tab is waiting for you to resume it in the sidebar. Use browser_handoff wait to continue after takeover, or resume to end a handoff you requested.',
-    );
+    assertToolError(await mcp.callRaw('browser_snapshot', { tabId }), handoffPending);
     await page.click('#signed-in');
     assert.deepEqual(await waiting, { tabId, status: 'ready' });
     await assertOutcome(mcp, { name: 'browser_page_text', args: { tabId } }, ({ text }) =>

@@ -264,6 +264,31 @@ const crossSiteForm = `<title>AINSEP cross-site form fixture</title>
     document.querySelector('#outside').src = outside.href;
   </script>`;
 
+// A checkout on one site with a long product list above a sandboxed card form from another site.
+const sandboxedCheckout = `<title>AINSEP sandboxed checkout fixture</title>
+  <h1>Large checkout</h1><output id="saved">Waiting</output>
+  <ul id="items"></ul>
+  <iframe id="card" title="Card form" sandbox="allow-scripts allow-forms" style="width: 500px; height: 300px"></iframe>
+  <script>
+    // More controls than one read of a frame returns, and far more than a small outline holds.
+    document.querySelector('#items').innerHTML = Array.from({ length: 600 }, (_, index) =>
+      '<li><button>Add catalogue item number ' + (index + 1) + ' to the basket</button></li>').join('');
+    addEventListener('message', ({ data }) => { document.querySelector('#saved').textContent = data; });
+    const inside = new URL('/sandboxed-card', location.href);
+    inside.hostname = '127.0.0.1';
+    document.querySelector('#card').src = inside.href;
+  </script>`;
+
+const sandboxedCardForm = `<title>AINSEP sandboxed card fixture</title>
+  <label>Delivery note <input id="note"></label>
+  <label>Card number <input autocomplete="cc-number"></label>
+  <button type="button">Pay now</button>
+  <script>
+    document.querySelector('button').addEventListener('click', () => {
+      parent.postMessage('Paid: ' + document.querySelector('#note').value, '*');
+    });
+  </script>`;
+
 const records = `<title>AINSEP records fixture</title>
   <section id="open"><h2>Open orders</h2>
     <article class="order"><h3>Desk</h3><p class="total">$1,<b>234.50</b></p><time datetime="2026-03-05">5 March</time>
@@ -943,6 +968,8 @@ const pages = new Map([
   ],
   ['/outside-frame', '<button>Outside frame action</button>'],
   ['/cross-site-form', crossSiteForm],
+  ['/sandboxed-checkout', sandboxedCheckout],
+  ['/sandboxed-card', sandboxedCardForm],
   [
     '/outside-form',
     `<title>Outside form</title><label>Outside note <input id="outside-note"></label><button id="outside-save">Save outside note</button>
@@ -1194,6 +1221,9 @@ function servePage(request, response) {
   if (request.url === '/private-report') return signedInReport(request, response);
   if (request.url === '/evaluate-csp' || request.url === '/logpoints')
     response.setHeader('Content-Security-Policy', "script-src 'self'");
+  // The header gives the document an opaque origin even when it is opened without a sandboxed iframe.
+  if (request.url === '/sandboxed-card')
+    response.setHeader('Content-Security-Policy', 'sandbox allow-scripts allow-forms');
   if (request.method !== 'GET' || !body) {
     response.writeHead(404).end();
     return;

@@ -176,6 +176,9 @@ test('panel commands forward ownership, active tab, and boolean choices', async 
       [expected],
     );
   }
+  const behind = await port.request('resume-handoff', { tabId: tab.id + 1, handoffId: 'behind' });
+  assert.equal(behind.error, undefined, 'resume a tab that is not in front');
+  assert.deepEqual(controller.resumeHandoff.mock.calls.at(-1).arguments, ['behind', tab.id + 1]);
   controller.resumeHandoff = undefined;
   assert.equal(
     (await port.request('resume-handoff', { tabId: tab.id })).error,

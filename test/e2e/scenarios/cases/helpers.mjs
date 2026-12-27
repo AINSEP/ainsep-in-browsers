@@ -32,6 +32,24 @@ export function assertToolError(result, message) {
   assert.equal(result.content?.[0]?.text, message, 'Unexpected MCP tool error.');
 }
 
+export const handoffPending =
+  'The tab is waiting for you to resume it in the sidebar. Use browser_handoff wait to continue after takeover, or resume to end a handoff you requested.';
+
+// The scenario answers an approval card itself, as the person would in the sidebar.
+export async function clickWithCard({ mcp, panel, waitFor }, args, answer) {
+  const click = mcp.callRaw('browser_click', args);
+  const button = `document.querySelector('#reviews .actions button:${answer}')`;
+  await waitFor(() => panel.evaluate(`Boolean(${button})`), 'the approval card');
+  await panel.evaluate(`${button}.click()`);
+  const result = await click.catch(async (error) => {
+    const cards = await panel.evaluate("document.querySelector('#reviews').textContent");
+    throw new Error(`${error.message} Cards after answering ${answer}: ${cards}`);
+  });
+  // A card that is still on screen would be taken for the next one.
+  await waitFor(() => panel.evaluate(`!(${button})`), 'the answered card to close');
+  return result;
+}
+
 export async function waitForPage({ page, waitFor }, url) {
   await waitFor(
     () => page.evaluate(`location.href === ${JSON.stringify(url)} && document.readyState === 'complete'`),

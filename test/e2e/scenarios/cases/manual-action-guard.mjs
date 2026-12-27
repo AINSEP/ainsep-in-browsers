@@ -1,26 +1,11 @@
 import assert from 'node:assert/strict';
-import { assertToolError, elementRef, mainFrame } from './helpers.mjs';
+import { assertToolError, clickWithCard, elementRef, mainFrame } from './helpers.mjs';
 
 function paymentState(page) {
   return page.evaluate(`(() => {
     const values = ['card', 'expiry', 'cvc'].map(id => document.getElementById(id).value);
     return { values, outcome: document.querySelector('#payment').textContent };
   })()`);
-}
-
-// The scenario answers the card itself, as the person would in the sidebar.
-async function clickWithCard({ mcp, panel, waitFor }, args, answer) {
-  const click = mcp.callRaw('browser_click', args);
-  const button = `document.querySelector('#reviews .actions button:${answer}')`;
-  await waitFor(() => panel.evaluate(`Boolean(${button})`), 'the approval card');
-  await panel.evaluate(`${button}.click()`);
-  const result = await click.catch(async (error) => {
-    const cards = await panel.evaluate("document.querySelector('#reviews').textContent");
-    throw new Error(`${error.message} Cards after answering ${answer}: ${cards}`);
-  });
-  // A card that is still on screen would be taken for the next one.
-  await waitFor(() => panel.evaluate(`!(${button})`), 'the answered card to close');
-  return result;
 }
 
 async function verifyPaymentGuards(session, tabId) {

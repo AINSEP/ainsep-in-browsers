@@ -155,8 +155,8 @@ const commands = {
     checkActiveTab(await browser.activeTab(request.windowId), request);
     return controller.takeOver(request.tabId);
   },
-  'resume-handoff': async (request, { browser, controller }) => {
-    checkActiveTab(await browser.activeTab(request.windowId), request);
+  // The sidebar lists requests from every tab, so the answer does not depend on which one is in front.
+  'resume-handoff': async (request, { controller }) => {
     if (!controller.resumeHandoff) throw new Error('noPendingHandoff');
     await controller.resumeHandoff(request.handoffId, request.tabId);
   },

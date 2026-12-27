@@ -176,11 +176,14 @@ function handoffContinue({ id, tabId }, { button, notice, send, pending }) {
   return control;
 }
 
-function handoffCard({ id, tabId, origin, label, reason, instructions }, alerts, controls) {
-  const { button, document, enableAlerts } = controls;
-  const request = document.createElement('article');
-  request.className = 'review handoff';
-  request.dataset.focusItem = id;
+// A request from a tab that is not in front names that tab and opens it.
+function handoffSite({ tabId, origin }, { active, document, button, focusTab }) {
+  if (tabId !== active?.id) {
+    const caption = t('agentTab', { origin, tab: String(tabId) });
+    const open = button(caption, () => focusTab(tabId), { className: 'quiet request-site', icon: 'tab' });
+    open.dataset.focusControl = 'tab';
+    return open;
+  }
   const site = document.createElement('p');
   site.className = 'secondary request-site';
   if (origin) {
@@ -188,6 +191,15 @@ function handoffCard({ id, tabId, origin, label, reason, instructions }, alerts,
     prependIcon(site, 'tab');
   }
   site.hidden = !origin;
+  return site;
+}
+
+function handoffCard({ id, tabId, origin, label, reason, instructions }, alerts, controls) {
+  const { button, document, enableAlerts } = controls;
+  const request = document.createElement('article');
+  request.className = 'review handoff';
+  request.dataset.focusItem = id;
+  const site = handoffSite({ tabId, origin }, controls);
   const details = document.createElement('p');
   const reasonKeys = { login: 'handoffReasonLogin', verification: 'handoffReasonVerification' };
   details.textContent = instructions || (Object.hasOwn(reasonKeys, reason) ? t(reasonKeys[reason]) : '');
@@ -200,16 +212,18 @@ function handoffCard({ id, tabId, origin, label, reason, instructions }, alerts,
   return request;
 }
 
+// Every waiting request is listed: an agent's tab is often not the one in front. The front tab's request is first.
 function renderHandoffs({ active, handoffs = [], alerts }, controls) {
   const { $, document } = controls;
-  const activeHandoffs = handoffs.filter(({ tabId }) => tabId === active?.id);
+  const behind = ({ tabId }) => Number(tabId !== active?.id);
+  const waiting = [...handoffs].sort((a, b) => behind(a) - behind(b));
   const list = $('handoffs');
-  if (!changed(list, [alerts, activeHandoffs])) return;
+  if (!changed(list, [alerts, active?.id, waiting])) return;
   const restore = rememberCardFocus(list, document.querySelector('.main-tabs [aria-selected="true"]'));
-  list.hidden = !activeHandoffs.length;
+  list.hidden = !waiting.length;
   if (!pendingHandoffs.has(list)) pendingHandoffs.set(list, new Map());
-  const context = { ...controls, pending: pendingHandoffs.get(list) };
-  list.replaceChildren(...activeHandoffs.map((handoff) => handoffCard(handoff, alerts, context)));
+  const context = { ...controls, active, pending: pendingHandoffs.get(list) };
+  list.replaceChildren(...waiting.map((handoff) => handoffCard(handoff, alerts, context)));
   restore();
 }
 

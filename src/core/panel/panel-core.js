@@ -153,6 +153,12 @@ function button(label, handler, options = {}) {
   return element;
 }
 
+const focusTab = (tabId) =>
+  ports.browser
+    .focusTab(tabId)
+    .then(queueRefresh)
+    .catch(() => notice('agentTabOpenFailed'));
+
 function render(next) {
   view = next;
   const display = { ...next, alerts: alertsEnabled };
@@ -168,6 +174,7 @@ function render(next) {
     send,
     notice,
     enableAlerts,
+    focusTab,
   });
   syncTaskPrompts();
   renderKeys(next.keys, next.chat);
@@ -531,11 +538,7 @@ function bindPanelViews(window, timers) {
     stop: (owner) => send('stop-agent', { owner }).catch(notice),
     follow: (owner, enabled) => send('follow-agent', { owner, enabled }).catch(notice),
     sendPage: sendAgentPage,
-    focusTab: (tabId) =>
-      ports.browser
-        .focusTab(tabId)
-        .then(queueRefresh)
-        .catch(() => notice('agentTabOpenFailed')),
+    focusTab,
   });
 }
 

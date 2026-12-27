@@ -270,17 +270,20 @@ test('the shared-tab button activates the exact tab that is waiting for a handof
   const agents = [
     { id: 'agent:1', label: 'Notes', acting: false, tabs: [{ origin: 'https://fixture.test', tabId }], steps: [] },
   ];
-  const handoffs = [{ id: 'handoff', tabId, reason: 'payment' }];
+  const handoffs = [{ id: 'handoff', tabId, origin: 'https://fixture.test', reason: 'payment' }];
   const next = { ...ui.env.state, agents, handoffs };
   await ui.refresh(next);
-  assert.equal(ui.node('handoffs').hidden, true);
+  assert.equal(ui.node('handoffs').hidden, false, 'a request from a tab behind is listed');
+  ui.node('handoffs').querySelector('button.request-site').click();
+  await settle();
+  assert.deepEqual(focusTab.mock.calls[0].arguments, [tabId]);
   const control = ui.node('agent-feed').querySelector('.agent-tab');
   control.click();
   await settle();
-  assert.deepEqual(focusTab.mock.calls[0].arguments, [tabId]);
+  assert.deepEqual(focusTab.mock.calls[1].arguments, [tabId]);
   ui.env.state = { ...next, active: { id: tabId, attachments: [] } };
   await ui.clock.run(30);
-  assert.equal(ui.node('handoffs').hidden, false);
+  assert.equal(ui.node('handoffs').querySelector('button.request-site'), null, 'the front tab needs no link');
   focusTab.mock.mockImplementation(async () => {
     throw new Error('Tab closed');
   });

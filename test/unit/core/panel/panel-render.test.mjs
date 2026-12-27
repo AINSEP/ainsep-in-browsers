@@ -12,6 +12,7 @@ async function fixture(t) {
   const reviews = [];
   const screenshotCalls = [];
   const sends = [];
+  const focused = [];
   const controls = {
     $,
     document,
@@ -26,12 +27,13 @@ async function fixture(t) {
     review: (id, allow) => reviews.push({ id, allow }),
     send: async (type, fields) => sends.push({ type, fields }),
     screenshot: { render: (own) => screenshotCalls.push(own) },
+    focusTab: (tabId) => focused.push(tabId),
   };
-  return { $, controls, reviews, screenshotCalls, sends };
+  return { $, controls, reviews, screenshotCalls, sends, focused };
 }
 
 test('sidebar renders tab ownership, attachments, and the existing approval and handoff controls', async (t) => {
-  const { $, controls, reviews, sends } = await fixture(t);
+  const { $, controls, reviews, sends, focused } = await fixture(t);
   const view = {
     panel: 'panel',
     paused: true,
@@ -54,8 +56,8 @@ test('sidebar renders tab ownership, attachments, and the existing approval and 
   };
   const approvals = [{ id: 'approval', label: 'Agent', origin: active.origin, description: 'Approve' }];
   const handoffs = [
+    { id: 'other-tab', tabId: 6, origin: 'https://other.test' },
     { id: 'handoff', tabId: 7, reason: 'login' },
-    { id: 'other-tab', tabId: 6 },
   ];
   const shared = { ...view, active, approvals, handoffs };
   renderTab(shared, controls);
@@ -65,7 +67,11 @@ test('sidebar renders tab ownership, attachments, and the existing approval and 
   assert.equal(card.children[1].textContent, `Agent · ${active.origin}`, 'name who asks and where');
   card.children[2].children[1].click();
   assert.deepEqual(reviews, [{ id: 'approval', allow: false }], 'decline the displayed approval');
-  assert.equal($('handoffs').children.length, 1, 'display handoffs for the active tab only');
+  assert.equal($('handoffs').children.length, 2, 'display the handoffs of every tab');
+  const behind = $('handoffs').children[1].children[1];
+  assert.equal(behind.textContent, 'https://other.test · Tab 6', 'name the tab that is not in front');
+  behind.click();
+  assert.deepEqual(focused, [6], 'open the tab that is waiting');
   assert.equal(
     $('handoffs').children[0].children[2].textContent,
     'Login',
