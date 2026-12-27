@@ -1,11 +1,9 @@
 import { createSidebarTranslator } from './sidebar-language.js';
 
-const pageCheckCharacterLimit = 80_000; // The page check scans at most this many characters.
-
 // The background exposes English outcomes to agents without loading the current sidebar language.
 const { text: english } = createSidebarTranslator('en', {
   phraseFound: 'Phrase found.',
-  phraseNotFound: 'Phrase not found in the first {limit} page characters.',
+  phraseNotFound: 'Phrase not found.',
   checkStopped: 'Check stopped. {message}',
   workflowCompletedSteps: { one: 'Completed {count} step.', other: 'Completed {count} steps.' },
   workflowStoppedSteps: {
@@ -15,7 +13,7 @@ const { text: english } = createSidebarTranslator('en', {
 });
 
 export function checkMessage(matched) {
-  return matched ? { key: 'phraseFound' } : { key: 'phraseNotFound', values: { limit: pageCheckCharacterLimit } };
+  return { key: matched ? 'phraseFound' : 'phraseNotFound' };
 }
 
 export function englishWorkflowOutcome(outcome) {

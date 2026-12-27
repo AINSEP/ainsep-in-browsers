@@ -229,7 +229,8 @@ function workflowStatus(item, running) {
   if (item.due) return t('workflowReady');
   if (item.outcome?.copy) return formatWorkflowCopy(item.outcome.copy);
   const status = item.outcome?.status ?? '';
-  if (status === 'Phrase found.' || status === 'Phrase not found in the first 80,000 page characters.') {
+  // Outcomes saved by earlier versions name a character limit after "not found".
+  if (status === 'Phrase found.' || status.startsWith('Phrase not found')) {
     const message = checkMessage(status === 'Phrase found.');
     return t(message.key, message.values);
   }

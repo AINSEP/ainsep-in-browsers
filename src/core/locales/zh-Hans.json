@@ -21,7 +21,7 @@
   "alertVerificationStep": "请先完成验证，然后在侧边栏中点击“继续”。",
   "alertOtherStep": "请先完成该步骤，然后在侧边栏中点击“继续”。",
   "phraseFound": "已找到目标文本。",
-  "phraseNotFound": "在页面前 {limit} 个字符中未找到目标文本。",
+  "phraseNotFound": "未找到目标文本。",
   "scheduledWorkflowReady": "定时工作流已就绪，可以运行。",
   "agents": "智能体",
   "ainsepHome": "AINSEP 主页",

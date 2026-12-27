@@ -21,7 +21,7 @@
   "alertVerificationStep": "Kamilisha uthibitishaji, kisha bofya Endelea kwenye upau wa pembeni.",
   "alertOtherStep": "Kamilisha hatua hii, kisha bofya Endelea kwenye upau wa pembeni.",
   "phraseFound": "Maneno yamepatikana.",
-  "phraseNotFound": "Maneno hayajapatikana katika herufi {limit} za kwanza za ukurasa.",
+  "phraseNotFound": "Maneno hayajapatikana.",
   "scheduledWorkflowReady": "Mtiririko wa kazi uliopangwa uko tayari kuendeshwa.",
   "agents": "Mawakala",
   "ainsepHome": "Mwanzo wa AINSEP",

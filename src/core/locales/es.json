@@ -21,7 +21,7 @@
   "alertVerificationStep": "Completa la verificación y luego haz clic en Continuar en la barra lateral.",
   "alertOtherStep": "Completa el paso y luego haz clic en Continuar en la barra lateral.",
   "phraseFound": "Frase encontrada.",
-  "phraseNotFound": "No se encontró la frase en los primeros {limit} caracteres de la página.",
+  "phraseNotFound": "No se encontró la frase.",
   "scheduledWorkflowReady": "El flujo programado está listo para ejecutarse.",
   "agents": "Agentes",
   "ainsepHome": "Inicio de AINSEP",

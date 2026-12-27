@@ -21,7 +21,7 @@
   "alertVerificationStep": "Hoàn tất xác minh, rồi nhấp Tiếp tục ở thanh bên.",
   "alertOtherStep": "Hoàn tất bước này, rồi nhấp Tiếp tục ở thanh bên.",
   "phraseFound": "Đã tìm thấy cụm từ.",
-  "phraseNotFound": "Không tìm thấy cụm từ trong {limit} ký tự đầu của trang.",
+  "phraseNotFound": "Không tìm thấy cụm từ.",
   "scheduledWorkflowReady": "Quy trình đã lên lịch sẵn sàng chạy.",
   "agents": "Tác nhân",
   "ainsepHome": "Trang chủ AINSEP",

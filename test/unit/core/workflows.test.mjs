@@ -214,7 +214,7 @@ test('scheduled checks restore alarms, close their private tabs, and report only
   assert.equal(englishWorkflowOutcome((await workflows.state()).items[0].outcome).status, 'Phrase found.');
   state.match = false;
   await workflows.check(id);
-  assert.equal(englishWorkflowOutcome((await workflows.state()).items[0].outcome).status, 'Phrase not found in the first 80,000 page characters.');
+  assert.equal(englishWorkflowOutcome((await workflows.state()).items[0].outcome).status, 'Phrase not found.');
   state.access = false;
   await workflows.check(id);
   assert.match(englishWorkflowOutcome((await workflows.state()).items[0].outcome).status, /site permission was revoked/);

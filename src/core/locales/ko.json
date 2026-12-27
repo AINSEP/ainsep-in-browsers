@@ -21,7 +21,7 @@
   "alertVerificationStep": "인증을 완료한 뒤 사이드바에서 “계속”을 클릭하세요.",
   "alertOtherStep": "해당 단계를 완료한 뒤 사이드바에서 “계속”을 클릭하세요.",
   "phraseFound": "문구를 찾았어요.",
-  "phraseNotFound": "페이지 처음 {limit}자 이내에서 문구를 찾지 못했어요.",
+  "phraseNotFound": "문구를 찾지 못했어요.",
   "scheduledWorkflowReady": "예약된 워크플로를 실행할 준비가 되었어요.",
   "agents": "에이전트",
   "ainsepHome": "AINSEP 홈",

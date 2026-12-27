@@ -21,7 +21,7 @@
   "alertVerificationStep": "請完成驗證，然後在側邊欄點選「繼續」。",
   "alertOtherStep": "請完成此步驟，然後在側邊欄點選「繼續」。",
   "phraseFound": "已找到字詞。",
-  "phraseNotFound": "在頁面前 {limit} 個字元中找不到此字詞。",
+  "phraseNotFound": "找不到此字詞。",
   "scheduledWorkflowReady": "排程工作流程已就緒，可以執行。",
   "agents": "代理程式",
   "ainsepHome": "AINSEP 首頁",

@@ -21,7 +21,7 @@
   "alertVerificationStep": "Terminez la vérification, puis cliquez sur Continuer dans la barre latérale.",
   "alertOtherStep": "Terminez l’étape, puis cliquez sur Continuer dans la barre latérale.",
   "phraseFound": "Expression trouvée.",
-  "phraseNotFound": "Expression introuvable dans les {limit} premiers caractères de la page.",
+  "phraseNotFound": "Expression introuvable.",
   "scheduledWorkflowReady": "Le workflow planifié est prêt à être exécuté.",
   "agents": "Agents",
   "ainsepHome": "Accueil AINSEP",

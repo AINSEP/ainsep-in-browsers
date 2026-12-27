@@ -21,7 +21,7 @@
   "alertVerificationStep": "Complete the verification, then click Continue in the sidebar.",
   "alertOtherStep": "Complete the step, then click Continue in the sidebar.",
   "phraseFound": "Phrase found.",
-  "phraseNotFound": "Phrase not found in the first {limit} page characters.",
+  "phraseNotFound": "Phrase not found.",
   "scheduledWorkflowReady": "Scheduled workflow is ready to run.",
   "agents": "Agents",
   "ainsepHome": "AINSEP home",

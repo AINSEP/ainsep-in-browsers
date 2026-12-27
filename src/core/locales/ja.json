@@ -21,7 +21,7 @@
   "alertVerificationStep": "認証を完了してから、サイドバーの「続行」をクリックしてください。",
   "alertOtherStep": "手順を完了してから、サイドバーの「続行」をクリックしてください。",
   "phraseFound": "フレーズが見つかりました。",
-  "phraseNotFound": "ページの先頭 {limit} 文字にフレーズが見つかりませんでした。",
+  "phraseNotFound": "フレーズが見つかりませんでした。",
   "scheduledWorkflowReady": "予定されたワークフローを実行できます。",
   "agents": "エージェント",
   "ainsepHome": "AINSEP ホーム",

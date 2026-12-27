@@ -21,7 +21,7 @@
   "alertVerificationStep": "Schließe die Verifizierung ab und klicke dann in der Seitenleiste auf „Weiter“.",
   "alertOtherStep": "Schließe den Schritt ab und klicke dann in der Seitenleiste auf „Weiter“.",
   "phraseFound": "Suchtext gefunden.",
-  "phraseNotFound": "Suchtext in den ersten {limit} Zeichen der Seite nicht gefunden.",
+  "phraseNotFound": "Suchtext nicht gefunden.",
   "scheduledWorkflowReady": "Geplanter Workflow ist startbereit.",
   "agents": "Agenten",
   "ainsepHome": "AINSEP-Startseite",
