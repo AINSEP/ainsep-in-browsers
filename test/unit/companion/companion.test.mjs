@@ -442,6 +442,21 @@ test('handoff wait uses no tool deadline and remains cancellable', async (t) => 
   assert.deepEqual(client.sent, []);
 });
 
+test('a waiting approval card holds call deadlines and each call gets its full time again', async (t) => {
+  const { server, native, ready, timers, delays } = await fixture(t);
+  ready();
+  const client = server.connect();
+  client.receive({ type: 'call', id: 'wait', name: 'browser_handoff', args: { tabId: 7, action: 'wait' } });
+  call(client, 'list');
+  const [budget] = delays;
+  native({ type: 'approvals', waiting: true });
+  await settle(() => timers.size === 0);
+  assert.equal(timers.size, 0, 'no deadline runs while the person decides');
+  native({ type: 'approvals', waiting: false });
+  await settle(() => timers.size === 1);
+  assert.deepEqual(delays, [budget, budget], 'only the bounded call is armed again');
+});
+
 test('a sidebar stop ends only the named MCP connection', async (t) => {
   const { server, native, messages, ready, timers } = await fixture(t);
   ready();
