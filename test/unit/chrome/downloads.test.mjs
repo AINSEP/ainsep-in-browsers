@@ -25,7 +25,7 @@ function clipboardDocument() {
   };
 }
 
-test('local download blobs require the extension sender, valid bytes, and one of four slots', async (t) => {
+test('local download blobs require the extension sender and valid bytes, and queue past four files', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const previous = globalThis.chrome;
   const page = clipboardDocument();
@@ -38,7 +38,7 @@ test('local download blobs require the extension sender, valid bytes, and one of
     delete globalThis.createImageBitmap;
   });
   const listeners = [];
-  const ids = Array.from({ length: 5 }, (_, index) => fixtureId.replace(/f$/, String(index)));
+  const ids = Array.from({ length: 6 }, (_, index) => fixtureId.replace(/f$/, String(index)));
   globalThis.chrome = {
     runtime: { id: ownId, onMessage: { addListener: (value) => listeners.push(value) } },
   };
@@ -130,9 +130,21 @@ test('local download blobs require the extension sender, valid bytes, and one of
   assert.equal(await response.text(), '%PDF-fixture');
   assert.match(message({ id: ids[0] }).error, /Finish an existing local download/);
   for (const id of ids.slice(1, 4)) assert.deepEqual(message({ id }), {}, 'pending files use the existing slots');
-  assert.match(message({ id: ids[4] }).error, /Finish an existing local download/);
+  const answered = [];
+  for (const id of ids.slice(4)) {
+    const command = { type: 'ainsep-local-file', id, operation: 'start', mimeType: 'application/pdf', bytes: 1 };
+    assert.equal(downloadListener(command, { id: ownId }, (reply) => answered.push([id, reply])), true);
+  }
+  await new Promise(setImmediate);
+  assert.deepEqual(answered, [], 'a fifth and sixth file wait for a slot');
   assert.deepEqual(message({ id: ids[0], operation: 'revoke' }), {});
   await assert.rejects(fetch(url), TypeError);
+  await new Promise(setImmediate);
+  assert.deepEqual(answered, [[ids[4], {}]], 'the first to wait gets the freed slot');
+  assert.deepEqual(message({ id: ids[4], operation: 'revoke' }), {});
+  await new Promise(setImmediate);
+  assert.deepEqual(answered, [[ids[4], {}], [ids[5], {}]]);
+  assert.deepEqual(message({ id: ids[5], operation: 'revoke' }), {});
   const json = '{"count":42}';
   const expiring = startFile(ids[4], 'application/json', json);
   const report = await fetch(expiring);
