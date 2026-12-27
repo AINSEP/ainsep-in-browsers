@@ -98,7 +98,7 @@ function approvingBrowser(context, request) {
       }
     }
   };
-  return Object.assign(Object.create(browser ?? null), {
+  return Object.assign(Object.create(browser), {
     runInPage: (tabId, documentId, operation) =>
       run(operation, (next) => browser.runInPage(tabId, documentId, next)),
     fillField: (tabId, documentId, operation) =>

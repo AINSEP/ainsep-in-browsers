@@ -6,6 +6,7 @@ import { frameGeometry } from '../../../../src/core/page/frame-geometry.js';
 import { pageEntry } from '../../../../src/core/page/operations.js';
 import { createInteractionDriver } from '../../../../src/chrome/interactions.js';
 import { observeVisualPointer } from '../../../../src/chrome/visual/visual-pointer.js';
+import { approvalMarker } from '../../../../src/core/controller/approvals.js';
 
 const origin = 'https://fixture.test';
 
@@ -310,7 +311,10 @@ function pageFixture(t, children, extra = {}) {
   return (kind, values) => pageEntry(kind)({ kind, origin, ...values });
 }
 
-const manualAction = 'Complete this action manually.';
+/** The page refuses a payment or permission target until the person approves it on a card. */
+function asksFirst(result) {
+  assert.ok(result.error?.startsWith(approvalMarker), result.error);
+}
 
 function actionButton(label, children) {
   return new PageElement('button', { attrs: { 'aria-label': label }, children });
@@ -337,7 +341,7 @@ test('the manual guard checks names, rendered captions, and slotted text indepen
   const operate = pageFixture(t, controls);
   const refs = snapshotRefs(operate);
   for (const [label, ref] of Object.entries(refs)) {
-    assert.deepEqual(operate('inspect', { action: 'click', ref }), { error: manualAction });
+    asksFirst(operate('inspect', { action: 'click', ref }));
     assert.equal(operate('read-ref', { ref }).label, label);
     assert.equal(operate('read-ref', { ref }).manual, false);
   }
@@ -392,7 +396,7 @@ test('whitespace padding and zero-width characters do not hide a manual caption'
   const refs = Object.values(snapshotRefs(operate));
   assert.equal(refs.length, 4);
   for (const ref of refs) {
-    assert.deepEqual(operate('inspect', { action: 'click', ref }), { error: manualAction });
+    asksFirst(operate('inspect', { action: 'click', ref }));
   }
 });
 
@@ -406,9 +410,9 @@ test('a caption changed after inspection blocks DOM, embedded and native clicks 
   assert.equal(native.label, label);
   button.childNodes[0].nodeValue = 'Place order';
   button.click = () => assert.fail('DOM click dispatched');
-  assert.deepEqual(operate('act', { action: 'click', ref, signature }), { error: manualAction });
-  assert.deepEqual(operate('pointer-point', { action: 'click', ref, signature, forAct: true, frameLocal: true }), { error: manualAction });
-  assert.deepEqual(operate('pointer-inspect', { action: 'click', ref }), { error: manualAction });
+  asksFirst(operate('act', { action: 'click', ref, signature }));
+  asksFirst(operate('pointer-point', { action: 'click', ref, signature, forAct: true, frameLocal: true }));
+  asksFirst(operate('pointer-inspect', { action: 'click', ref }));
   assert.equal(operate('read-ref', { ref }).label, label);
 
   const driver = createInteractionDriver({ debugger: {
@@ -419,10 +423,10 @@ test('a caption changed after inspection blocks DOM, embedded and native clicks 
     tabId: 7, gesture: 'click', check: async () => {},
     start: async () => {
       const point = operate('pointer-point', { action: 'click', ref, signature: native.signature });
-      assert.equal(point.error, manualAction);
+      asksFirst(point);
       throw new Error(point.error);
     },
-  }), { message: manualAction });
+  }), /approval-needed:/);
 });
 
 test('the recorder excludes manual captions while saving a trusted ordinary click', async (t) => {
@@ -481,13 +485,13 @@ test('screenshot points check both actionable ancestors and the hit element', (t
   globals(t, { __ainsepPicture: picture });
   const operate = inputPage(t, [button], hit);
   const point = () => operate('picture-point', { pictureId: 'picture', point: { x: 5, y: 5 }, slot: 'start' });
-  assert.deepEqual(point(), { error: manualAction });
+  asksFirst(point());
   assert.equal(picture.points.size, 0);
   hit.parentElement = document.body;
   assert.deepEqual(point(), { label: 'Details', role: 'control', x: 5, y: 5 });
   assert.equal(JSON.parse(picture.points.get('start').signature).manualAction, false);
   hit.childNodes[0].nodeValue = 'Pay now';
-  assert.deepEqual(point(), { error: manualAction });
+  asksFirst(point());
 });
 
 test('native Enter rechecks the default submit caption before sending any key', async (t) => {
@@ -511,14 +515,14 @@ test('native Enter rechecks the default submit caption before sending any key', 
     },
     verify: async () => {
       const result = operate('key-verify', { ...request, signature });
-      assert.equal(result.error, manualAction);
+      asksFirst(result);
       throw new Error(result.error);
     },
-  }), { message: manualAction });
-  assert.deepEqual(operate('inspect', request), { error: manualAction });
+  }), /approval-needed:/);
+  asksFirst(operate('inspect', request));
 });
 
-test('native Enter guards sensitive, oversized, and non-web forms without a submit control', (t) => {
+test('native Enter passes sensitive, large and non-web forms without a submit control', (t) => {
   const field = new PageInput('text', { 'aria-label': 'Note' });
   const password = new PageInput('password', {});
   const form = { elements: [field, password], action: `${origin}/notes` };
@@ -526,18 +530,10 @@ test('native Enter guards sensitive, oversized, and non-web forms without a subm
   const operate = inputPage(t, [field, password], field);
   const request = { ref: snapshotRefs(operate).Note, key: 'Enter', native: true, action: 'press' };
   const inspect = () => operate('inspect', request);
-  const manualSubmit = 'Submit this form manually.';
-
-  assert.equal(inspect().error, manualSubmit, 'a password field in the form requires manual submission');
-  form.elements = [field, ...Array.from({ length: 159 }, () => new PageInput('text', {}))];
-  assert.equal(inspect().label, 'Note', 'a same-origin form with exactly 160 ordinary controls passes inspection');
-  form.elements.push(new PageInput('text', {}));
-  assert.equal(inspect().error, manualSubmit, 'a form with 161 ordinary controls requires manual submission');
-  form.elements = [field];
-  form.action = 'https://other.test/notes';
-  assert.equal(inspect().label, 'Note', 'allow a cross-origin web form');
+  assert.equal(inspect().label, 'Note', 'a password field does not block Enter');
+  form.elements = [field, ...Array.from({ length: 160 }, () => new PageInput('text', {}))];
   form.action = 'mailto:notes@example.test';
-  assert.equal(inspect().error, manualSubmit, 'a non-web form requires manual submission');
+  assert.equal(inspect().label, 'Note', 'form size and destination do not block Enter');
 });
 
 test('native Enter follows the submit control guard', (t) => {

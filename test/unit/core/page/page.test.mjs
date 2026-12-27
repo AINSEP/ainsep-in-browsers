@@ -4,6 +4,7 @@ import { JSDOM } from 'jsdom';
 import { dismissPhrases } from '../../../../src/core/dismiss-phrases.js';
 import { pageEntry } from '../../../../src/core/page/operations.js';
 import { globals } from '../../../fixtures/panel-dom.mjs';
+import { approvalMarker } from '../../../../src/core/controller/approvals.js';
 
 const origin = 'https://fixture.test';
 
@@ -121,7 +122,7 @@ test('the focused keyboard probe finds a sensitive field inside shadow roots and
     { sensitive: true, editable: true },
     'the username belongs to a credential form',
   );
-  assert.deepEqual(run('focus-sensitive', { key: 'Enter' }), { error: 'Submit this form manually.' });
+  assert.deepEqual(run('focus-sensitive', { key: 'Enter' }), { sensitive: true, editable: true }, 'Enter signs in');
 
   const host = child.getElementById('host');
   const shadow = host.attachShadow({ mode: 'open' });
@@ -169,7 +170,17 @@ test('focused Enter reuses the default submit action guard in a same-origin fram
   const enter = () => run('focus-sensitive', { key: 'Enter' });
   assert.deepEqual(enter(), { sensitive: false, editable: true });
   submit.value = 'Pay now';
-  assert.deepEqual(enter(), { error: 'Complete this action manually.' });
+  const pay = JSON.stringify(['Pay now', `${origin}/save`]);
+  assert.deepEqual(enter(), { error: approvalMarker + pay });
+  assert.deepEqual(run('focus-sensitive', { key: 'Enter', approved: [pay] }), { sensitive: false, editable: true });
+});
+
+test('Enter in a form with a card field and no button asks before it submits', (t) => {
+  const { get, run } = domPage(t, '<form action="/pay"><input id="card" autocomplete="cc-number"></form>');
+  get('card').focus();
+  const pay = JSON.stringify(['', '/pay']);
+  assert.deepEqual(run('focus-sensitive', { key: 'Enter' }), { error: approvalMarker + pay });
+  assert.deepEqual(run('focus-sensitive', { key: 'Enter', approved: [pay] }), { sensitive: true, editable: true });
 });
 
 test('coordinate input checks sensitive hits, actionable ancestors and forwarded labels', (t) => {
@@ -191,7 +202,7 @@ test('coordinate input checks sensitive hits, actionable ancestors and forwarded
   const sensitive = { error: 'Complete this sensitive action manually.' };
   assert.deepEqual(probe(get('password')), sensitive);
   assert.deepEqual(probe(get('secret-label')), sensitive);
-  assert.deepEqual(probe(get('caption')), { error: 'Complete this action manually.' });
+  assert.deepEqual(probe(get('caption')), { error: approvalMarker + JSON.stringify(['Pay now', '']) });
   for (const id of ['ordinary', 'note-label', 'orphan']) assert.deepEqual(probe(get(id)), point);
   assert.deepEqual(probe(null), point);
 
@@ -429,10 +440,10 @@ test('ref reads suppress unsupported link destinations and submit controls honor
   assert.equal(run('inspect', { ref: external.ref, action: 'click' }).label, 'External');
   assert.equal(run('inspect', { ref: save.ref, action: 'click' }).label, 'Save');
   assert.equal(run('inspect', { ref: blob.ref, action: 'click' }).error, 'This action needs an HTTP(S) destination.');
-  assert.deepEqual(
-    run('inspect', { ref: login.ref, action: 'click' }),
-    { error: 'Complete this sensitive action manually.' },
-    'submitting a credential form requires manual action',
+  assert.equal(
+    run('inspect', { ref: login.ref, action: 'click' }).error,
+    undefined,
+    'a sign-in button stays clickable',
   );
 });
 
@@ -807,7 +818,8 @@ test('pointer inspection refuses closed roots, private controls, and labels that
     { error: 'Select a specific control instead of its frame or container.' },
     'requires a more specific target than a closed shadow host',
   );
-  for (const { ref, label } of [disabled, firstPassword, submit]) {
+  assert.equal(run('pointer-inspect', { ref: submit.ref, action: 'hover' }).error, undefined, 'signs in');
+  for (const { ref, label } of [disabled, firstPassword]) {
     assert.deepEqual(
       run('pointer-inspect', { ref, action: 'hover' }),
       { error: 'This pointer target requires manual interaction.' },
@@ -2219,4 +2231,19 @@ test('page messages handle absent selections, unnamed elements and invisible tar
   });
   globalThis.__ainsepContextElement = new WeakRef(get('invisible'));
   assert.deepEqual(run('share-context-element'), {});
+});
+
+test('a sign-in submit is a plain button and a card submit asks first', (t) => {
+  const { document, run, snapshot } = domPage(
+    t,
+    `
+    <form action="/login"><input autocomplete="one-time-code"><button>Verify</button></form>
+    <form action="/order"><label>Card number <input></label><button>Continue</button></form>
+  `,
+  );
+  const buttons = snapshot().elements.filter(({ role }) => role === 'button');
+  for (const button of document.querySelectorAll('button')) button.getClientRects = () => [{ width: 10, height: 10 }];
+  const [verify, order] = buttons.map(({ ref }) => run('inspect', { ref, action: 'click' }));
+  assert.equal(verify.error, undefined);
+  assert.ok(order.error.startsWith(approvalMarker), order.error);
 });

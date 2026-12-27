@@ -3233,7 +3233,7 @@ export function operateOnDocument(operation) {
     const submit = [...form.elements].find((field) => ['submit', 'image'].includes(field.type));
     if (submit) return actionError(actionTarget(submit));
     // A form without a button still submits on Enter.
-    return approvalError({ manualAction: holdsCard(form), label: '', destination: form.getAttribute('action') ?? '' });
+    if (holdsCard(form)) return approvalError({ manualAction: true, label: '', destination: form.getAttribute('action') ?? '' });
   }
 
   function verifyNativeKeys(el, current) {

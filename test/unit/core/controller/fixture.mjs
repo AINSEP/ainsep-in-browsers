@@ -85,3 +85,23 @@ export async function runTimers(timers, onTimer = () => {}) {
     }
   }
 }
+
+/** Waits for approval cards to reach the sidebar state, then returns them. */
+export async function approvals(panel) {
+  for (;;) {
+    const { approvals: cards } = await panel();
+    if (cards.length) return cards;
+    await setImmediate();
+  }
+}
+
+/** Approves every card a test raises. Only tests use this: the product has no such setting. */
+export function approveAll(controller) {
+  const answer = async () => {
+    const { approvals: cards } = await controller.stateFor(owner, { id: tabId, url: origin });
+    for (const { id } of cards) controller.finishApproval(id, true);
+  };
+  return controller.watchApprovals((waiting) => {
+    if (waiting) void setImmediate().then(answer);
+  });
+}
