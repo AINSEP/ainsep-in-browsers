@@ -1,8 +1,9 @@
 import { bindAgentRecording } from './agent-recording.js';
 
-// Four hours. The timer only ends a forgotten recording before its frames fill the browser's memory.
-export const maxClipDuration = 14_400_000;
-const maxNavigationWait = 8_000;
+// A day. The timer only ends a forgotten recording before its frames fill the browser's memory.
+export const maxClipDuration = 86_400_000;
+// Frames are skipped while the next page loads, so a slow page or a sign-in step can take its time.
+const maxNavigationWait = 300_000;
 
 /**
  * @typedef {object} VisualRecordingOptions
@@ -150,8 +151,9 @@ async function updateRecordingScope({ browser, controller, ui }, session, { now,
   try {
     if ((await browser.tab(session.tabId)).status !== 'complete') return true;
     const next = await controller.visualScope(session.tabId, session.owner);
-    if (next.grant !== session.scope.grant || next.origin !== session.scope.origin) {
-      session.navigationError = new Error('The site or tab grant changed.');
+    // The share follows the tab to other sites, so only a new share ends the recording.
+    if (next.grant !== session.scope.grant) {
+      session.navigationError = new Error('The tab grant changed.');
       return true;
     }
     session.navigationError = undefined;
@@ -209,7 +211,7 @@ function bindRecordingFrames(ports, { state, stop, now }) {
       let image;
       try {
         const readPointer = bindPointerReader(session, scope, pointer);
-        image = await scope.capture(() => session.capture.frame(scope.documentId, readPointer));
+        image = await scope.capture(() => session.capture.frame(scope.documentId, readPointer, scope.origin));
       } catch (error) {
         if (error.name !== 'CaptureGeometryChanged') throw error;
       }

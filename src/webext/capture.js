@@ -355,12 +355,16 @@ function capturePageDetails(before, { fullPage, initialPicture, finalPicture }) 
   };
 }
 
-export function maskCapture(api, { tabId, origin, pictureId, elementRef }, { currentDocument, captureId }) {
+export function maskCapture(
+  api,
+  { tabId, origin, pictureId, elementRef },
+  { currentDocument, captureId, currentOrigin = origin },
+) {
   return (phase) =>
     maskRegions(
       api,
       { tabId, documentId: currentDocument },
-      { origin, pictureId, elementRef, ...(captureId && { fullPage: { id: captureId, phase } }) },
+      { origin: currentOrigin, pictureId, elementRef, ...(captureId && { fullPage: { id: captureId, phase } }) },
     );
 }
 
@@ -377,7 +381,8 @@ export function bindCaptureFrame(
   },
   capture,
 ) {
-  return async function frame(currentDocument = documentId, readPointer) {
+  // A recording that follows the tab passes the next document and its site.
+  return async function frame(currentDocument = documentId, readPointer, currentOrigin = origin) {
     let replaced = false;
     const captureId = fullPage ? crypto.randomUUID() : undefined;
     function onCommitted(details) {
@@ -391,13 +396,13 @@ export function bindCaptureFrame(
     api.webNavigation.onCommitted.addListener(onCommitted);
     let image;
     try {
-      image = await capture({ currentDocument, verify, readPointer, captureId });
+      image = await capture({ currentDocument, currentOrigin, verify, readPointer, captureId });
     } finally {
       if (captureId)
         await maskRegions(
           api,
           { tabId, documentId: currentDocument },
-          { origin, fullPage: { id: captureId, phase: 'cancel' } },
+          { origin: currentOrigin, fullPage: { id: captureId, phase: 'cancel' } },
         ).catch(() => {});
       api.webNavigation.onCommitted.removeListener(onCommitted);
     }

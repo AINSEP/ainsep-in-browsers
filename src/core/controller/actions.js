@@ -15,6 +15,7 @@ import {
 } from './sessions.js';
 import { shareLoadedTab, unsharedTabReceipt } from './sites.js';
 import { chooserUpload, uploadFiles } from './upload-sources.js';
+import { recordStep } from './workflow-step.js';
 
 export const actionNames = Object.freeze({
   browser_click: 'click',
@@ -49,7 +50,11 @@ export async function act(context, owner, toolCall) {
     throw new Error('This browser cannot attach files through a page control. Upload to the file input directly.');
   const current = await getShared(context, owner, tabId);
   checkCurrentAction(current, state, { ...resolved, signal });
-  if (args.chooser) return chooserUpload(context, owner, { tabId, ref, entry, target, files, signal });
+  if (args.chooser) {
+    const receipt = await chooserUpload(context, owner, { tabId, ref, entry, target, files, signal });
+    recordStep(context, { tabId, action, entry, target, url, args, result: receipt });
+    return receipt;
+  }
   let requireLocalPoint;
   if (frame) {
     await frame.check();
@@ -200,34 +205,11 @@ async function racePicker(pick, opening, signal) {
   }
 }
 
-// Saved workflows replay an upload against a file input and a selection by one label, so they cannot repeat a drop, a set or a date.
-// They replay typing as a plain replacement.
-function replayable(action, { drop, labels, date, append, format }) {
-  if (drop || labels || date || append || format === 'html') return false;
-  return !['press', 'check'].includes(action);
-}
-
 function recordAction(context, { tabId, action, entry, target, url, args, result }) {
-  const { onOperation } = context;
   record(context, actionActivityKeys[action], { origin: entry.site });
-  if (result.dispatched !== true) return;
-  if (entry.embedded || !replayable(action, args)) {
-    context.onUnsupportedWorkflowStep?.({
-      tabId,
-      origin: url.origin,
-      unsupported: 'An action targeted a frame or used inputs that cannot be replayed.',
-    });
-    return;
-  }
-  onOperation({
-    tabId,
-    origin: url.origin,
-    action,
-    path: `${url.pathname}${url.search}${url.hash}`,
-    role: target.role,
-    label: target.label,
-    option: args.label,
-  });
+  // Typing presses Enter only after the text is verified.
+  const sent = { ...args, enter: args.enter && result.verified };
+  recordStep(context, { tabId, action, entry, target, url, args: sent, result });
 }
 
 export async function navigate(context, owner, { input: { tabId, url: destination }, signal }) {

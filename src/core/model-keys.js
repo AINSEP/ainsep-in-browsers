@@ -3,8 +3,6 @@ import { providerUrl } from './providers.js';
 // Entry details persist across restarts, out of content scripts' reach. Key values are only ever written to session storage.
 const entriesKey = 'ainsepKeys';
 const secretsKey = 'ainsepKeySecrets';
-// Long enough for a descriptive label that still fits the composer's picker.
-const maxNameLength = 60;
 const missing = 'That saved key no longer exists.';
 
 async function readData(trusted) {
@@ -38,7 +36,7 @@ function unbind(entry, secret) {
 function describe(input) {
   const { provider, endpoint, model, effort } = input;
   const name = String(input.name ?? '').trim();
-  if (!name || name.length > maxNameLength) throw new Error('Enter a name for this key.');
+  if (!name) throw new Error('Enter a name for this key.');
   const entry = {
     name,
     provider,

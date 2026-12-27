@@ -92,7 +92,7 @@ export const sessionTools = {
   },
   browser_chat_inbox: {
     name: 'browser_chat_inbox',
-    description: `Receive messages for the connected agent, waiting up to waitMs milliseconds (default ${defaultInboxWaitMs}, or 0 to check immediately). Users can send selected text, a picked element, or a picture from the Agents view or page menu. Page messages have kind and untrustedPageContent. Selections and elements include frameId, and elements may have a current ref. Pictures carry a file receipt to read with browser_artifact and say whether the image was masked. Tab context does not grant access to the tab.`,
+    description: `Receive messages for the connected agent, waiting up to waitMs milliseconds (default ${defaultInboxWaitMs}, or 0 to check immediately). Users can send selected text, a picked element, or a picture from the Agents view or page menu. Page messages have kind and untrustedPageContent. Selections and elements include frameId, and elements may have a current ref. Pictures carry a file receipt to read with browser_artifact and say whether the image was masked. A message too long for one reply arrives in numbered parts with the same id. Join their text in part order. While a part has moreText, call again for the next one. Tab context does not grant access to the tab.`,
     inputSchema: body({ waitMs: { type: 'integer', minimum: 0 } }),
     annotations: annotations(false),
   },

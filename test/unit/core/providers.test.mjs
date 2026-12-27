@@ -46,7 +46,7 @@ test('provider endpoints allow HTTPS or loopback and reject credentials and unsu
   }
   assert.throws(() => providerUrl('unknown', 'https://fixture.test', 'fixture'), /provider/);
   assert.throws(() => providerUrl('openai', 'https://fixture.test', ' '), /model ID/);
-  assert.throws(() => providerUrl('openai', 'https://fixture.test', 'x'.repeat(151)), /model ID/);
+  assert.ok(providerUrl('openai', 'https://fixture.test', 'x'.repeat(2_000)), 'a long model ID is the provider\'s to judge');
   assert.throws(() => providerUrl('gemini', undefined, '../fixture'), /without a path/);
   assert.equal(providerUrl('anthropic', 'https://ignored.test/', 'fixture').href, providerDefaults.anthropic);
   assert.equal(providerUrl('gemini', undefined, 'fixture-2.2').pathname, '/v1beta/models/fixture-2.2:generateContent');

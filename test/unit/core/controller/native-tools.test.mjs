@@ -70,6 +70,20 @@ test('native keyboard requires an available port, a current main ref, and a live
   assert.equal(keyboard.mock.callCount(), 0, 'send no cancelled key');
 });
 
+test('a delivered native key is saved for replay, except one the page records as a click', async (t) => {
+  const steps = [];
+  const keyboard = t.mock.fn(async () => ({ dispatched: true }));
+  const options = { onOperation: (step) => steps.push(step) };
+  const { browser, call } = await controllerFixture(t, { nativeInput: { keyboard } }, options);
+  nativePage(browser);
+  await call('browser_snapshot');
+  for (const key of ['Tab', 'Space']) await call('browser_press', { key, ref, native: true });
+  assert.deepEqual(
+    steps.map(({ action, input }) => [action, input]),
+    [['press', { key: 'Tab', native: true }]],
+  );
+});
+
 test('a native Enter reports the navigation it caused', async (t) => {
   const keyboard = t.mock.fn(async () => ({ dispatched: true }));
   const { controller, browser, call } = await controllerFixture(t, { nativeInput: { keyboard } });

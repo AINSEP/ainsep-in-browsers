@@ -50,7 +50,7 @@ function abortDuring(browser, method, abort) {
   };
 }
 
-test('DOM actions dispatch at once and record only what can be replayed', async (t) => {
+test('DOM actions dispatch at once and record each step with the inputs a replay needs', async (t) => {
   const changes = [];
   const { browser, call, tab, root, finishReceipt, panel } = await controllerFixture(
     t,
@@ -76,9 +76,17 @@ test('DOM actions dispatch at once and record only what can be replayed', async 
     assert.equal((await pending).dispatched, true, 'dispatch the action');
   }
   assert.deepEqual(
-    changes.map(({ action }) => action),
-    ['type', 'select'],
-    'record only replayable operations',
+    changes.map(({ action, input }) => [action, input]),
+    [
+      ['type', undefined],
+      ['type', { append: true, format: 'html' }],
+      ['select', undefined],
+      ['select', { labels: ['North', 'South'] }],
+      ['select', { labels: [] }],
+      ['press', { key: 'Enter' }],
+      ['check', { checked: false }],
+    ],
+    'record what a replay passes back, without the typed text',
   );
   const added = execute.mock.calls.map(({ arguments: [, , input] }) => input).filter(({ append }) => append);
   assert.deepEqual(
@@ -108,7 +116,7 @@ test('DOM actions dispatch at once and record only what can be replayed', async 
     await pending;
   }
   assert.deepEqual(
-    changes.slice(2).map(({ path }) => path),
+    changes.slice(7).map(({ path }) => path),
     ['/start?private=1', '/start#private'],
     'record the whole address of the page acted on',
   );

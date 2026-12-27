@@ -299,7 +299,6 @@ function replayField(document, { step, index }) {
   const input = document.createElement('input');
   input.name = String(index);
   input.required = true;
-  input.maxLength = 2048; // Replay text has the same length limit as a recorded type step.
   input.autocomplete = 'off';
   label.append(title, input);
   return label;

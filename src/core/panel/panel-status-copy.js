@@ -36,7 +36,6 @@ const errorKeys = [
   'pageSendNoSelection',
   'pageSendUnavailable',
   'pageSendComplete',
-  'pageSendTooLarge',
   'pagePictureUnavailable',
   'pagePictureUseMenu',
   'reinstallCompanion',

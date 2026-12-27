@@ -26,7 +26,7 @@ function readCode(codes, index) {
 }
 
 test('GIF encodes the fixed palette, repeated LZW clears, and bounded timing', async () => {
-  for (const [width, height] of [[0, 1], [1, 0], [261, 1], [1, 261], [1.5, 2], [1, 1.5]]) {
+  for (const [width, height] of [[0, 1], [1, 0], [1281, 1], [1, 1281], [1.5, 2], [1, 1.5]]) {
     assert.throws(() => createGifEncoder(width, height), /out of range/);
   }
   const encoder = createGifEncoder(241, 1);

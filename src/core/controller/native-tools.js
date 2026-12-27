@@ -8,6 +8,7 @@ import { assertNoObservedDialog, documentScope, frameScope, mapPoint } from './s
 import { screenshotChanges } from './screenshot-changes.js';
 import { captureSettings, retainScreenshot, screenshotRepresentation } from './screenshot-files.js';
 import { clearPicture, getShared, record } from './sessions.js';
+import { recordStep } from './workflow-step.js';
 
 const stalePictureMessage = 'That screenshot is stale or belongs to another tab. Take a new screenshot.';
 
@@ -20,7 +21,8 @@ export function cancellation(signal) {
   return signal ?? new AbortController().signal;
 }
 
-export async function pressNative(context, owner, { input: { tabId, ref, key, shift }, signal }) {
+export async function pressNative(context, owner, { input, signal }) {
+  const { tabId, ref, key, shift } = input;
   const { nativeInput, tabs, browser, dialogs } = context;
   const cancelSignal = cancellation(signal);
   if (!nativeInput?.keyboard) throw new Error('Native keys are unavailable in this browser.');
@@ -50,7 +52,11 @@ export async function pressNative(context, owner, { input: { tabId, ref, key, sh
       verify: () => probe('key-verify'),
     });
     record(context, 'activityNativeKey', { origin });
-    return { tabId, action: 'press', ...(await clickOutcome(result, activation)) };
+    const receipt = await clickOutcome(result, activation);
+    // Trusted Enter and Space reach the page recorder as the clicks they cause.
+    if (!['Enter', 'Space'].includes(key))
+      recordStep(context, { tabId, action: 'press', entry, target, url: new URL(scope.href), args: input, result });
+    return { tabId, action: 'press', ...receipt };
   } finally {
     activation.stop();
   }
