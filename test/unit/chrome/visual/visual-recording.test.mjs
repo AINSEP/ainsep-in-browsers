@@ -25,6 +25,7 @@ function fixture() {
     browser: {
       async activeTab(windowId) { assert.equal(windowId, 2); return { id: state.active }; },
       async tab(id) { assert.equal(id, tabId); return { status: state.status }; },
+      async focusTab(id) { assert.equal(id, tabId); return { windowId: 2 }; },
     },
     capture: {
       async open({ tabId, documentId, signal, kind }) {
@@ -54,8 +55,17 @@ function fixture() {
     },
     controller: { async visualScope() {
       await state.onScope?.();
-      return { capture: (run) => run(), features, grant: state.grant, origin: state.origin ?? origin, documentId: state.documentId, check: async () => {} };
+      return {
+        capture: (run) => run(), features, grant: state.grant, grantSignal: grant.signal,
+        origin: state.origin ?? origin, documentId: state.documentId, check: async () => {},
+      };
     } },
+    encode: {
+      async start() {},
+      async add() {},
+      async finish() { return { bytes: 1 }; },
+      async export(_id, file) { return file; },
+    },
     ui: {
       setBadgeColor(_tabId, color) {
         assert.equal(color, '#b83434', 'the recording badge uses its recording color');
@@ -238,6 +248,34 @@ test('reentrant stop and grant release share the same recording cleanup', async 
   await stopping;
   assert.equal(close.mock.callCount(), 1);
   assert.equal(recorder.active(), false);
+});
+
+test('an agent stopping after debugger detach receives an interruption note before tab release', async (t) => {
+  const { recorder, grant } = fixture();
+  t.after(() => grant.abort());
+  const owner = 'agent:fixture';
+  const { recordingId } = await recorder.call({ owner, input: { action: 'start', tabId, format: 'webm' } });
+  // Chrome can detach the debugger before the tab removal event revokes its grant.
+  await recorder.stopTab(tabId);
+  assert.equal(recorder.active(), false);
+  assert.equal(grant.signal.aborted, false);
+  assert.deepEqual(await recorder.call({ owner, input: { action: 'stop', recordingId } }), {
+    recordingId,
+    status: 'stopped',
+    note: 'The recording was interrupted because the browser debugger disconnected.',
+  });
+  assert.deepEqual(await recorder.call({ owner, input: { action: 'export', recordingId } }), { bytes: 1 });
+});
+
+test('a debugger detach during a requested stop does not label the clip interrupted', async () => {
+  const { recorder, state } = fixture();
+  const owner = 'agent:fixture';
+  const { recordingId } = await recorder.call({ owner, input: { action: 'start', tabId, format: 'webm' } });
+  state.onCaptureClose = () => { recorder.stopTab(tabId); };
+  assert.deepEqual(await recorder.call({ owner, input: { action: 'stop', recordingId } }), {
+    recordingId,
+    status: 'stopped',
+  });
 });
 
 test('a recording releases partial setup on call cancellation and detaches after success', async (t) => {

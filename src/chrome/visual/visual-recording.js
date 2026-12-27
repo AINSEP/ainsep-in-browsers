@@ -29,7 +29,17 @@ export function createVisualRecording(
     const session = state.recording;
     if (session?.panel === panel && session.id === id) return stop(session);
   }
-  const agent = bindAgentRecording({ browser, controller, start, frame, encode }, { setTimer, clearTimer, stopOwned });
+  const { interrupt, ...agent } = bindAgentRecording(
+    { browser, controller, start, frame, encode },
+    { setTimer, clearTimer, stopOwned },
+  );
+  function stopTab(tabId) {
+    const session = state.recording;
+    if (session?.tabId !== tabId) return;
+    // Detach can precede tab release. A detach during cleanup already has a stop in progress.
+    if (!session.abort.signal.aborted) interrupt(session.id);
+    return stop(session);
+  }
   return {
     ...agent,
     start, frame,
@@ -47,7 +57,7 @@ export function createVisualRecording(
         pointerOverlay: state.recording.pointerOverlay,
       },
     stopAll: () => stop(),
-    stopTab: (tabId) => { if (state.recording?.tabId === tabId) return stop(state.recording); },
+    stopTab,
     stopPanel: (panel) => { if (state.recording?.panel === panel) return stop(state.recording); },
     stopOwned,
   };

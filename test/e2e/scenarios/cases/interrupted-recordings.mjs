@@ -70,7 +70,7 @@ async function detach(session, kind) {
     return !state.visualRecording.active;
   }, 'recording controls to become idle');
   const { note } = await assertClip(session, recordingId);
-  assert.ok(note, 'The agent was told the recording was interrupted.');
+  assert.ok(note, `The agent was told the recording was interrupted (${kind}).`);
 }
 
 export const interruptedRecordings = {

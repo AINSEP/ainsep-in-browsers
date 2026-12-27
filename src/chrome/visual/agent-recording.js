@@ -120,5 +120,12 @@ export function bindAgentRecording(ports, timers) {
     }
   }
 
-  return { call, disconnect };
+  function interrupt(id) {
+    const clip = clips.get(id);
+    if (!clip) return;
+    clip.note = 'The recording was interrupted because the browser debugger disconnected.';
+    clip.abort.abort();
+  }
+
+  return { call, disconnect, interrupt };
 }
