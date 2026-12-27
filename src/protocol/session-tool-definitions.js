@@ -112,7 +112,7 @@ export const sessionTools = {
   browser_artifact: {
     name: 'browser_artifact',
     description:
-      'List or read files saved by this session, including generated results, completed downloads, extraction results and selected attachments. Pass an artifact ID to browser_upload in fileIds to reuse the file. Read returns bounded text or images. Table-like JSON supports CSV or Markdown. For long text or paged base64 images, continue from nextOffset. Compare two retained masked screenshots to report changed pixels and a PNG diff.',
+      'List or read files saved by this session, including generated results, completed downloads, extraction results and selected attachments. Pass an artifact ID to browser_upload in fileIds to reuse the file. Read returns bounded text or images; a saved picture too large for one reply is scaled down unless offset or maxChars asks for its base64 bytes. Table-like JSON supports CSV or Markdown. For long text or paged base64 images, continue from nextOffset. Compare two retained masked screenshots to report changed pixels and a PNG diff.',
     inputSchema: body(
       {
         action: choice('list', 'read', 'compare'),

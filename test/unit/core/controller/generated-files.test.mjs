@@ -100,6 +100,23 @@ test('masked JPEGs are stored as actual images and returned outside reply metada
   assert.equal(read().text, undefined);
 });
 
+test('a large picture is scaled down to fit unless its bytes are asked for', async () => {
+  const { context, read } = fixture();
+  const data = Buffer.alloc(maxImageBytes * 2, 124);
+  storeGenerated(context, owner, { filename: 'capture.png', mimeType: 'image/png', chunks: [data] });
+  const small = { mimeType: 'image/png', data: 'AA==', width: 10, height: 20 };
+  context.capture = {
+    fitFile: async (file, budget) => {
+      assert.deepEqual([file.bytes.byteLength, budget], [data.byteLength, maxImageBytes]);
+      return small;
+    },
+  };
+  const scaled = await read();
+  assert.deepEqual(scaled.image, { mimeType: 'image/png', data: 'AA==' });
+  assert.deepEqual([scaled.scaled, scaled.width, scaled.height], [true, 10, 20]);
+  assert.equal(read({ offset: 0 }).encoding, 'base64');
+});
+
 test('a large PNG remains recoverable through ordered base64 pages', () => {
   const { context, read } = fixture();
   const data = Buffer.alloc(maxImageBytes, 124);

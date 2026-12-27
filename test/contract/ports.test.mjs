@@ -1018,6 +1018,7 @@ test('both browser captures share the screenshot comparison contract', () => {
     const { capabilities, capture } = createPorts(fakeApi(platform).api);
     assert.equal(typeof capture.compareView, 'function');
     assert.equal(typeof capture.compareFiles, 'function');
+    assert.equal(typeof capture.fitFile, 'function');
     const args = { action: 'compare', baselineId: id, actualId: id, threshold: 12, diffImage: false };
     assert.deepEqual(capabilities.validateCall('browser_artifact', args), args);
     assert.throws(
