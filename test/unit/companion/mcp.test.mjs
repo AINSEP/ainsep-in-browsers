@@ -314,13 +314,14 @@ test('legacy MCP preserves text and reports oversized results and empty errors',
   assert.deepEqual(await answer(replies, 2), toolError(''));
   channel.receive({ id: channel.sent[2].id });
   assert.equal(replies.get(3).result.content[0].text, '{}');
-  channel.receive({ id: channel.sent[3].id, result: { text: '"'.repeat(90000) } });
+  channel.receive({ id: channel.sent[3].id, result: { text: '"'.repeat(300_000) } });
   assert.equal((await answer(replies, 4)).isError, true);
 });
 
 test('oversized error IDs fall back to null and shutdown suppresses queued input', async (t) => {
   const { send, replies, input, mcp } = fixture(t);
-  send({ id: 'x'.repeat(262080), method: 'unknown' });
+  // The request still fits one 1 MiB message, and its error reply does not.
+  send({ id: 'x'.repeat(1024 * 1024 - 64), method: 'unknown' });
   assert.equal(replies.get(null).error.code, -32601);
   mcp.close();
   input.emit('data', encodeMessage({ jsonrpc: '2.0', id: 5, method: 'ping' }));
