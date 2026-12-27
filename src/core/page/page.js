@@ -2402,6 +2402,7 @@ export function operateOnDocument(operation) {
    * @property {string} [warning]
    * @property {ReturnType<typeof preparePicture>} [picture]
    * @property {CaptureSelection} [selection]
+   * @property {{index: number, whole: number[][], origin: number[] | null}[]} frames
    *
    * @typedef {MaskMeasurement & {documentSize?: {width: number, height: number}, restores: (() => void)[], x: number, y: number}} CaptureMeasurement
    */
