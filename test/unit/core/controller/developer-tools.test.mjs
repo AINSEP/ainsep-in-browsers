@@ -334,6 +334,24 @@ test('the storage controller checks the exact frame and preserves cookie IDs and
   await assert.rejects(call('browser_storage', { ...cookieArgs, cursor: '00' }), /Invalid storage cursor/);
 });
 
+test('a long stored value is read in pages and a short one stays whole', async (t) => {
+  // Larger than one reply may carry whole.
+  const long = 'a '.repeat(256 * 1024);
+  const values = { long, short: 'kept', record: { note: long } };
+  const siteStorage = async (scope, { key }) => ({ found: true, key, value: values[key] });
+  const { call } = await controllerFixture(t, { siteStorage });
+  const get = (key, fields) => call('browser_storage', { area: 'local', action: 'get', key, ...fields });
+  const first = await get('long');
+  assert.equal(first.value, long.slice(0, first.nextOffset));
+  const next = await get('long', { offset: first.nextOffset, maxChars: 10 });
+  assert.equal(next.value, long.slice(first.nextOffset, first.nextOffset + 10));
+  assert.equal((await get('short')).value, 'kept');
+  assert.equal((await get('short', { offset: 1 })).value, 'ept');
+  const record = await get('record');
+  assert.equal(record.valueEncoding, 'json');
+  assert.equal(record.value, JSON.stringify(values.record).slice(0, record.nextOffset));
+});
+
 test('the active grant can start, save and discard Chrome traces', async (t) => {
   let closed = 0;
   const ports = {

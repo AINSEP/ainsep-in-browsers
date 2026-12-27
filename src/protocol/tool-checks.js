@@ -145,24 +145,27 @@ const networkActions = {
 const storageLists = { optional: ['frameId', 'cursor', 'limit'] };
 const cookieEntry = { optional: ['frameId', 'key', 'cookieId'] };
 const webStorageEntry = { optional: ['frameId'], required: ['key'] };
+// A stored value can be longer than one reply, so reading one accepts a text page.
+const storageRead = ({ optional = [], ...rule }) => ({ ...rule, optional: [...optional, 'offset', 'maxChars'] });
+
 const storageActions = {
   cookies: {
     list: storageLists,
-    get: cookieEntry,
+    get: storageRead(cookieEntry),
     delete: cookieEntry,
     set: { optional: ['frameId'], required: ['cookie'] },
     clear: { optional: ['frameId'] },
   },
   web: {
     list: storageLists,
-    get: webStorageEntry,
+    get: storageRead(webStorageEntry),
     delete: webStorageEntry,
     set: { optional: ['frameId'], required: ['key', 'value'] },
     clear: { optional: ['frameId'] },
   },
   indexedDB: {
     list: { optional: [...storageLists.optional, 'database', 'store', 'index'] },
-    get: { optional: ['frameId'], required: ['database', 'store', 'idbKey'] },
+    get: storageRead({ optional: ['frameId'], required: ['database', 'store', 'idbKey'] }),
     set: { optional: ['frameId', 'idbKey'], required: ['database', 'store', 'json'] },
     delete: { optional: ['frameId'], required: ['database', 'store', 'idbKey'] },
     clear: { optional: ['frameId'], required: ['database', 'store'] },

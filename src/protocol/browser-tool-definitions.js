@@ -96,7 +96,7 @@ export const browserTools = {
   browser_storage: {
     name: 'browser_storage',
     description:
-      'List, read, set, delete or clear application cookies, local or session storage, and IndexedDB records in the selected document. Sensitive values are marked hidden.',
+      'List, read, set, delete or clear application cookies, local or session storage, and IndexedDB records in the selected document. Sensitive values are marked hidden. A long value from get arrives in pages: continue with offset set to nextOffset.',
     inputSchema: body(
       {
         tabId,
@@ -114,6 +114,8 @@ export const browserTools = {
         json: { type: 'string' },
         cursor: url,
         limit: positiveInteger,
+        offset: pageTextOffset,
+        maxChars: pageTextChars,
       },
       ['tabId', 'area', 'action'],
     ),
