@@ -7,7 +7,6 @@ const geometry = new Set(['viewport', 'touch', 'media']);
 function invalidateGeometry(state) {
   clearPicture(state);
   state.refs = new Map();
-  state.treeRead = undefined;
 }
 
 function receipt(tabId, handle) {

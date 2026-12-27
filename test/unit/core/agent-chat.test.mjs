@@ -129,7 +129,7 @@ test('clear, disconnect and Stop retire their message routes without delivering 
 
 test('large inboxes preserve messages that do not fit the existing wire frame', async (t) => {
   const f = fixture(t);
-  const text = '×'.repeat(100_000);
+  const text = '×'.repeat(300_000);
   await f.prompt(`First ${text}`);
   await f.prompt(`Second ${text}`);
   const reply = (id, prefix) => ({
@@ -163,23 +163,37 @@ test('a new chat cancels only that window’s send and Stop cancels a send befor
   );
 });
 
-test('oversized entries do not block deliverable prompts for waiting inboxes', async (t) => {
+test('a message too long for one reply arrives in parts for the agent that received its start', async (t) => {
   const f = fixture(t);
   const first = f.inbox({ waitMs: 5000 });
-  const second = f.inbox({ waitMs: 5000 }, { owner: 'agent:two' });
-  await f.prompt('×'.repeat(150_000));
-  await f.prompt('First deliverable');
-  await f.prompt('Second deliverable');
-  // Settle any polls that were left waiting by a regression before inspecting the results.
-  for (const { fn } of f.timers.values()) fn();
+  // Astral characters show that a part never ends inside a surrogate pair.
+  const text = `a${'🙂'.repeat(600_000)}`;
+  await f.prompt(text);
+  await f.prompt('Next');
+  const parts = (await first).messages;
+  const other = await f.inbox({ waitMs: 0 }, { owner: 'agent:two' });
   assert.deepEqual(
-    (await first).messages.map(({ id }) => id),
-    ['2'],
+    other.messages.map((message) => message.text),
+    ['Next'],
+    'later parts stay with the first reader',
   );
+  assert.deepEqual(await f.reply({ messageId: '1', text: 'Reading' }), { posted: true });
+  while (parts.at(-1).moreText) parts.push(...(await f.inbox()).messages);
+  assert.equal(parts.map((message) => message.text).join(''), text);
+  assert.ok(parts.every((message) => message.id === '1' && message.text.isWellFormed()));
   assert.deepEqual(
-    (await second).messages.map(({ id }) => id),
-    ['3'],
+    parts.map(({ part }) => part),
+    parts.map((_, index) => index + 1),
   );
+  assert.ok(parts.length > 2);
+  assert.deepEqual(await f.reply({ messageId: '1', text: 'Read it all' }), { posted: true });
+});
+
+test('an address too long to travel beside the text is left out of a sidebar message', async (t) => {
+  const f = fixture(t);
+  f.tabs.set(3, { id: 7, url: `https://fixture.test/${'a'.repeat(1_200_000)}` });
+  await f.prompt('Where am I?');
+  assert.deepEqual(await f.inbox(), { messages: [{ id: '1', text: 'Where am I?', tabId: 7, url: null }] });
 });
 
 test('an addressed reply retires its delivered message after persistence and keeps the latest window route', async (t) => {
@@ -283,5 +297,11 @@ test('page messages are claimed only by their recipient and replies keep window 
   f.sendPage(owner, { ...content, windowId: 3 });
   f.disconnect(owner);
   assert.deepEqual(await f.inbox({ waitMs: 0 }, { owner }), { messages: [] });
-  assert.throws(() => f.sendPage(owner, { ...content, text: 'x'.repeat(300_000), windowId: 3 }), /pageSendTooLarge/);
+  const long = 'x'.repeat(1_200_000);
+  const sent = f.sendPage(owner, { ...content, text: long, windowId: 3 });
+  const [start] = (await f.inbox({ waitMs: 0 }, { owner })).messages;
+  const [end] = (await f.inbox({ waitMs: 0 }, { owner })).messages;
+  assert.deepEqual([start.id, start.part, start.moreText, end.id, end.part], [sent.id, 1, true, sent.id, 2]);
+  assert.equal(end.moreText, undefined);
+  assert.equal(start.text + end.text, long);
 });

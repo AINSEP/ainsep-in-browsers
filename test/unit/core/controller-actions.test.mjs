@@ -37,7 +37,7 @@ async function fixture(t, extraPorts = {}) {
           return { dispatched: true };
         }
         if (operation.kind === 'rank-find') return { matches: state.findOversize
-          ? Array.from({ length: 10 }, () => ({ value: 'a'.repeat(120) }))
+          ? Array.from({ length: 10 }, () => ({ value: 'a'.repeat(20_000) }))
           : [{ value: 'a', score: 3, ref: state.currentRef }, { value: 'b', score: 0 }], omitted: false };
         if (operation.kind === 'read-ref') return { role: 'button', enabled: true };
         if (operation.kind === 'wait-probe') return { matched: state.matched ?? false, omitted: state.scanLimited };
@@ -140,11 +140,11 @@ test('an invalid attachment leaves the previous selection intact', async (t) => 
   const invalid = [
     ['missing attachment', null],
     ['empty name', { ...approvedFile, name: '' }],
-    ['long name', { ...approvedFile, name: 'a'.repeat(201) }],
+    ['long name', { ...approvedFile, name: 'a'.repeat(4_097) }],
     ['non-string data', { ...approvedFile, data: 42 }],
     ['misaligned data', { ...approvedFile, data: 'abc' }],
     ['non-string MIME type', { ...approvedFile, mimeType: null }],
-    ['long MIME type', { ...approvedFile, mimeType: 'a'.repeat(121) }],
+    ['long MIME type', { ...approvedFile, mimeType: 'a'.repeat(4_097) }],
   ];
   for (const [caseName, file] of invalid) {
     await assert.rejects(attach([approvedFile, file]), { message: 'An attachment could not be read.' }, caseName);
@@ -271,7 +271,7 @@ test('a child tab is left unshared after a failed lookup or expired polling wind
   const lookups = [
     async () => { throw new Error('Tab disappeared'); },
     async () => {
-      state.clock += 4500;
+      state.clock += 30_000;
       return { id: childId, url: 'about:blank', status: 'loading' };
     },
   ];
@@ -399,7 +399,7 @@ test('batches retain oversized observations and stop when a pending write has an
   });
   const original = await control.call(owner, 'browser_find', { args: { tabId, query: 'a' } });
   assert.deepEqual(JSON.parse(recovered.text), original);
-  assert.ok(Buffer.byteLength(JSON.stringify(find.result)) <= 1100);
+  assert.ok(Buffer.byteLength(JSON.stringify(find.result)) <= 128 * 1024);
   assert.equal(result.entries[1].result.dispatched, 'unknown');
   assert.equal(result.status, 'inspect_before_continuing');
   assert.equal(log.filter(({ kind }) => kind === 'act').length, 1);

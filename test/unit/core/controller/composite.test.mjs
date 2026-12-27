@@ -248,8 +248,8 @@ test('an unanswered field write returns an uncertain receipt when a dialog may b
   browser.fillField = () => new Promise(() => {});
   const pending = call('browser_form_fill', { fields: [{ label: 'First', value: 'a' }] });
   await setImmediate();
-  // The field bound is the only 10-second timer in this call.
-  const timer = [...timers.keys()].find(({ delay }) => delay === 10_000);
+  // The field bound is the only one-minute timer in this call.
+  const timer = [...timers.keys()].find(({ delay }) => delay === 60_000);
   assert.ok(timer, 'the field write was not bounded');
   timers.get(timer)();
   assert.deepEqual(await pending, {
@@ -293,7 +293,7 @@ test('an unanswered scope check after the write is bounded and reports an uncert
   browser.fillField = async () => ({ dispatched: true, verified: true });
   const pending = call('browser_form_fill', { fields: [{ label: 'First', value: 'a' }] });
   await setImmediate();
-  const timer = [...timers.keys()].find(({ delay }) => delay === 10_000);
+  const timer = [...timers.keys()].find(({ delay }) => delay === 60_000);
   assert.ok(timer, 'the post-write scope check was not bounded');
   timers.get(timer)();
   assert.deepEqual(await pending, {
@@ -345,7 +345,7 @@ test('typed form failures preserve page recovery details', async (t) => {
 
 test('a batch keeps compact change reports and stores results that still do not fit', async () => {
   const click = { name: 'browser_click', arguments: { tabId: 7 } };
-  const receipt = { tabId: 7, dispatched: true, changes: { shown: ['x'.repeat(1200)] } };
+  const receipt = { tabId: 7, dispatched: true, changes: { shown: ['x'.repeat(200_000)] } };
   const { entries } = await runBatch(async () => receipt, [click]);
   assert.deepEqual(entries, [
     {
@@ -353,7 +353,7 @@ test('a batch keeps compact change reports and stores results that still do not 
       result: { ...receipt, changes: 'Too long for a batch. Take a snapshot to see the page.' },
     },
   ]);
-  const large = { ...receipt, note: 'x'.repeat(1200) };
+  const large = { ...receipt, note: 'x'.repeat(200_000) };
   const context = { artifacts: createArtifacts(), now: () => 100 };
   const saved = await batch(context, owner, { run: async () => large, steps: [click] });
   const [entry] = saved.entries;
@@ -367,13 +367,43 @@ test('a batch keeps compact change reports and stores results that still do not 
 
 test('an oversized batch result with no tab keeps its omission marker and has a checkpoint-safe summary', async () => {
   const name = 'browser_list_tabs';
-  const result = { tabs: [{ url: 'https://fixture.test/' + 'x'.repeat(1200) }] };
+  const result = { tabs: [{ url: 'https://fixture.test/' + 'x'.repeat(200_000) }] };
   const checkpoint = test.mock.fn();
   const report = await runBatch(async () => result, [{ name, arguments: {} }], { checkpoint });
   const [entry] = report.entries;
   assert.equal(entry.omitted, true);
   assert.equal(Object.hasOwn(entry, 'tabId'), false);
   assert.deepEqual(checkpoint.mock.calls[0].arguments, [1, { name, result: entry.result }]);
+});
+
+test('large results share the room of one batch', async () => {
+  const step = { name: 'browser_list_tabs', arguments: {} };
+  const result = { note: 'x'.repeat(100_000) };
+  const { entries } = await runBatch(async () => result, [step, step, step, step, step]);
+  assert.deepEqual(
+    entries.map(({ omitted = false }) => omitted),
+    [false, false, false, true, true],
+    'keep results inline until the shared room is used',
+  );
+  assert.ok(Buffer.byteLength(JSON.stringify(entries)) < 340 * 1024);
+});
+
+test('a batch waits for a navigation to load and goes on with the next step', async (t) => {
+  const { browser, controller, state } = await controllerFixture(t);
+  const visited = [];
+  browser.navigate = async () => {
+    state.frames = [{ ...state.frames[0], documentId: 'next' }];
+  };
+  const steps = [
+    { name: 'browser_navigate', arguments: { tabId, url: 'https://fixture.test/next' } },
+    { name: 'browser_list_tabs', arguments: {} },
+  ];
+  const report = await controller.call(owner, 'browser_batch', {
+    args: { steps },
+    checkpoint: (progress, entry) => visited.push(entry.name),
+  });
+  assert.equal(report.complete, true);
+  assert.deepEqual(visited, ['browser_navigate', 'browser_list_tabs']);
 });
 
 test('a form inside a batch keeps its field receipts and stops later calls if incomplete', async (t) => {

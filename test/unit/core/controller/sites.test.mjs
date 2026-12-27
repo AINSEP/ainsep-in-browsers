@@ -147,7 +147,7 @@ test('browser_open reports the opened tab when lookup, access, or the load windo
     [
       'expired load window',
       (page) => {
-        state.now += 4500;
+        state.now += 30_000;
         return { ...page, url: 'about:blank' };
       },
     ],

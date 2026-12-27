@@ -3,7 +3,7 @@ import { createReader, readValue, skipImage } from './syntax.js';
 
 const identity = [1, 0, 0, 1, 0, 0];
 // A form can contain itself in a damaged file. Real files nest only a few levels.
-const deepest = 12;
+const deepest = 32;
 /** Stands for characters whose text the file does not tell. */
 export const unknownMark = '\ufffd';
 

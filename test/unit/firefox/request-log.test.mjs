@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createActivity, maxEntries, readActivity } from '../../../src/core/activity-log.js';
+import { maxBodyBytes } from '../../../src/core/network-details.js';
 import { createRouteRules } from '../../../src/core/network-routes.js';
 import { requestHeaders, responseHeaders } from '../../../src/firefox/network-details.js';
 import { watchRequests } from '../../../src/firefox/request-log.js';
@@ -138,7 +139,7 @@ test('failures are recorded and cancellations use the DevTools wording', () => {
   );
 });
 
-test('requests are kept by the origin of the page that made them', () => {
+test('requests made by every page of the tab are read, with long URLs whole', () => {
   const log = watch();
   log.onBeforeRequest.emit(started('third-party', { url: 'https://cdn.test/lib.js', type: 'script' }));
   log.onBeforeRequest.emit(started('elsewhere', { documentUrl: 'https://other.test/' }));
@@ -147,17 +148,16 @@ test('requests are kept by the origin of the page that made them', () => {
   const entries = log.read();
   assert.deepEqual(
     entries.map(({ type }) => type),
-    ['Script', 'XHR'],
+    ['Script', 'XHR', 'XHR', 'XHR'],
   );
   assert.equal(entries[0].url, 'https://cdn.test/lib.js');
-  assert.equal(entries[1].url.length, 1001, 'long URLs keep their start');
-  assert.equal(readActivity(log.state, { origin: 'https://other.test', kind: 'network' }).entries.length, 1);
+  assert.equal(entries[3].url.length, origin.length + 2001, 'long URLs are kept whole');
 });
 
 test('requests that never finish do not grow the pending map without bound', () => {
   const log = watch();
-  for (let index = 0; index < 1001; index++) log.onBeforeRequest.emit(started(`poll-${index}`));
-  assert.equal(log.state.requests.size, 1000);
+  for (let index = 0; index <= maxEntries; index++) log.onBeforeRequest.emit(started(`poll-${index}`));
+  assert.equal(log.state.requests.size, maxEntries);
   assert.equal(log.state.requests.has('poll-0'), false);
 });
 
@@ -202,10 +202,10 @@ test('request details preserve response bytes while masking form fields and head
     responseHeaders: { 'Set-Cookie': '[redacted]', 'Content-Type': 'application/json' },
     responseBody: { format: 'json', body: { token: '[redacted]', status: 'é' } },
   });
-  const oversized = encoder.encode('x'.repeat(100_000));
+  const oversized = new Uint8Array(maxBodyBytes + 1);
   filter.ondata({ data: oversized });
   assert.deepEqual(writes.slice(-2), [oversized, 'disconnect']);
-  assert.equal(entry.details.responseBody.unavailable, 'exceeds diagnostic reply size');
+  assert.equal(entry.details.responseBody.unavailable, 'exceeds the largest retained body');
   filter.onerror();
   assert.equal(log.read({ detail: true })[0].details.responseBody.unavailable, 'response stream ended without a body');
   log.stop();
@@ -265,7 +265,7 @@ test('detail collection drops decoded uploads and detaches pending streams on st
       disconnected++;
     },
   });
-  log.onBeforeRequest.emit(started('post', { requestBody: { raw: [{ bytes: new ArrayBuffer(100000) }] } }));
+  log.onBeforeRequest.emit(started('post', { requestBody: { raw: [{ bytes: new ArrayBuffer(maxBodyBytes + 1) }] } }));
   log.onBeforeSendHeaders.emit({
     requestId: 'post',
     requestHeaders: [
@@ -274,7 +274,7 @@ test('detail collection drops decoded uploads and detaches pending streams on st
     ],
   });
   const { details } = log.read({ detail: true })[0];
-  assert.equal(details.requestBody.unavailable, 'exceeds diagnostic reply size');
+  assert.equal(details.requestBody.unavailable, 'exceeds the largest retained body');
   assert.deepEqual(details.requestHeaders, { 'X-Test': 'one, two' });
   assert.equal(Object.hasOwn(log.state.requests.get('post'), 'requestBody'), false);
   log.stop();

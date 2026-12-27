@@ -1,8 +1,7 @@
-import { createGifEncoder } from '../visual/gif.js';
+import { createGifEncoder, gifEdge } from '../visual/gif.js';
 import { clipCaption, drawVisualOverlays } from '../visual/visual-overlays.js';
 
-// Match the sidebar's clip resolution and bitrate.
-const gifEdge = 260;
+// Match the sidebar's clip bitrate.
 const webmBitrate = 640_000;
 // GIF delays are measured in centiseconds, so 100 matches the one-second sampling interval.
 const gifDelay = 100;

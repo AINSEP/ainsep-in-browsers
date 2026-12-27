@@ -58,6 +58,12 @@ export async function compareScreenshotFiles({ baseline, actual, threshold, igno
   return { comparable: true, width, height, ...stats, ...(diff && { diff }) };
 }
 
+/** Scales a stored picture down until one reply can hold it. */
+export async function fitImageFile({ bytes, mimeType }, imageBytes) {
+  const canvas = await decode({ bytes, mimeType });
+  return encodeCapturePreview(canvas, { mimeType, imageBytes });
+}
+
 function cssRectangle(region, geometry) {
   const { area, width, height } = geometry;
   const x = area.width / width;

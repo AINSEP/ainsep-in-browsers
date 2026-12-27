@@ -1,8 +1,8 @@
 import { safeUrl, webUrl } from '../urls.js';
 import { share } from './sessions.js';
 
-// Give a new tab time to commit its first page while keeping the open call responsive.
-const loadWindowMs = 4500;
+// A slow server can take a long time to send the first page. The tab is shared as soon as that page commits.
+const loadWindowMs = 30_000;
 // Several lookups per second notice a commit quickly without flooding the tabs API.
 const loadPollMs = 125;
 

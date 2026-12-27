@@ -124,7 +124,7 @@ const directTools = {
   browser_request_tab: requestAgentTab,
   browser_open: openAgentSites,
   browser_list_tabs: (context, owner, { input }) =>
-    input.all || input.query ? listOpenTabs(context, owner, input) : listTabs(context, owner),
+    input.all || input.query || input.offset ? listOpenTabs(context, owner, input) : listTabs(context, owner),
   browser_release_tab: async (context, owner, { input }) => {
     await getShared(context, owner, input.tabId);
     release(context, input.tabId, { announce: true });

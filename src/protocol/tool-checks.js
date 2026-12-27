@@ -117,7 +117,7 @@ function checkCollection({ fields, scroll, timeoutMs }) {
 }
 
 const consoleActions = {
-  read: { optional: ['pattern', 'onlyErrors', 'limit', 'clear', 'after', 'source'] },
+  read: { optional: ['pattern', 'onlyErrors', 'limit', 'offset', 'clear', 'after', 'source'] },
   subscribe: { optional: ['pattern', 'onlyErrors', 'after', 'source'] },
   unsubscribe: { required: ['subscriptionId'] },
   setLogpoint: { required: ['logpoint'] },
@@ -133,7 +133,7 @@ function checkTabAction(input, actions, fallback) {
 }
 
 const networkActions = {
-  list: { optional: ['urlPattern', 'limit', 'clear', 'detail'] },
+  list: { optional: ['urlPattern', 'limit', 'offset', 'clear', 'detail'] },
   get: { required: ['requestId'], optional: ['output', 'saveAs'] },
   har: { optional: ['urlPattern', 'output', 'saveAs'] },
   route: { required: ['route'] },
@@ -145,24 +145,27 @@ const networkActions = {
 const storageLists = { optional: ['frameId', 'cursor', 'limit'] };
 const cookieEntry = { optional: ['frameId', 'key', 'cookieId'] };
 const webStorageEntry = { optional: ['frameId'], required: ['key'] };
+// A stored value can be longer than one reply, so reading one accepts a text page.
+const storageRead = ({ optional = [], ...rule }) => ({ ...rule, optional: [...optional, 'offset', 'maxChars'] });
+
 const storageActions = {
   cookies: {
     list: storageLists,
-    get: cookieEntry,
+    get: storageRead(cookieEntry),
     delete: cookieEntry,
     set: { optional: ['frameId'], required: ['cookie'] },
     clear: { optional: ['frameId'] },
   },
   web: {
     list: storageLists,
-    get: webStorageEntry,
+    get: storageRead(webStorageEntry),
     delete: webStorageEntry,
     set: { optional: ['frameId'], required: ['key', 'value'] },
     clear: { optional: ['frameId'] },
   },
   indexedDB: {
     list: { optional: [...storageLists.optional, 'database', 'store', 'index'] },
-    get: { optional: ['frameId'], required: ['database', 'store', 'idbKey'] },
+    get: storageRead({ optional: ['frameId'], required: ['database', 'store', 'idbKey'] }),
     set: { optional: ['frameId', 'idbKey'], required: ['database', 'store', 'json'] },
     delete: { optional: ['frameId'], required: ['database', 'store', 'idbKey'] },
     clear: { optional: ['frameId'], required: ['database', 'store'] },
@@ -351,9 +354,6 @@ export const toolChecks = {
   browser_press(input) {
     if (!input.native && (!keys.includes(input.key) || Object.hasOwn(input, 'shift')))
       throw new Error('This key or modifier requires native input.');
-    if (input.shift && !['Tab', 'Home', 'End', ...keys.filter((key) => key.startsWith('Arrow'))].includes(input.key)) {
-      throw new Error('Shift is available with Tab, arrows, Home and End.');
-    }
   },
   browser_upload(input) {
     if (input.chooser && input.drop) throw new Error('Choose chooser or drop.');

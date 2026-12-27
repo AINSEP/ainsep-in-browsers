@@ -1,3 +1,4 @@
+import { maxInlineBytes } from '../bounded-text.js';
 import { BrowserToolError, staleRefError, toolFailures } from '../../protocol/errors.js';
 import { withReadDeadline } from '../browser-deadline.js';
 import { summarizeVitals } from '../performance-summary.js';
@@ -109,7 +110,7 @@ export async function readElement(context, owner, { input, signal }) {
     result: { ...summary, ...details },
     summary,
     filename: `computed-styles-${context.now()}`,
-    maxBytes: 64 * 1024, // The companion writes the result as text and structured MCP content.
+    maxBytes: maxInlineBytes,
   });
 }
 

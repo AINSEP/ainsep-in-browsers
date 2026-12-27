@@ -317,9 +317,7 @@
         <div class="settings" id="model-settings">
           <form id="model-form">
             <h3 id="key-form-title" data-copy="addKey"></h3>
-            <label
-              ><span data-copy="keyName"></span><input id="key-name" required maxlength="60" autocomplete="off" />
-            </label>
+            <label><span data-copy="keyName"></span><input id="key-name" required autocomplete="off" /> </label>
             <label
               ><span data-copy="provider"></span
               ><select id="provider">
@@ -583,16 +581,14 @@
           <p id="visual-status" class="secondary" role="status"><span data-copy="visualShareFirst"></span></p>
           <div class="clip-options" id="visual-options" hidden>
             <label class="clip-toggle"
-              ><input id="visual-follow" type="checkbox" disabled /><span
-                data-copy="continueAcrossPagesOnThisSite"
-              ></span
+              ><input id="visual-follow" type="checkbox" disabled /><span data-copy="continueAcrossPages"></span
             ></label>
             <label class="clip-toggle"
               ><input id="visual-pointer" type="checkbox" disabled /><span data-copy="showPointerAndClickTimes"></span
             ></label>
             <label class="clip-caption"
               ><span data-copy="clipCaptionOptional"></span
-              ><input id="visual-caption" type="text" maxlength="100" autocomplete="off" disabled />
+              ><input id="visual-caption" type="text" autocomplete="off" disabled />
             </label>
           </div>
           <div class="actions">
@@ -684,7 +680,7 @@
           ><span data-copy-part data-copy="recordWorkflow"></span>
         </button>
         <form class="settings workflow-editor" id="save-workflow" hidden>
-          <label><span data-copy="workflowName"></span><input id="workflow-name" required maxlength="80" /></label>
+          <label><span data-copy="workflowName"></span><input id="workflow-name" required /></label>
           <div class="actions">
             <button class="primary" type="submit">
               <svg class="panel-icon" aria-hidden="true"><use href="../core/panel/icons.svg#save"></use></svg
@@ -735,8 +731,8 @@
             ><span data-copy="newPageCheck"></span>
           </summary>
           <form id="check-form">
-            <label><span data-copy="name"></span><input id="check-name" required maxlength="80" /></label>
-            <label><span data-copy="textToLookFor"></span><input id="check-phrase" required maxlength="180" /></label>
+            <label><span data-copy="name"></span><input id="check-name" required /></label>
+            <label><span data-copy="textToLookFor"></span><input id="check-phrase" required /></label>
             <button class="primary" id="save-check" type="submit" disabled>
               <svg class="panel-icon" aria-hidden="true"><use href="../core/panel/icons.svg#save"></use></svg
               ><span data-copy-part data-copy="saveCheckForThisTab"></span>

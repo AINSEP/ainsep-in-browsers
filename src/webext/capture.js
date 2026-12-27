@@ -14,22 +14,20 @@ async function maskRegions(api, { tabId, documentId }, options) {
   return capture.result;
 }
 
-const maxFullPageImageDimension = 2200;
+// Model providers reject an image with a longer side.
+const maxFullPageImageDimension = 8000;
 // Output pixels of padding around each mask cover antialiased field edges.
 const maskPadding = 4;
-// A viewport image or region keeps at most 900 pixels on its long edge.
-const maxViewportImageDimension = 900;
+// Model providers reject a longer side once a conversation holds many images.
+export const maxViewportImageDimension = 2000;
 // Base64 needs four characters for every three bytes.
 const base64Size = (bytes) => 4 * Math.ceil(bytes / 3);
 
 export function fullPageClip({ documentSize, x, y, width, height, pixelRatio }, captureScale) {
   const pageWidth = documentSize?.width;
   const pageHeight = documentSize?.height;
-  // Device pixel ratios above 4 are outside the displays the capture budget is sized for.
-  if (!fitsDocument({ x, y, width, height }, pageWidth, pageHeight) || !(pixelRatio > 0 && pixelRatio <= 4)) {
-    throw new Error(
-      'This document is too large or has unsupported geometry for full-page capture. Try a viewport screenshot.',
-    );
+  if (!fitsDocument({ x, y, width, height }, pageWidth, pageHeight) || !(pixelRatio > 0)) {
+    throw new Error('This document has unsupported geometry for full-page capture. Try a viewport screenshot.');
   }
   return {
     x: 0,
@@ -46,21 +44,53 @@ function pageCaptureScale({ pageWidth, pageHeight, pixelRatio }, captureScale) {
   return Math.min(1, maxFullPageImageDimension / (Math.max(pageWidth, pageHeight) * pixelRatio));
 }
 
-// The largest page either browser renders into one image without running out of graphics memory.
-const maxPageWidth = 4096;
-const maxPageHeight = 12_000;
-const maxPageArea = 24_000_000;
-
 function fitsDocument({ x, y, width, height }, pageWidth, pageHeight) {
   return (
     [pageWidth, pageHeight].every(Number.isSafeInteger) &&
     [x, y].every(Number.isFinite) &&
     // At a browser zoom, the viewport has a fractional size and the document size is rounded to whole pixels.
-    !(x < 0 || y < 0 || x + width >= pageWidth + 1 || y + height >= pageHeight + 1) &&
-    pageWidth <= maxPageWidth &&
-    pageHeight <= maxPageHeight &&
-    pageWidth * pageHeight <= maxPageArea
+    !(x < 0 || y < 0 || x + width >= pageWidth + 1 || y + height >= pageHeight + 1)
   );
+}
+
+// A browser cannot render a much larger rectangle in one piece, so a larger page is captured in tiles.
+const maxTileSide = 4096;
+// The largest canvas the browsers can create.
+const maxCanvasSide = 32_767;
+const maxCanvasPixels = 268_435_456;
+
+function tileClips({ x, y, width, height, scale }, side) {
+  const tiles = [];
+  for (let top = 0; top < height; top += side) {
+    for (let left = 0; left < width; left += side) {
+      const size = { width: Math.min(side, width - left), height: Math.min(side, height - top) };
+      tiles.push({ x: x + left, y: y + top, ...size, scale });
+    }
+  }
+  return tiles;
+}
+
+/**
+ * Captures a whole document and joins its tiles into one bitmap. density is the output pixels for each CSS pixel.
+ * @param {(tile: {x: number, y: number, width: number, height: number, scale: number}) => Promise<ImageBitmap>} capture
+ */
+export async function stitchCapture(clip, density, capture) {
+  const width = Math.round(clip.width * density);
+  const height = Math.round(clip.height * density);
+  const tiles = tileClips(clip, Math.floor(maxTileSide / Math.max(1, density)));
+  if (tiles.length === 1) return capture(tiles[0]);
+  if (Math.max(width, height) > maxCanvasSide || width * height > maxCanvasPixels) {
+    throw new Error('This page is larger than a browser canvas at this scale. Use scale fit.');
+  }
+  const canvas = new OffscreenCanvas(width, height);
+  const context = canvas.getContext('2d');
+  for (const tile of tiles) {
+    const bitmap = await capture(tile);
+    const at = [(tile.x - clip.x) * density, (tile.y - clip.y) * density];
+    context.drawImage(bitmap, ...at, tile.width * density, tile.height * density);
+    bitmap.close();
+  }
+  return createImageBitmap(canvas);
 }
 
 // Browsers limit layout coordinates to signed 16-bit values.
@@ -179,7 +209,8 @@ const firstQuality = 0.58;
 const retryQuality = 0.48;
 const maxShrinkRatio = 0.82;
 const shrinkMargin = 0.95;
-const maxShrinkAttempts = 6;
+// Each attempt removes at least a third of the pixels, so this many reaches the smallest budget from any canvas.
+const maxShrinkAttempts = 30;
 
 async function encodeCanvas(canvas, type, quality) {
   const blob = await canvas.convertToBlob({ type, ...(type !== 'image/png' && { quality }) });
@@ -270,7 +301,6 @@ async function encodeMaskedCapture(drawn, options) {
 // Masks, scales and encodes a captured bitmap whose pixels cover clip. The bitmap is closed afterwards.
 export async function renderCapture(bitmap, options) {
   try {
-    options.checkBitmap?.(bitmap);
     const drawn = drawMaskedCapture(bitmap, options);
     options.verify();
     const encoded = await encodeMaskedCapture(drawn, options);
@@ -322,15 +352,20 @@ function capturePageDetails(before, { fullPage, initialPicture, finalPicture }) 
     ...(fullPage && { documentSize: before.documentSize, scroll: { x: before.x, y: before.y } }),
     ...(!fullPage && initialPicture?.ready && finalPicture?.ready && { pointerReady: true }),
     ...(before.target && { target: before.target }),
+    ...(before.warning && { warning: before.warning }),
   };
 }
 
-export function maskCapture(api, { tabId, origin, pictureId, elementRef }, { currentDocument, captureId }) {
+export function maskCapture(
+  api,
+  { tabId, origin, pictureId, elementRef },
+  { currentDocument, captureId, currentOrigin = origin },
+) {
   return (phase) =>
     maskRegions(
       api,
       { tabId, documentId: currentDocument },
-      { origin, pictureId, elementRef, ...(captureId && { fullPage: { id: captureId, phase } }) },
+      { origin: currentOrigin, pictureId, elementRef, ...(captureId && { fullPage: { id: captureId, phase } }) },
     );
 }
 
@@ -347,7 +382,8 @@ export function bindCaptureFrame(
   },
   capture,
 ) {
-  return async function frame(currentDocument = documentId, readPointer) {
+  // A recording that follows the tab passes the next document and its site.
+  return async function frame(currentDocument = documentId, readPointer, currentOrigin = origin) {
     let replaced = false;
     const captureId = fullPage ? crypto.randomUUID() : undefined;
     function onCommitted(details) {
@@ -361,13 +397,13 @@ export function bindCaptureFrame(
     api.webNavigation.onCommitted.addListener(onCommitted);
     let image;
     try {
-      image = await capture({ currentDocument, verify, readPointer, captureId });
+      image = await capture({ currentDocument, currentOrigin, verify, readPointer, captureId });
     } finally {
       if (captureId)
         await maskRegions(
           api,
           { tabId, documentId: currentDocument },
-          { origin, fullPage: { id: captureId, phase: 'cancel' } },
+          { origin: currentOrigin, fullPage: { id: captureId, phase: 'cancel' } },
         ).catch(() => {});
       api.webNavigation.onCommitted.removeListener(onCommitted);
     }

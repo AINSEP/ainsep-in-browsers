@@ -5,18 +5,19 @@ import { safeUrl } from '../urls.js';
 import { childTarget } from './scopes.js';
 import { getShared } from './sessions.js';
 
-// The companion repeats the reply as text and structured content in one 256 KiB MCP message.
-const snapshotBudget = 64 * 1024;
+// The companion repeats the reply as text and structured content in one 1 MiB MCP message.
+const snapshotBudget = 256 * 1024;
 // The frames one reply reads at once. The cursor continues with the rest.
 const snapshotFrames = 50;
 // A reference ends in a number of at most three digits, so one read of a frame cannot pass 999.
 const mainElements = 500;
 const childElements = 200;
-// Page text beside the elements. browser_page_text pages through all of a longer page.
-const mainTextChars = 16_000;
-const childTextChars = 2_400;
+// Page text beside the elements. A longer text is marked as cut, and browser_page_text pages through all of it.
+const mainTextChars = 64_000;
+const childTextChars = 8_000;
+const textLimit = (frame) => (frame.frameId === 0 ? mainTextChars : childTextChars);
 // One frame that is stalled or still loading must not hold up the outline of the rest of the page.
-const frameReadMs = 1000;
+const frameReadMs = 10_000;
 
 export async function snapshot(context, owner, { input }) {
   const { tabId, cursor } = input;
@@ -61,7 +62,8 @@ async function readFrames(context, batch, { tabId, read, identity }) {
       snapshotId: context.newId(),
       includeText: read.includeText && !sent,
       maxElements: frame.frameId === 0 ? mainElements : childElements,
-      textChars: frame.frameId === 0 ? mainTextChars : childTextChars,
+      // One character past the limit shows that the text was cut.
+      textChars: textLimit(frame) + 1,
       // The page keeps the references of the earlier replies when it is given an offset.
       ...(read.continued && { offset }),
     });
@@ -128,7 +130,7 @@ function packSnapshot(reads, batch, { includeText, refs }) {
 }
 
 // Adds what fits of one frame and returns what is left of it for the next reply.
-function packSnapshotFrame(page, read, { frame, offset = 0, sent = false, includeText, refs }) {
+function packSnapshotFrame(page, read, { frame, offset = 0, optionFrom: from = 0, sent = false, includeText, refs }) {
   const result = {
     frameId: frame.frameId,
     url: safeUrl(frame.url) || frame.url,
@@ -136,26 +138,31 @@ function packSnapshotFrame(page, read, { frame, offset = 0, sent = false, includ
     elements: [],
     omitted: read.omitted,
   };
-  if (includeText && !sent) result.text = read.text.slice(0, frame.frameId === 0 ? mainTextChars : childTextChars);
+  if (includeText && !sent) Object.assign(result, frameText(frame, read.text));
   const size = encodedSize(result) + 1;
   if (size > page.remaining && page.frames.length) return { frame, offset, sent };
   page.remaining -= size;
   page.frames.push(result);
-  const taken = packElements(page, read.elements, { frame, refs, result });
+  const { taken, optionFrom } = packElements(page, read.elements, { frame, refs, result, optionFrom: from });
   result.omitted = read.omitted || taken < read.elements.length;
-  return result.omitted ? { frame, offset: offset + taken, sent: true } : undefined;
+  return result.omitted ? { frame, offset: offset + taken, optionFrom, sent: true } : undefined;
 }
 
-function packElements(page, elements, { frame, refs, result }) {
+function frameText(frame, text) {
+  const limit = textLimit(frame);
+  return { text: text.slice(0, limit), ...(text.length > limit && { textTruncated: true }) };
+}
+
+// Adds elements until the reply is full. A long dropdown that is cut stays first for the next reply.
+function packElements(page, elements, { frame, refs, result, optionFrom }) {
   let taken = 0;
   for (const found of elements) {
-    // Every reply takes at least one element, so the cursor always moves forward.
-    const element = page.elements ? found : fitOptions(found, snapshotBudget / 2);
+    const { element, next } = optionPage(found, taken ? 0 : optionFrom, snapshotBudget / 2);
     const size = encodedSize(element) + 1;
-    if (size > page.remaining && page.elements) break;
+    // Every reply takes at least one element, so the cursor always moves forward.
+    if (size > page.remaining && page.elements) return { taken, optionFrom: taken ? 0 : optionFrom };
     page.remaining -= size;
     page.elements += 1;
-    taken += 1;
     refs.set(element.ref, {
       documentId: frame.documentId,
       frameId: frame.frameId,
@@ -165,16 +172,26 @@ function packElements(page, elements, { frame, refs, result }) {
       label: element.label,
     });
     result.elements.push(element);
+    if (next) return { taken, optionFrom: next };
+    taken += 1;
   }
-  return taken;
+  return { taken, optionFrom: 0 };
 }
 
-// A dropdown with thousands of choices would not fit in any reply, so it keeps as many as half a reply holds.
-function fitOptions(element, bytes) {
-  let kept = element;
-  while (kept.options?.length && encodedSize(kept) > bytes) {
-    const options = kept.options.slice(0, Math.floor(kept.options.length / 2));
-    kept = { ...element, options, moreOptions: element.options.length - options.length };
+// A dropdown with thousands of choices would not fit in one reply, so it is read in parts of half a reply.
+function optionPage(element, from, bytes) {
+  if (!element.options) return { element };
+  let count = element.options.length - from;
+  const part = () => ({
+    ...element,
+    options: element.options.slice(from, from + count),
+    ...(from > 0 && { optionsFrom: from }),
+    ...(from + count < element.options.length && { moreOptions: element.options.length - from - count }),
+  });
+  let fitted = part();
+  while (count > 1 && encodedSize(fitted) > bytes) {
+    count = Math.floor(count / 2);
+    fitted = part();
   }
-  return kept;
+  return { element: fitted, ...(fitted.moreOptions && { next: from + count }) };
 }

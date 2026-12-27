@@ -2,6 +2,30 @@ import { defaultInboxWaitMs, maxTimerDelayMs } from '../protocol/limits.js';
 import { fitsMessage } from '../protocol/replies.js';
 import { safeUrl } from './urls.js';
 
+// Room that the part fields and some text need beside a message's other fields.
+const partRoom = 'x'.repeat(1024);
+
+function queueable(message) {
+  // Only the text is sent in parts, so an address too long to travel beside it is left out.
+  return fitsInbox(message.id, [{ ...message, text: partRoom }]) ? message : { ...message, url: null };
+}
+
+// The longest start of the text that fits one reply, ending between characters.
+function firstPart(id, message) {
+  const { text, part = 1 } = message;
+  const head = (length) => ({ ...message, text: text.slice(0, length), part, moreText: true });
+  let lower = 0;
+  let upper = text.length;
+  while (lower < upper) {
+    const middle = Math.ceil((lower + upper) / 2);
+    if (fitsInbox(id, [head(middle)])) lower = middle;
+    else upper = middle - 1;
+  }
+  // A code point above the BMP uses two UTF-16 units. Cut before the pair if the endpoint falls inside it.
+  if (text.codePointAt(lower - 1) > 0xffff) lower--;
+  return head(lower);
+}
+
 function makeInbox({ setTimeout: setTimer = setTimeout, clearTimeout: clearTimer = clearTimeout }) {
   const queued = new Map();
   const delivered = new Map();
@@ -9,7 +33,7 @@ function makeInbox({ setTimeout: setTimer = setTimeout, clearTimeout: clearTimer
   const listeners = new Set();
 
   function enqueue(message) {
-    queued.set(message.id, message);
+    queued.set(message.id, queueable(message));
     for (const listener of listeners) listener.offer();
   }
 
@@ -22,19 +46,25 @@ function makeInbox({ setTimeout: setTimer = setTimeout, clearTimeout: clearTimer
     for (const [id, entry] of queued) {
       const { owner: recipient, windowId, ...message } = entry;
       if (recipient !== undefined && recipient !== owner) continue;
-      if (!fitsInbox(id, [...messages, message])) {
-        // Defer messages that can fit on their own and skip ones the transport cannot carry.
-        if (fitsInbox(id, [message])) break;
-        queued.delete(id);
-        continue;
-      }
-      queued.delete(id);
-      const route = { id, owner, windowId };
-      delivered.set(id, route);
-      latest.set(owner, route);
-      messages.push(message);
+      const whole = fitsInbox(id, [...messages, message]);
+      // A message that cannot share this reply waits for the next one.
+      if (!whole && messages.length) break;
+      const sent = whole ? message : firstPart(id, message);
+      if (whole) queued.delete(id);
+      // The rest stays first in line, for the agent that received the start.
+      else queued.set(id, { ...entry, owner, text: message.text.slice(sent.text.length), part: sent.part + 1 });
+      claim({ id, owner, windowId });
+      messages.push(sent);
+      if (!whole) break;
     }
     return { messages };
+  }
+
+  function claim({ id, owner, windowId }) {
+    // A later part keeps the route of the first, which a reply may be using.
+    const route = delivered.get(id) ?? { id, owner, windowId };
+    delivered.set(id, route);
+    latest.set(owner, route);
   }
 
   async function poll(owner, waitMs, signal) {
@@ -164,10 +194,8 @@ export function createAgentChat({ browser }, { tasks, newId, ...timers }) {
   return {
     send: (request, native) => sendPrompt(request, native, { browser, tasks, newId, inbox, sending }),
     sendPage(owner, entry) {
-      const message = { ...entry, id: newId(), untrustedPageContent: true };
-      const { id, windowId, ...content } = message;
-      if (!fitsInbox(id, [{ id, ...content }])) throw new Error('pageSendTooLarge');
-      inbox.enqueue({ ...content, id, windowId, owner });
+      const id = newId();
+      inbox.enqueue({ ...entry, id, untrustedPageContent: true, owner });
       return { id };
     },
     clear(windowId) {

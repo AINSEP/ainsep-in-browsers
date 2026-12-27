@@ -4,11 +4,15 @@ import { userWasActive } from '../core/page/user-activation.js';
 // A frozen page never answers, and leaving it must still work.
 const leavingCheckMs = 1000;
 const sensitive = /password|passcode|token|secret|api.key|credit.card|verification.code/i;
+// Longer than any message a person could read, and small enough to fit beside a reply.
+const maxDialogChars = 64_000;
 
 function display(text) {
-  return String(text ?? '').replace(/\s+/g, ' ').slice(0, 280)
+  // Mask before cutting, so a cut cannot leave half of a secret that no pattern matches.
+  return String(text ?? '').replace(/\s+/g, ' ')
     .replace(/\b(?:\d[ -]?){13,19}\b/g, '[masked]')
-    .replace(/\b(?:sk-[a-z0-9_-]{12,}|Bearer\s+[a-z0-9_.-]{12,})\b/gi, '[masked]');
+    .replace(/\b(?:sk-[a-z0-9_-]{12,}|Bearer\s+[a-z0-9_.-]{12,})\b/gi, '[masked]')
+    .slice(0, maxDialogChars);
 }
 
 /**

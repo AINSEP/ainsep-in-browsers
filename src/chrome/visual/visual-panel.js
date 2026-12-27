@@ -1,7 +1,7 @@
 import { setPanelText } from '../../core/panel/panel-copy.js';
 import { setPanelNotice } from '../../core/panel/panel-status-copy.js';
 import { maxClipDuration } from './visual-recording.js';
-import { createGifEncoder } from './gif.js';
+import { createGifEncoder, gifEdge } from './gif.js';
 import { clipCaption, drawVisualOverlays } from './visual-overlays.js';
 
 const captureInterval = 500;
@@ -94,7 +94,7 @@ function startEncoders(media, image, stop) {
   const { canvas } = media;
   canvas.width = image.width;
   canvas.height = image.height;
-  const gifScale = Math.min(1, 260 / Math.max(canvas.width, canvas.height));
+  const gifScale = Math.min(1, gifEdge / Math.max(canvas.width, canvas.height));
   media.gifCanvas = new OffscreenCanvas(Math.max(1, Math.round(canvas.width * gifScale)), Math.max(1, Math.round(canvas.height * gifScale)));
   media.gif = createGifEncoder(media.gifCanvas.width, media.gifCanvas.height);
   media.stream = canvas.captureStream(0);

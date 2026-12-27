@@ -11,8 +11,8 @@ test('session requests and grant lookup expose only the owning live session', as
   assert.equal(waiting.status, 'waiting_for_user', 'request a sidebar share');
   assert.deepEqual(panel().requests, [{ id: 'other', label: 'Waiting agent' }], 'show the waiting owner');
   assert.equal(panel().active.title, 'fixture.test', 'use the host for an untitled tab');
-  tab.title = 'x'.repeat(200);
-  assert.equal(panel().active.title.length, 160, 'bound the displayed title');
+  tab.title = 'x'.repeat(1_200);
+  assert.equal(panel().active.title.length, 1_000, 'bound the displayed title');
   await share({ transfer: true, owner: 'other' });
   assert.deepEqual(panel().requests, [], 'remove a request once its grant is committed');
   assert.deepEqual(

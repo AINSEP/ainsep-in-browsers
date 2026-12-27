@@ -90,8 +90,7 @@ export const keys = [
   'PageUp',
   'PageDown',
 ];
-// Make each text page useful because every read gathers and normalizes the full visible text again.
-export const pageTextChars = { type: 'integer', minimum: 1000 };
+export const pageTextChars = { type: 'integer', minimum: 1 };
 export const pageTextOffset = { type: 'integer', minimum: 0 };
 export const screenshotRegion = body({ x: regionOrigin, y: regionOrigin, width: regionSize, height: regionSize }, [
   'x',
@@ -102,9 +101,11 @@ export const screenshotRegion = body({ x: regionOrigin, y: regionOrigin, width: 
 export const script = { type: 'string', minLength: 1 };
 export const logFilter = { type: 'string', minLength: 1 };
 export const logLimit = { type: 'integer', minimum: 1 };
+// How many of the newest matching log entries a read skips, to continue a truncated one.
+export const logOffset = { type: 'integer', minimum: 0 };
 // A regular expression for page observation text. The page applies it case-insensitively.
-// Bound the length so one expression cannot crowd the tool schema or a page scan.
-export const searchPattern = { type: 'string', minLength: 1, maxLength: 500 };
+// The length allows a long list of alternatives. It only stops an argument from filling a whole message.
+export const searchPattern = { type: 'string', minLength: 1, maxLength: 20_000 };
 // A page read cursor joins the read id and the position of the next node.
 export const treeCursor = { type: 'string', pattern: '^[a-f0-9-]{36}:[1-9][0-9]{0,8}$', maxLength: 46 };
 const recipeStep = body(
@@ -177,4 +178,4 @@ export const batchNames = [
 ];
 
 // Leave room for screenshot metadata and the MCP envelope in the shared message budget.
-export const maxImageBytes = 128_000;
+export const maxImageBytes = 720_000;

@@ -1,23 +1,35 @@
 import { append } from './activity-log.js';
-import { clip } from './bounded-text.js';
-import { headerValue, redactHeaderEntries, redactUrl, unavailableBody } from './network-details.js';
+import {
+  createBodyStore,
+  headerValue,
+  redactBody,
+  redactHeaderEntries,
+  redactUrl,
+  unavailableBody,
+} from './network-details.js';
 
 // Metadata follows the buffered entry. Clearing or evicting it removes public lookup access.
 const records = new WeakMap();
-// The legacy list keeps the beginning of long data and tracking URLs.
-const maxListUrlLength = 1000;
+// One body store per tracked tab bounds the memory its captured bodies hold.
+const bodyStores = new WeakMap();
+
+function bodyStore(state) {
+  if (!bodyStores.has(state)) bodyStores.set(state, createBodyStore());
+  return bodyStores.get(state);
+}
 
 export function trackRequest(state, entry, { startedAt, previous, navigation = false }) {
   const requestId = state.newId();
   const url = redactUrl(entry.url);
   const record = {
     ...entry,
-    url: clip(url, maxListUrlLength),
+    url,
     requestId,
     ...(previous && { redirectFrom: previous.entry.requestId }),
   };
   records.set(record, {
     url,
+    keepBody: bodyStore(state),
     page: navigation ? undefined : state.page?.(),
     navigation,
     previous: previous && records.get(previous.entry),
@@ -63,6 +75,12 @@ export function trackBody(entry, pending) {
   const record = requestMetadata(entry);
   record.pending.add(pending);
   void pending.then(() => record.pending.delete(pending));
+}
+
+/** @param {{body: string | undefined, contentType: string | undefined}} captured */
+export function recordBody(entry, side, { body, contentType }) {
+  entry.details[side] = redactBody(body, contentType);
+  requestMetadata(entry)?.keepBody(entry.details, side, body?.length ?? 0);
 }
 
 export function recordHeaders(entry, side, headers) {

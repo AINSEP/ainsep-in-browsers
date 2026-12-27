@@ -12,6 +12,7 @@ test('Chrome reads a trace in chunks and retains only attributable projected eve
       { name: 'Layout', ts: 50, args: { data: { frame: 'other-tab' } } },
       { name: 'ResourceSendRequest', ts: 51, args: { data: { frame: 'root' } } },
       { name: 'Paint', ts: 52 },
+      { name: 'Bearer fake-mark-value-123', cat: 'blink.user_timing', ts: 53, args: { data: { frame: 'root' } } },
     ],
   };
   const content = JSON.stringify(document);
@@ -37,9 +38,12 @@ test('Chrome reads a trace in chunks and retains only attributable projected eve
   const trace = await createChromePorts(api).engineTrace(scope);
   await assert.rejects(openChromeTrace(api, { ...scope, tabId: 8 }), ({ failure }) => failure.code === 'TRACE_BUSY');
   const result = await trace.stop({ collect: true });
-  assert.equal(result.traceEvents.length, 1);
-  assert.equal(result.traceEvents[0].ts, 45);
+  assert.deepEqual(
+    result.traceEvents.map(({ ts }) => ts),
+    [45, 51, 53],
+  );
   assert.ok(!JSON.stringify(result).includes('fixture-secret'));
+  assert.ok(!JSON.stringify(result).includes('fake-mark-value'), 'secrets in timing mark names are masked');
   assert.equal(calls.filter(([command]) => command === 'IO.read').length, 2);
   assert.ok(calls.some(([command]) => command === 'IO.close'));
   const next = await openChromeTrace(api, scope);

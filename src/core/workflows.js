@@ -6,7 +6,12 @@ import { addressPrefix, webUrl } from './urls.js';
 
 const storageKey = 'ainsepWorkflows';
 const alarmPrefix = 'ainsep.workflow.';
-const actionTools = { click: 'browser_click', type: 'browser_type', select: 'browser_select', upload: 'browser_upload' };
+const actionTools = {
+  click: 'browser_click', type: 'browser_type', select: 'browser_select', upload: 'browser_upload',
+  press: 'browser_press', check: 'browser_check',
+};
+// The page's own recorder sends only these. Key presses and check states come from agent actions.
+const pageActions = new Set(['click', 'type', 'select', 'upload']);
 
 function localPath(value) {
   // A backslash before the query reads as a slash and could name another host.
@@ -21,8 +26,8 @@ function savedPath({ pathname, search, hash }) {
   return `${pathname}${search}${hash}`;
 }
 
-function shortText(value, limit, label) {
-  if (typeof value !== 'string' || !value.trim() || value.length > limit) throw new Error(`Enter ${label}.`);
+function requiredText(value, label) {
+  if (typeof value !== 'string' || !value.trim()) throw new Error(`Enter ${label}.`);
   return value.trim();
 }
 
@@ -142,7 +147,8 @@ function recordOutcome({ mutate, now }, id, { copy, matched }) {
  */
 async function findDocument({ browser, wait }, tabId, options) {
   const { signal, ...target } = options;
-  for (let attempt = 0; attempt < 40; attempt++) {
+  // At 220 ms a try this gives a slow page about 30 seconds.
+  for (let attempt = 0; attempt < 136; attempt++) {
     signal?.throwIfAborted();
     const page = await completedDocument(browser, tabId, target);
     if (page) return page;
@@ -196,17 +202,17 @@ function matchesEarlier(draft, { step, source, at }) {
 }
 
 function appendRecorded(draft, operation, now) {
-  const { action, role, label, option, path, source = 'controller', unsupported } = operation;
-  if (unsupported) {
-    draft.unsupported = { count: (draft.unsupported?.count ?? 0) + 1, reason: unsupported };
-    return true;
-  }
+  const { action, path, source = 'controller' } = operation;
   if (typeof path !== 'string') return false;
-  const step = action === 'navigate' ? { action, path } : { action, path, role, label, option };
+  const step = action === 'navigate' ? { action, path } : actionStep(operation);
   if (action === 'navigate' && JSON.stringify(draft.steps.at(-1)) === JSON.stringify(step)) return false;
   if (action !== 'navigate' && matchesEarlier(draft, { step, source, at: now() })) return false;
   draft.steps.push(step);
   return true;
+}
+
+function actionStep({ action, path, role, label, option, framed, input }) {
+  return { action, path, role, label, option, ...(framed && { framed }), ...(input && { input }) };
 }
 
 function createRecorder({ browser, controller, state, onChange, now }) {
@@ -277,10 +283,10 @@ function recordingUrl(url, origin) {
 }
 
 function isRecordedAction(message) {
-  if (!Object.hasOwn(actionTools, message.action)) return false;
+  if (!pageActions.has(message.action)) return false;
   if (typeof message.role !== 'string' || typeof message.label !== 'string'
-    || !message.label || message.role.length > 80 || message.label.length > 160) return false;
-  return message.action !== 'select' || (typeof message.option === 'string' && !!message.option && message.option.length <= 160);
+    || !message.label) return false;
+  return message.action !== 'select' || (typeof message.option === 'string' && !!message.option);
 }
 
 async function pageLoaded({ controller, browser, state, record, arm, disarm, onChange }, event) {
@@ -350,10 +356,7 @@ function createRecordingCommands({ activeShared, documentAt, store, recorder, ne
 }
 
 function recordingStatus(draft) {
-  return {
-    recordingId: draft.id, tabId: draft.tabId, state: 'recording', steps: draft.steps.length, origin: draft.origin,
-    ...(draft.unsupported && { unsupported: draft.unsupported }),
-  };
+  return { recordingId: draft.id, tabId: draft.tabId, state: 'recording', steps: draft.steps.length, origin: draft.origin };
 }
 
 function momentaryRecording(state, { owner, recordingId }) {
@@ -381,7 +384,7 @@ function replayValues(steps) {
 
 async function saveRecording({ state, replaceItems }, { newId, disarm }, name) {
   const draft = state.recording;
-  const title = shortText(name, 80, 'a workflow name');
+  const title = requiredText(name, 'a workflow name');
   if (!draft?.steps.length) throw new Error('Record at least one action first.');
   const item = { id: newId(), kind: 'recipe', name: title, origin: draft.origin, path: draft.startPath };
   return replaceItems((items) => {
@@ -389,10 +392,7 @@ async function saveRecording({ state, replaceItems }, { newId, disarm }, name) {
     const steps = [...draft.steps];
     return {
       items: [...items, { ...item, steps }],
-      result: {
-        state: 'saved', id: item.id, kind: item.kind, name: title, steps: steps.length, valueSteps: replayValues(steps),
-        ...(draft.unsupported && { unsupported: draft.unsupported }),
-      },
+      result: { state: 'saved', id: item.id, kind: item.kind, name: title, steps: steps.length, valueSteps: replayValues(steps) },
       afterSave() {
         if (state.recording === draft) state.recording = undefined;
         disarm(draft);
@@ -404,8 +404,8 @@ async function saveRecording({ state, replaceItems }, { newId, disarm }, name) {
 async function createCheck({ replaceItems }, { activeShared, newId, installAlarm }, { tabId, panel, name, phrase, minutes = 0, own = false }) {
   const { url } = await activeShared(tabId, { panel, own });
   const item = {
-    id: newId(), kind: 'check', name: shortText(name, 80, 'a check name'),
-    phrase: shortText(phrase, 180, 'a phrase to look for'), origin: url.origin, path: localPath(savedPath(url)),
+    id: newId(), kind: 'check', name: requiredText(name, 'a check name'),
+    phrase: requiredText(phrase, 'a phrase to look for'), origin: url.origin, path: localPath(savedPath(url)),
     ...(minutes && { minutes }),
   };
   return replaceItems((items) => ({ items: [...items, item], result: item, afterSave: minutes ? () => installAlarm(item.id, minutes) : undefined }));
@@ -459,7 +459,7 @@ function createReplay({ controller, activeShared, documentAt, store, onChange })
  * @property {number} tabId
  * @property {string} panel
  * @property {{origin: string}} item
- * @property {{action: string, path: string, role?: string, label?: string, option?: string}} step
+ * @property {{action: string, path: string, role?: string, label?: string, option?: string, framed?: boolean, input?: object}} step
  * @property {AbortSignal} currentSignal
  * @property {Record<string, unknown>} values
  * @property {number} index
@@ -474,27 +474,44 @@ async function replayNavigation({ controller, documentAt }, /** @type {ReplaySte
   }
 }
 
-async function replayAction({ controller, documentAt }, /** @type {ReplayStepOptions} */ { tabId, panel, item, step, currentSignal, values, index }) {
+async function replayAction({ controller, documentAt }, /** @type {ReplayStepOptions} */ options) {
+  const { tabId, panel, item, step, currentSignal } = options;
   // Waits for the recorded address, including its query and fragment.
   await documentAt(tabId, { origin: item.origin, signal: currentSignal, expectedPath: step.path });
   const snapshot = await wholeOutline((more) =>
     controller.call(panel, 'browser_snapshot', { args: { tabId, ...more }, signal: currentSignal }));
-  const roots = snapshot.frames.filter(({ frameId }) => frameId === 0);
-  const matches = roots.flatMap(({ elements }) => elements)
-    .filter(({ role, label }) => role === step.role && label === step.label);
-  if (matches.length !== 1 || roots.at(-1)?.omitted) {
-    throw new Error(`A unique target could not be verified for “${step.label}”.`);
-  }
-  const args = { tabId, ref: matches[0].ref };
-  if (step.action === 'select') args.label = step.option;
-  if (step.action === 'type') args.text = shortText(values[index], Infinity, `text for “${step.label}”`);
-  if (step.action === 'upload') {
-    const { files } = await controller.call(panel, 'browser_list_attachments', { args: { tabId }, signal: currentSignal });
-    if (!files.length) throw new Error('Select the files for this workflow in the sidebar.');
-    args.fileIds = files.map(({ id }) => id);
-  }
+  const ref = replayTarget(snapshot.frames, step);
+  const args = { tabId, ref, ...step.input, ...await replayValue(controller, options) };
   const receipt = await controller.call(panel, actionTools[step.action], { args, signal: currentSignal });
-  if (receipt.dispatched !== true) throw new Error('Delivery could not be confirmed. Check the page before continuing.');
+  const enterLost = args.enter && receipt.enter?.dispatched !== true;
+  if (receipt.dispatched !== true || enterLost) throw new Error('Delivery could not be confirmed. Check the page before continuing.');
+}
+
+// A step recorded inside a frame looks in the page's frames, and any other step looks in the page itself.
+function replayTarget(frames, { role, label, framed = false }) {
+  const parts = frames.filter(({ frameId }) => (frameId !== 0) === framed);
+  const matches = parts.flatMap(({ elements }) => elements)
+    .filter((element) => element.role === role && element.label === label);
+  // A long frame arrives in parts, and only its last part says whether elements were left out.
+  const omitted = new Map(parts.map((part) => [part.frameId, part.omitted]));
+  if (matches.length !== 1 || [...omitted.values()].some(Boolean)) {
+    throw new Error(`A unique target could not be verified for “${label}”.`);
+  }
+  return matches[0].ref;
+}
+
+// Typed text, attached files and a dropdown choice complete the saved step.
+async function replayValue(controller, /** @type {ReplayStepOptions} */ { tabId, panel, step, currentSignal, values, index }) {
+  if (step.action === 'select') return step.option ? { label: step.option } : {};
+  if (step.action === 'type') {
+    requiredText(values[index], `text for “${step.label}”`);
+    // The text goes in as given, so appended words keep their leading space.
+    return { text: values[index] };
+  }
+  if (step.action !== 'upload') return {};
+  const { files } = await controller.call(panel, 'browser_list_attachments', { args: { tabId }, signal: currentSignal });
+  if (!files.length) throw new Error('Select the files for this workflow in the sidebar.');
+  return { fileIds: files.map(({ id }) => id) };
 }
 
 async function checkPage({ browser, documentAt }, { tab, url, item, signal }) {

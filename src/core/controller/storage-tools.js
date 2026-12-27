@@ -1,9 +1,12 @@
 import { BrowserToolError, toolFailures } from '../../protocol/errors.js';
+import { encodedSize, textPage } from '../bounded-text.js';
 import { redactProjection, redactText, redactField } from '../network-details.js';
 import { documentScope, frameScope } from './scopes.js';
 
 // One page keeps storage navigation readable while allowing clients to continue through the entire store.
 const defaultLimit = 25;
+// A reply repeats its result inside the 1 MiB message limit, so a longer value is read in pages.
+const wholeValueBytes = 384 * 1024;
 
 async function storageDocument(context, owner, { tabId, frameId }) {
   const main = await documentScope(context, owner, tabId);
@@ -61,6 +64,20 @@ function projectStorage(area, result) {
   return maskDatabaseRecord(result);
 }
 
+function pageValue(result, { action, offset, maxChars }) {
+  if (action !== 'get' || result.value === undefined) return result;
+  if (offset === undefined && maxChars === undefined && encodedSize(result.value) <= wholeValueBytes) return result;
+  const json = typeof result.value !== 'string';
+  const page = textPage(json ? JSON.stringify(result.value) : result.value, { offset, maxChars });
+  return {
+    ...result,
+    value: page.text,
+    ...(json && { valueEncoding: 'json' }),
+    valueOffset: page.offset,
+    ...(page.nextOffset !== undefined && { nextOffset: page.nextOffset }),
+  };
+}
+
 function storagePage({ cursor, limit = defaultLimit }) {
   const offset = cursor === undefined ? 0 : Number(cursor);
   if (!Number.isSafeInteger(offset) || offset < 0 || (cursor !== undefined && String(offset) !== cursor))
@@ -96,7 +113,7 @@ export async function manageStorage(context, owner, { input, signal }) {
     tabId,
     area,
     action,
-    ...projectStorage(area, result),
+    ...pageValue(projectStorage(area, result), input),
     ...(action === 'list' && { offset: operation.offset }),
     untrustedPageContent: true,
   };

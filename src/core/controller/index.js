@@ -35,7 +35,6 @@ export function createController(ports, options = {}) {
   const context = {
     ...ports,
     ...settings,
-    onUnsupportedWorkflowStep: options.onUnsupportedWorkflowStep,
     validateCall: options.validateCall ?? validateCommonCall,
     artifacts: createArtifacts(settings),
     tabs,

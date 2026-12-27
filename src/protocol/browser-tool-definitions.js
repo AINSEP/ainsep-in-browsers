@@ -97,7 +97,7 @@ export const browserTools = {
   browser_storage: {
     name: 'browser_storage',
     description:
-      'List, read, set, delete or clear application cookies, local or session storage, and IndexedDB records in the selected document. Sensitive values are marked hidden.',
+      'List, read, set, delete or clear application cookies, local or session storage, and IndexedDB records in the selected document. Sensitive values are marked hidden. A long value from get arrives in pages: continue with offset set to nextOffset.',
     inputSchema: body(
       {
         tabId,
@@ -115,6 +115,8 @@ export const browserTools = {
         json: { type: 'string' },
         cursor: url,
         limit: positiveInteger,
+        offset: pageTextOffset,
+        maxChars: pageTextChars,
       },
       ['tabId', 'area', 'action'],
     ),
@@ -154,7 +156,7 @@ export const browserTools = {
   browser_screenshot: {
     name: 'browser_screenshot',
     description:
-      'Capture a masked image of the viewport, a viewport CSS region, the visible part of an element by main-page ref or CSS selector in the page or permitted frames, or a stable full page in Chrome. A region or element returns that area at up to native resolution, so use it to zoom in. Only viewport-based captures can return an ID for visual pointer actions. Choose JPEG, PNG or WebP, fit, CSS or device scale, and inline, artifact or file output. Set changes to outline what changed since the previous capture of the same view.',
+      'Capture a masked image of the viewport, a viewport CSS region, the visible part of an element by main-page ref or CSS selector in the page or permitted frames, or a full page in Chrome. A region or element returns that area at up to native resolution, so use it to zoom in. Only viewport-based captures can return an ID for visual pointer actions. Choose JPEG, PNG or WebP, fit, CSS or device scale, and inline, artifact or file output. Set changes to outline what changed since the previous capture of the same view.',
     inputSchema: body(
       {
         tabId,
@@ -234,7 +236,7 @@ export const browserTools = {
   browser_diagnostics: {
     name: 'browser_diagnostics',
     description:
-      'Observe console and network event counts on the shared tab. Enable detail to include bounded individual timing and status events. Start, stop or discard a Chrome engine trace for the tab share.',
+      'Observe console and network event counts on the shared tab. Enable detail to include individual timing and status events, up to 1,000 of each. Start, stop or discard a Chrome engine trace for the tab share.',
     // A minimum sample gives event listeners time to observe delayed page activity.
     inputSchema: body(
       {
@@ -261,7 +263,7 @@ export const browserTools = {
   browser_download: {
     name: 'browser_download',
     description:
-      'Save a file from an exact URL using browser downloads. A #fragment is ignored. Use the final URL for a redirect. Returns the completed file’s absolute local path and byte count. Set startOnly to receive the downloadId after the browser starts saving, then use browser_wait download_complete.',
+      'Save a file from an exact URL using browser downloads. A #fragment is ignored and redirects are followed. Returns the completed file’s absolute local path and byte count, or pending with a downloadId while a slow download continues. Set startOnly to receive the downloadId after the browser starts saving, then use browser_wait download_complete.',
     inputSchema: body({ tabId, url, startOnly: { type: 'boolean' } }, ['tabId', 'url']),
     annotations: annotations(false),
   },

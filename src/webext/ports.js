@@ -1,4 +1,4 @@
-import { compareScreenshotFiles, compareScreenshotView } from './image-diff.js';
+import { compareScreenshotFiles, compareScreenshotView, fitImageFile } from './image-diff.js';
 import { createWebExtensionBrowser } from './browser.js';
 import { createChannels } from './channels.js';
 import { createEvents } from './events.js';
@@ -33,7 +33,7 @@ export function createWebExtensionPorts(api, options = {}) {
     (listen) => watchLocalStorage(api, listen),
   );
   return {
-    captureDiff: { compareFiles: compareScreenshotFiles, compareView: compareScreenshotView },
+    captureDiff: { compareFiles: compareScreenshotFiles, compareView: compareScreenshotView, fitFile: fitImageFile },
     browser: createWebExtensionBrowser(api, options),
     siteStorage: createSiteStorage(api, options),
     library: createLibrary(api),

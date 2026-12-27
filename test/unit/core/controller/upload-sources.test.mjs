@@ -66,7 +66,7 @@ test('files the companion read from local paths reach the file input', async (t)
   assert.deepEqual(act.files, staged, 'the action carries the file bytes');
 });
 
-test('a file drop reaches the element and leaves no upload step for a saved workflow', async (t) => {
+test('a file drop reaches the element and is saved as a drop step', async (t) => {
   const steps = [];
   const { upload, operations } = await uploadFixture(t, {}, { onOperation: (step) => steps.push(step) });
   const staged = [{ name: 'notes.txt', mimeType: 'text/plain', data: 'Zml4dHVyZQ==' }];
@@ -79,11 +79,13 @@ test('a file drop reaches the element and leaves no upload step for a saved work
     ],
   );
   assert.deepEqual(operations[1].files, staged);
-  assert.deepEqual(steps, [], 'a workflow can only replay an upload into a file input');
   await upload({ paths: ['/files/notes.txt'] }, staged);
   assert.deepEqual(
-    steps.map(({ action }) => action),
-    ['upload'],
+    steps.map(({ action, input }) => [action, input]),
+    [
+      ['upload', { drop: true }],
+      ['upload', undefined],
+    ],
   );
 });
 
@@ -151,13 +153,20 @@ test('a chooser upload clicks the control and files the input its chooser opened
       return input.setFiles({ token: 'chooser-token', mode: 'selectSingle' });
     },
   };
-  const { upload, operations } = await uploadFixture(t, { nativeInput }, { install: chooserPage });
+  const steps = [];
+  const options = { install: chooserPage, onOperation: (step) => steps.push(step) };
+  const { upload, operations } = await uploadFixture(t, { nativeInput }, options);
   assert.deepEqual(await upload({ paths: ['/files/notes.txt'], chooser: true }, staged), {
     tabId,
     action: 'upload',
     dispatched: true,
     observed: 'The file input reflects the selected attachments.',
   });
+  assert.deepEqual(
+    steps.map(({ action, input }) => [action, input]),
+    [['upload', { chooser: true }]],
+    'a chooser upload is saved too',
+  );
   const [inspect, ...rest] = operations;
   assert.equal(inspect.kind, 'inspect');
   assert.equal(inspect.chooser, true, 'the page inspects a chooser control as such');

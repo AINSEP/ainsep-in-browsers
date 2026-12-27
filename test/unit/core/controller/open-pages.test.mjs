@@ -44,7 +44,7 @@ async function pagesFixture(t, { read = () => {} } = {}) {
   // A page with an open dialog never answers. Only its own time limit ends the read.
   const neverAnswers = () =>
     new Promise(() => {
-      setImmediate(() => [...timers].filter(({ delay }) => delay === 10_000).forEach(({ callback }) => callback()));
+      setImmediate(() => [...timers].filter(({ delay }) => delay === 45_000).forEach(({ callback }) => callback()));
     });
   return { ...fixture, pages, reads, load, open, neverAnswers };
 }
@@ -70,13 +70,17 @@ test('several addresses are opened and read in one call, and reported in the ord
     text: `Text of ${urls[0]}`,
     untrustedPageContent: true,
   });
-  assert.deepEqual(new Set(reads.map(({ maxChars }) => maxChars)), new Set([3200]), 'share the text between the pages');
+  assert.deepEqual(
+    new Set(reads.map(({ maxChars }) => maxChars)),
+    new Set([12_800]),
+    'share the text between the pages',
+  );
   assert.equal(load.most, 4, 'load a few pages at a time');
 });
 
 test('each page keeps a useful amount of text, and the caller can choose the length', async (t) => {
   const { open, reads } = await pagesFixture(t);
-  await open({ urls: addresses(40), read: 'text' });
+  await open({ urls: addresses(200), read: 'text' });
   assert.equal(reads.at(-1).maxChars, 1000);
   await open({ urls: addresses(2), read: 'text', maxChars: 5000 });
   assert.equal(reads.at(-1).maxChars, 5000);

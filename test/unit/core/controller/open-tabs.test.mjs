@@ -73,18 +73,22 @@ test('a query finds open tabs by every word in the title or address', async (t) 
   assert.deepEqual(await found('report mail'), []);
 });
 
-test('a long list says how many tabs it left out', async (t) => {
-  const extra = Array.from({ length: 60 }, (_, index) => ({
+test('a long list says how many tabs are left and pages through them', async (t) => {
+  const extra = Array.from({ length: 210 }, (_, index) => ({
     id: 100 + index,
     url: `https://many.test/${index}`,
     windowId: 3,
   }));
   const { one } = await openTabsFixture(t, extra);
   const listed = await one('browser_list_tabs', { all: true });
-  assert.equal(listed.tabs.length, 50);
+  assert.equal(listed.tabs.length, 200);
   assert.equal(listed.omitted, 13);
+  assert.equal(listed.nextOffset, 200);
   assert.match(listed.next, /query/);
   assert.equal(listed.tabs.at(-1).title, '', 'an untitled tab is still listed');
+  const last = await one('browser_list_tabs', { offset: listed.nextOffset });
+  assert.equal(last.tabs.length, 13);
+  assert.equal(last.nextOffset, undefined);
 });
 
 test('only the active tab in the focused window is marked and placed first', async (t) => {

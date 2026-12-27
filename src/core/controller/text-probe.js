@@ -3,7 +3,7 @@ import { frameChain } from '../frame-chain.js';
 import { frameSite } from '../frame-site.js';
 
 // One frame that is stalled or still loading must not hold up the answer from the rest of the page.
-const frameProbeMs = 1000;
+const frameProbeMs = 10_000;
 
 // Looks for literal text in the main document, then in every frame the browser lets the extension read.
 export async function probePageText(context, main, { query, signal = undefined }) {

@@ -30,6 +30,8 @@ function postData({ requestBody, requestHeaders }) {
       text: JSON.stringify(body),
     };
   }
+  // A text body is only captured for a request that declared a text content type.
+  if (format === 'text') return { mimeType: headerValue(requestHeaders, 'content-type'), text: body };
   return undefined;
 }
 
@@ -60,6 +62,7 @@ function contentData({ responseBody, responseHeaders, mimeType }) {
   const content = { size, mimeType: mimeType ?? headerValue(responseHeaders, 'content-type') ?? '' };
   if (format === 'json') return { ...content, text: JSON.stringify(body) };
   if (format === 'form') return { ...content, text: new URLSearchParams(body).toString() };
+  if (format === 'text') return { ...content, text: body };
   return content;
 }
 

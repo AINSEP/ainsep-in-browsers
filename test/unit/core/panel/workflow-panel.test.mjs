@@ -166,7 +166,7 @@ test('typed workflow replay collects fresh values using the original step indexe
     const [, input] = label.children;
     assert.equal(input.required, true);
     assert.equal(input.value, '');
-    assert.equal(input.maxLength, 2048);
+    assert.equal(input.maxLength, undefined, 'replay text has no length cap');
     assert.equal(input.autocomplete, 'off');
   }
   assert.equal(first.children[0].textContent, 'Text for First name');
@@ -269,7 +269,8 @@ test('check outcomes use catalogue copy for an absent phrase and a stopped check
     ui.render({ workflows: { items: [{ ...check, outcome: { status } }], running: [] } });
     return ui.card(0).querySelector('.workflow-status').textContent;
   };
-  assert.equal(show('Phrase not found in the first 80,000 page characters.'), 'Phrase not found in the first 80,000 page characters.');
+  assert.equal(show('Phrase not found.'), 'Phrase not found.');
+  assert.equal(show('Phrase not found in the first 80,000 page characters.'), 'Phrase not found.');
   assert.equal(show('Check stopped. Browser closed.'), 'Check stopped. Browser closed.');
 });
 

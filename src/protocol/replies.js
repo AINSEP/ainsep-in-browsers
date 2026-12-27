@@ -16,6 +16,11 @@ function pageField(result) {
   return undefined;
 }
 
+function omissionNote({ area }) {
+  const note = 'A record exceeded the companion message size limit.';
+  return area ? `${note} Read it with the get action, which returns a long value in pages.` : note;
+}
+
 function fitPage(envelope, result, { fits, field }) {
   const { offset, cursor, nextOffset, omittedEntries = 0, [field]: records, ...summary } = result;
   const replyAt = (count) => {
@@ -31,7 +36,7 @@ function fitPage(envelope, result, { fits, field }) {
         [field]: records.slice(0, count),
         offset,
         ...(hasMore && continuation),
-        ...(omitted && { omittedEntries: omitted, omission: 'A record exceeded the companion message size limit.' }),
+        ...(omitted && { omittedEntries: omitted, omission: omissionNote(summary) }),
       },
     };
   };

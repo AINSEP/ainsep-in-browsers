@@ -111,15 +111,16 @@ test('a small region of a wide viewport keeps native pixels and a large one is s
   assert.deepEqual(operations[1].bounds, [46, 46, 28, 18]);
 
   operations.length = 0;
-  Object.assign(bitmap, { width: 960, height: 540 });
-  const broad = await openTabCapture(api, { ...scope, region: { x: 0, y: 0, width: 1920, height: 1000 } });
+  Object.assign(bitmap, { width: 2000, height: 1080 });
+  Object.assign(wide, { width: 4000, height: 2160 });
+  const broad = await openTabCapture(api, { ...scope, region: { x: 0, y: 0, width: 4000, height: 2000 } });
   t.after(() => broad.close());
   const scaled = await broad.frame();
   assert.equal(calls.at(-1).params.clip.scale, 0.5, 'size the request by the region');
-  assert.deepEqual([scaled.width, scaled.height, scaled.regionsMasked], [900, 469, 2]);
-  assert.deepEqual(operations[0].bounds, [0, 0, 960, 500, 0, 0, 900, 469]);
-  assert.deepEqual(operations[1].bounds, [66, 66, 18, 14]);
-  assert.deepEqual(operations[2].bounds, [792, 42, 28, 19], 'masks follow the post-crop scale');
+  assert.deepEqual([scaled.width, scaled.height, scaled.regionsMasked], [2000, 1000, 2]);
+  assert.deepEqual(operations[0].bounds, [0, 0, 2000, 1000, 0, 0, 2000, 1000]);
+  assert.deepEqual(operations[1].bounds, [71, 71, 18, 13]);
+  assert.deepEqual(operations[2].bounds, [846, 46, 28, 18], 'masks follow the post-crop scale');
 });
 
 test('an unqualified frame keeps its full viewport and masks', async (t) => {
@@ -303,9 +304,6 @@ test('a full-page frame rejects geometry disagreement and mask movement before r
     ['cssLayoutViewport', { clientWidth: 101 }],
     ['cssLayoutViewport', { clientHeight: 81 }],
     ['cssVisualViewport', null],
-    ['cssVisualViewport', { offsetX: 1 }],
-    ['cssVisualViewport', { offsetY: 1 }],
-    ['cssVisualViewport', { scale: 2 }],
   ]) {
     layout = { ...fullLayout, [field]: change && { ...fullLayout[field], ...change } };
     await assert.rejects(session.frame(), /reported different full-page geometry/,
@@ -395,11 +393,18 @@ test('a full-page capture returns the masked image when the scroll position stay
   assert.deepEqual(phases, ['position', 'start', 'finish', 'cancel', 'position'], 'probe scroll around capture');
 });
 
+test('a full-page frame captures a pinch-zoomed page', async (t) => {
+  fakeGraphics(t, { width: 100, height: 240 });
+  const pinched = { pageX: 30, pageY: 60, clientWidth: 50, clientHeight: 40, offsetX: 30, offsetY: 15, scale: 2, zoom: 1 };
+  const { api } = fixture(undefined, () => fullGeometry, () => ({ ...fullLayout, cssVisualViewport: pinched }));
+  const session = await openTabCapture(api, { ...scope, fullPage: true });
+  t.after(() => session.close());
+
+  assert.deepEqual((await session.frame()).documentSize, fullGeometry.documentSize);
+});
+
 test('full-page limits reject unsupported document and scroll geometry before requesting raw pixels', async (t) => {
   const invalid = [
-    ['width', { documentSize: { width: 4097, height: 240 } }],
-    ['height', { documentSize: { width: 100, height: 12_001 } }],
-    ['area', { documentSize: { width: 3000, height: 8001 } }],
     ['fractional document bounds', { documentSize: { width: 100.5, height: 240 } }],
     ['nonfinite scroll offset', { x: Infinity }],
     ['negative horizontal scroll offset', { x: -1 }],
@@ -408,7 +413,6 @@ test('full-page limits reject unsupported document and scroll geometry before re
     ['viewport below the document', { y: 161 }],
     ['nonfinite pixel ratio', { pixelRatio: NaN }],
     ['zero pixel ratio', { pixelRatio: 0 }],
-    ['unsupported pixel ratio', { pixelRatio: 4.1 }],
   ];
   let dimensions;
   const phases = [];
@@ -421,7 +425,7 @@ test('full-page limits reject unsupported document and scroll geometry before re
 
   for (const [label, value] of invalid) {
     dimensions = value;
-    await assert.rejects(session.frame(), /too large or has unsupported geometry/, label);
+    await assert.rejects(session.frame(), /unsupported geometry/, label);
     assert.deepEqual(phases.splice(0), ['start', 'cancel'], label);
     assert.equal(listeners.size, 0, label);
   }
@@ -429,7 +433,7 @@ test('full-page limits reject unsupported document and scroll geometry before re
 });
 
 test('full-page capture scales the PNG request for DPR and discards an unexpected bitmap before masking', async (t) => {
-  const { operations, bitmap } = fakeGraphics(t, { width: 1102, height: 2200 });
+  const { operations, bitmap } = fakeGraphics(t, { width: 2002, height: 4000 });
   const page = { ...fullGeometry, pixelRatio: 2, documentSize: { width: 1000, height: 2000 }, rects: [[100, 1000, 60, 100]] };
   const layout = { ...fullLayout, cssContentSize: { x: 0, y: 0, ...page.documentSize } };
   const { api, calls } = fixture(undefined, () => page, () => layout);
@@ -437,14 +441,14 @@ test('full-page capture scales the PNG request for DPR and discards an unexpecte
   t.after(() => session.close());
 
   await assert.rejects(session.frame(), /unexpected full-page image dimensions/);
-  assert.deepEqual(calls[1].params.clip, { x: 0, y: 0, width: 1000, height: 2000, scale: 0.55 });
+  assert.deepEqual(calls[1].params.clip, { x: 0, y: 0, width: 1000, height: 2000, scale: 1 });
   assert.deepEqual(operations.splice(0).map(({ type }) => type), ['close']);
 
-  bitmap.width = 1100;
+  bitmap.width = 2000;
   const image = await session.frame();
-  assert.deepEqual([image.width, image.height], [1100, 2200]);
+  assert.deepEqual([image.width, image.height], [2000, 4000]);
   assert.deepEqual(operations.map(({ type }) => type), ['draw', 'mask', 'encode', 'close']);
-  assert.deepEqual(operations[1].bounds, [106, 1096, 74, 118]);
+  assert.deepEqual(operations[1].bounds, [196, 1996, 128, 208]);
 });
 
 test('a change in Chrome CSS geometry after capture reaches neither rendering nor the session', async (t) => {

@@ -116,7 +116,7 @@ test('a stalled frame does not hold up the answer, and a timeout lists it', asyn
   browser.runInPage = async (_id, documentId) => (documentId === 'root' ? miss : new Promise(() => {}));
   const waiting = call('browser_wait', { query, until: 'absent', timeoutMs: 1050 });
   await setImmediate();
-  const [, expire] = [...timers].find(([timer]) => timer.delay === 1000);
+  const [, expire] = [...timers].find(([timer]) => timer.delay === 10_000);
   // The renderer's shorter frame timer can complete the scan as the overall deadline arrives.
   state.now = 1050;
   expire();

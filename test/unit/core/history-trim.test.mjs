@@ -18,7 +18,7 @@ const anthropicImage = (data) => ({ type: 'image', source: { data } });
 const geminiImage = (data) => ({ inlineData: { mimeType: 'image/png', data } });
 
 test('the budget is shared once many windows hold chats', () => {
-  assert.equal(historyBudget(1), 1_000_000);
+  assert.equal(historyBudget(1), 4_000_000);
   assert.equal(historyBudget(8), 500_000);
 });
 
@@ -31,7 +31,7 @@ test('a conversation within its budget is saved exactly as it is', () => {
   assert.equal(trimMessages(messages, roomy), messages);
 });
 
-test('over-budget history retains up to two recent screenshots in each provider shape', () => {
+test('over-budget history retains the recent screenshots that fit, in each provider shape', () => {
   const images = ['one', 'two', 'three'].map((label) => label.repeat(140));
   const result = (part) => ({ type: 'tool_result', tool_use_id: 'a', content: [part] });
   const anthropic = [{ role: 'user', content: images.map((data) => result(anthropicImage(data))) }];
@@ -120,16 +120,17 @@ test('one long turn gives up its oldest tool results and keeps each call answere
   ]);
 });
 
-test('the run cursor keeps the screenshots of its latest two waiting results', () => {
+test('the run cursor keeps the screenshots of its latest twenty waiting results', () => {
   const image = (data) => ({ mimeType: 'image/png', data });
-  const results = ['one', 'two', 'three'].map((data) => ({ id: data, output: { image: image(data) } }));
+  const labels = Array.from({ length: 21 }, (_, index) => `shot ${index}`);
+  const results = labels.map((data) => ({ id: data, output: { image: image(data) } }));
   const cursor = { messages: [], results: [...results, { id: 'text', output: { text: 'page' } }, { id: 'old' }] };
   const trimmed = trimCursor(cursor, roomy).results;
   assert.deepEqual(
     trimmed.map(({ output }) => output?.image?.data),
-    [undefined, 'two', 'three', undefined, undefined],
+    [undefined, ...labels.slice(1), undefined, undefined],
   );
-  assert.equal(cursor.results[0].output.image.data, 'one');
+  assert.equal(cursor.results[0].output.image.data, 'shot 0');
   assert.deepEqual(trimCursor({ messages: [] }, roomy), { messages: [] });
 });
 
@@ -283,7 +284,7 @@ test('cursor result budgets include the state and step needed to resume', () => 
 });
 
 test('transcripts share a byte budget across windows and keep the latest prompt with its replies', () => {
-  assert.equal(transcriptBudget(1), 250_000);
+  assert.equal(transcriptBudget(1), 1_000_000);
   assert.equal(transcriptBudget(8), 125_000);
   const prompt = { role: 'user', text: 'Newest prompt' };
   const previous = { role: 'assistant', text: long };

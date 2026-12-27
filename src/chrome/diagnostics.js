@@ -1,10 +1,10 @@
 import { withDebugger } from './debugger-lease.js';
 import { verifyDocument } from '../core/scoped-document.js';
 
-const maxEvents = 2000;
-const maxDetailEntries = 24;
-const maxElapsedMs = 60_000;
-const maxSourcePosition = 1_000_000;
+// A busy page raises thousands of events a second. These only bound the work of one sample.
+const maxEvents = 100_000;
+// Details of this many console and network events each still fit one reply.
+const maxDetailEntries = 1000;
 const httpMethods = new Set(['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS']);
 const resourceTypes = new Set([
   'Document', 'Stylesheet', 'Image', 'Media', 'Font', 'Script', 'TextTrack', 'XHR', 'Fetch', 'Prefetch',
@@ -56,14 +56,14 @@ function increment(counts, key) { counts[key] = (counts[key] ?? 0) + 1; }
 
 function elapsedMs(start, end, scale = 1) {
   if (!Number.isFinite(start) || !Number.isFinite(end) || end < start) return undefined;
-  return Math.min(Math.round((end - start) * scale), maxElapsedMs);
+  return Math.round((end - start) * scale);
 }
 
 function sourcePosition(source, origin) {
   const position = {};
   if (originOf(source?.url) !== origin) return position;
   for (const [key, value] of [['line', source.lineNumber], ['column', source.columnNumber]]) {
-    if (Number.isInteger(value) && value >= 0 && value <= maxSourcePosition) position[key] = value;
+    if (Number.isInteger(value) && value >= 0) position[key] = value;
   }
   return position;
 }

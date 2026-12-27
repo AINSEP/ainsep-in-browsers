@@ -1,13 +1,13 @@
+import { maxEntries } from '../core/activity-log.js';
 import { redactProjection, redactText } from '../core/network-details.js';
 
 // Chrome reports a logged object as a reference. Read its properties so that the log shows JSON text, as the
 // Firefox hook does. Runtime.getProperties only reads the object: it sends no script and runs no getters.
 
-const maxDepth = 5; // Objects nested deeper than this keep Chrome's description.
-const maxObjects = 50; // Each object costs one debugger round trip.
-const maxItems = 1000; // Chrome sends every item of an array in one reply.
-const maxPendingCopies = 100; // A page can log faster than Chrome replies.
-const settleTimeoutMs = 1000; // An open dialog or a busy page holds the replies back.
+const maxDepth = 32; // Ends the walk through an object that refers to itself.
+const maxObjects = 5000; // Each object costs one debugger round trip.
+const maxItems = 100_000; // Chrome sends every item of an array in one reply.
+const settleTimeoutMs = 5000; // An open dialog or a busy page holds the replies back.
 
 function isCopied({ objectId, type, subtype, description }) {
   if (!objectId || type !== 'object') return false;
@@ -70,7 +70,7 @@ function display(value) {
 
 // Replace the entry's text once Chrome has returned the logged objects. The copies set holds the unfinished work.
 export function copyLoggedObjects({ copies, send }, args, setText) {
-  if (copies.size >= maxPendingCopies || !args.some(isCopied)) return;
+  if (copies.size >= maxEntries || !args.some(isCopied)) return;
   const copy = Promise.all(args.map((argument) => copiedText(send, argument))).then((texts) => {
     copies.delete(copy);
     setText(texts.join(' '));

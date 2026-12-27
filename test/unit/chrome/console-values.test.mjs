@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { setImmediate } from 'node:timers/promises';
 import test from 'node:test';
+import { maxEntries } from '../../../src/core/activity-log.js';
 import { consoleText, copyLoggedObjects, settleCopies } from '../../../src/chrome/console-values.js';
 
 const text = (value) => ({ type: 'string', value });
@@ -106,11 +107,11 @@ test('an object without readable properties keeps its class name', async () => {
 test('nesting and object count are bounded', async () => {
   const cycle = { self: [own('self', object('self'))] };
   const nested = await logged(cycle, [object('self')]);
-  assert.equal(nested.text, '{"self":{"self":{"self":{"self":{"self":"Object"}}}}}');
-  const wide = { list: Array.from({ length: 60 }, (_, index) => own(String(index), object('row'))), row: [] };
-  const rows = await logged(wide, [array('list', 60)]);
-  assert.equal(rows.requests.length, 50, 'one round trip for each copied object');
-  assert.deepEqual(JSON.parse(rows.text).slice(48), [{}, ...Array(11).fill('Object')]);
+  assert.equal(nested.text, `${'{"self":'.repeat(32)}"Object"${'}'.repeat(32)}`);
+  const wide = { list: Array.from({ length: 5010 }, (_, index) => own(String(index), object('row'))), row: [] };
+  const rows = await logged(wide, [array('list', 5010)]);
+  assert.equal(rows.requests.length, 5000, 'one round trip for each copied object');
+  assert.deepEqual(JSON.parse(rows.text).slice(4998), [{}, ...Array(11).fill('Object')]);
 });
 
 test('primitives, collections and very long arrays are not copied', async () => {
@@ -120,10 +121,10 @@ test('primitives, collections and very long arrays are not copied', async () => 
     { type: 'undefined' },
     { type: 'object', description: 'Object' },
     object('map', { subtype: 'map', description: 'Map(2)' }),
-    array('long', 1001),
+    array('long', 100_001),
     object('odd', { subtype: 'array', description: undefined }),
   ];
-  assert.equal(consoleText(args), 'a NaN undefined Object Map(2) Array(1001) object');
+  assert.equal(consoleText(args), 'a NaN undefined Object Map(2) Array(100001) object');
   assert.deepEqual(await logged({}, args), { text: undefined, requests: [] });
 });
 
@@ -131,11 +132,11 @@ test('a page that logs faster than Chrome replies does not queue more copies', a
   const release = Promise.withResolvers();
   const source = { copies: new Set(), send: () => release.promise };
   let written = 0;
-  for (let index = 0; index < 101; index++) copyLoggedObjects(source, [object('o')], () => written++);
-  assert.equal(source.copies.size, 100);
+  for (let index = 0; index <= maxEntries; index++) copyLoggedObjects(source, [object('o')], () => written++);
+  assert.equal(source.copies.size, maxEntries);
   release.resolve({ result: [] });
   await settleCopies(source.copies);
-  assert.equal(written, 100);
+  assert.equal(written, maxEntries);
 });
 
 test('a read stops waiting when the page holds the replies back', async (t) => {
@@ -148,6 +149,6 @@ test('a read stops waiting when the page holds the replies back', async (t) => {
   });
   await setImmediate();
   assert.equal(settled, false);
-  t.mock.timers.tick(1000);
+  t.mock.timers.tick(5000);
   await settling;
 });

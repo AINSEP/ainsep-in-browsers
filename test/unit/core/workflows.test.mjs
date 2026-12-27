@@ -22,7 +22,8 @@ test('shortcut filters page through saved prompts and preserve prompt content fo
   assert.equal((await invoke('list', { offset: 0 })).shortcuts[0].id, 'check');
   assert.equal((await invoke('get', { shortcutId: 'prompt-25' })).prompt, 'Content for 25');
   assert.equal((await invoke('run', { shortcutId: 'prompt-25' })).prompt, 'Content for 25');
-  await assert.rejects(invoke('edit', { shortcutId: 'check', name: 'x'.repeat(81) }), /check name/);
+  const renamed = await invoke('edit', { shortcutId: 'check', name: 'x'.repeat(5_000) });
+  assert.equal(renamed.name.length, 5_000, 'a renamed check keeps a long name');
 });
 
 test('a recorded action replays on a start page with a query', async () => {
@@ -93,9 +94,9 @@ function fixture(data = {}, { setTimeout, withNotifications = true } = {}) {
       assert.equal(signal.aborted, false, 'replay passes a live cancellation signal');
       calls.push({ name, args });
       if (name === 'browser_navigate') tabs.get(args.tabId).url = args.url;
-      if (name === 'browser_snapshot') return { frames: [{ frameId: 1, elements: state.elements ?? [], omitted: true }, { frameId: 0, elements: state.elements ?? [], omitted: state.omitted ?? false }] };
+      if (name === 'browser_snapshot') return { frames: [{ frameId: 1, elements: state.elements ?? [], omitted: state.frameOmitted ?? true }, { frameId: 0, elements: state.elements ?? [], omitted: state.omitted ?? false }] };
       if (name === 'browser_list_attachments') return { files: state.files ?? [] };
-      return { dispatched: state.dispatched ?? true };
+      return { dispatched: state.dispatched ?? true, ...(state.enter && { enter: state.enter }) };
     },
   };
   const alarms = {
@@ -144,8 +145,7 @@ test('workflows bind recording to the current top document and persist only boun
   ]) workflows.receive(step, wrong);
   for (const change of [
     { id: 'stale' }, { action: 'script' }, { role: null }, { label: null }, { label: '' },
-    { role: 'r'.repeat(81) }, { label: 'l'.repeat(161) },
-    ...[null, '', 'o'.repeat(161)].map((option) => ({ action: 'select', option })),
+    ...[null, ''].map((option) => ({ action: 'select', option })),
   ]) workflows.receive({ ...step, ...change }, sender);
   state.owner = undefined;
   workflows.receive(step, sender);
@@ -217,7 +217,7 @@ test('scheduled checks restore alarms, close their private tabs, and report only
   assert.equal(englishWorkflowOutcome((await workflows.state()).items[0].outcome).status, 'Phrase found.');
   state.match = false;
   await workflows.check(id);
-  assert.equal(englishWorkflowOutcome((await workflows.state()).items[0].outcome).status, 'Phrase not found in the first 80,000 page characters.');
+  assert.equal(englishWorkflowOutcome((await workflows.state()).items[0].outcome).status, 'Phrase not found.');
   state.access = false;
   await workflows.check(id);
   assert.match(englishWorkflowOutcome((await workflows.state()).items[0].outcome).status, /site permission was revoked/);
@@ -322,6 +322,32 @@ test('replay uses current unique control references and stops after uncertain de
     { name: 'browser_upload', args: { tabId: 7, ref: 'fresh-upload', fileIds: ['explicit-attachment'] } },
   ]);
   assert.equal(englishWorkflowOutcome((await workflows.state()).items[0].outcome).status, 'Completed 4 steps.');
+});
+
+test('replay passes the saved inputs back and looks inside frames for a framed step', async () => {
+  const step = (action, label, extra) => ({ action, path: '/start', role: 'textbox', label, ...extra });
+  const steps = [
+    step('press', 'Field', { input: { key: 'Escape', native: true } }),
+    step('check', 'Field', { input: { checked: false }, framed: true }),
+    step('select', 'Field', { input: { labels: ['North', 'South'] } }),
+    step('type', 'Field', { input: { append: true, enter: true } }),
+  ];
+  const item = { id: 'inputs', kind: 'recipe', name: 'Inputs', origin, path: '/start', steps };
+  const { workflows, state, calls } = fixture({ [storageKey]: { items: [item] } });
+  state.elements = [{ role: 'textbox', label: 'Field', ref: 'fresh' }];
+  const run = () => workflows.replay({ id: item.id, tabId: 7, panel, values: { 3: ' more' } });
+  await assert.rejects(run(), /unique target/, 'a cut frame cannot prove the target is unique');
+  state.frameOmitted = false;
+  await assert.rejects(run(), /Delivery could not be confirmed/, 'Enter must be confirmed too');
+  state.enter = { dispatched: true };
+  calls.length = 0;
+  assert.deepEqual(await run(), { steps: 4 });
+  assert.deepEqual(calls.filter(({ name }) => name !== 'browser_snapshot'), [
+    { name: 'browser_press', args: { tabId: 7, ref: 'fresh', key: 'Escape', native: true } },
+    { name: 'browser_check', args: { tabId: 7, ref: 'fresh', checked: false } },
+    { name: 'browser_select', args: { tabId: 7, ref: 'fresh', labels: ['North', 'South'] } },
+    { name: 'browser_type', args: { tabId: 7, ref: 'fresh', append: true, enter: true, text: ' more' } },
+  ]);
 });
 
 test('replay waits for the saved navigation and then resolves a fresh snapshot reference', async () => {
@@ -466,7 +492,7 @@ test('workflow lookup retries incomplete documents and clears failed recordings'
   browser.tab = tabFor;
   tabs.get(7).status = 'loading';
   await assert.rejects(workflows.start({ tabId: 7, panel }), /did not finish loading/, 'bound the loading attempts');
-  assert.equal(delayed.length, 43, 'wait exactly 40 additional attempts');
+  assert.equal(delayed.length, 139, 'wait exactly 136 additional attempts');
   assert.equal((await workflows.state()).recording, undefined, 'drop the draft after a failed load');
 
   tabs.get(7).status = 'complete';
@@ -533,7 +559,7 @@ test('workflow saves grow past the old caps and preserve the draft on quota erro
     'a saved check reopens the same address');
   tabs.get(7).url = first;
   await assert.rejects(workflows.createCheck({ ...details, name: null }), /Enter a check name/, 'require a text title');
-  await assert.rejects(workflows.createCheck({ ...details, phrase: 'x'.repeat(181) }), /Enter a phrase/, 'bound the phrase');
+  await assert.rejects(workflows.createCheck({ ...details, phrase: ' ' }), /Enter a phrase/, 'require a phrase');
   await Promise.all([workflows.createCheck(details), workflows.createCheck(details)]);
   assert.equal(stored[storageKey].items.length, 28);
   await workflows.start({ tabId: 7, panel });
@@ -912,16 +938,16 @@ test('an agent records one shared draft, deduplicates trusted actions and cannot
   const sender = { tab: active, url: first, documentId: 'document-7', frameId: 0 };
   workflows.receive(event, sender);
   workflows.record({ tabId: 7, origin, path: '/start', action: 'type', role: 'textbox', label: 'Note' });
-  workflows.record({ tabId: 7, origin, unsupported: 'A frame action cannot be replayed.' });
+  workflows.record({ tabId: 7, origin, path: '/start', action: 'check', role: 'checkbox', label: 'Agree',
+    framed: true, input: { checked: true } });
   const status = await call('record_status', { recordingId: start.recordingId });
-  assert.equal(status.steps, 1);
-  assert.equal(status.unsupported.count, 1);
+  assert.equal(status.steps, 2);
   const saved = await call('record_save', { recordingId: start.recordingId, name: 'Type a note' });
   assert.equal(saved.state, 'saved');
   assert.deepEqual(saved.valueSteps, [0]);
-  assert.equal(saved.unsupported.count, 1);
   const recipe = await call('get', { shortcutId: saved.id });
   assert.equal(recipe.steps[0].label, 'Note');
+  assert.deepEqual([recipe.steps[1].framed, recipe.steps[1].input], [true, { checked: true }]);
   assert.ok(!JSON.stringify(stored).includes('discard this value'));
   const next = await call('record_start', { tabId: 7 });
   await assert.rejects(call('record_save', { recordingId: start.recordingId, name: 'Stale' }), /ended/);

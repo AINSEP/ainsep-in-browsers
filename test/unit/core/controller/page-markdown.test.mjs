@@ -64,9 +64,9 @@ test('frames that fail or stall are counted, and the page is still read', async 
   state.frames.push({ ...child, frameId: 4, documentId: 'stalled' });
   const reading = call('browser_page_text', { format: 'markdown' });
   // The deadline starts once the main document has answered.
-  while (![...timers.keys()].some(({ delay }) => delay === 3000)) await setImmediate();
+  while (![...timers.keys()].some(({ delay }) => delay === 30_000)) await setImmediate();
   await setImmediate();
-  for (const [{ delay }, expire] of timers) if (delay === 3000) expire();
+  for (const [{ delay }, expire] of timers) if (delay === 30_000) expire();
   const { text, skippedFrames } = await reading;
   assert.deepEqual({ text, skippedFrames }, { text: 'Main text', skippedFrames: 2 });
 });

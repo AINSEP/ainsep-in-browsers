@@ -89,9 +89,9 @@ export async function activityScope(context, owner, { tabId, signal }) {
 }
 
 async function readConsoleEntries(context, owner, { input, signal }) {
-  const { tabId, pattern, onlyErrors, limit, clear, after, source } = input;
+  const { tabId, pattern, onlyErrors, limit, offset, clear, after, source } = input;
   const { devtools, scope } = await activityScope(context, owner, { tabId, signal });
-  const query = { origin: scope.origin, kind: 'console', pattern, urlPattern: undefined, onlyErrors, limit, clear };
+  const query = { kind: 'console', pattern, urlPattern: undefined, onlyErrors, limit, offset, clear };
   const workers = await workerCoverage(devtools, { tabId, source });
   if (input.action || after !== undefined || source) Object.assign(query, { cursor: true, after, source });
   const activity = await devtools.readLog(tabId, query);

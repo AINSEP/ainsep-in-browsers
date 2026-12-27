@@ -44,16 +44,16 @@ test('snapshot continues a long outline with its cursor', async (t) => {
   const third = ref.replace(':1', ':3');
   browser.runInPage = async (_id, documentId, operation) => {
     operations.push(operation);
-    if (documentId !== root.documentId) return { title: 'Embedded', text: 'z'.repeat(3000), elements: [] };
-    const elements = [ref, second, third].map((entry) => ({ ref: entry, label: 'x'.repeat(30_000) }));
-    return { title: 'Main', text: 'x'.repeat(20_000), elements: elements.slice(operation.offset), omitted: false };
+    if (documentId !== root.documentId) return { title: 'Embedded', text: 'z'.repeat(9000), elements: [] };
+    const elements = [ref, second, third].map((entry) => ({ ref: entry, label: 'x'.repeat(100_000) }));
+    return { title: 'Main', text: 'x'.repeat(70_000), elements: elements.slice(operation.offset), omitted: false };
   };
   const first = await call('browser_snapshot', { includeText: true });
   assert.deepEqual(
-    first.frames.map(({ text, omitted }) => [text.length, omitted]),
+    first.frames.map(({ text, omitted, textTruncated }) => [text.length, omitted, textTruncated]),
     [
-      [16_000, true],
-      [2_400, false],
+      [64_000, true, true],
+      [8_000, false, true],
     ],
   );
   assert.deepEqual(
@@ -106,7 +106,7 @@ test('snapshot leaves the frames that one reply cannot hold for the next', async
   assert.equal(rest.nextCursor, undefined);
 
   failing = undefined;
-  browser.runInPage = async () => ({ title: 'x'.repeat(40_000), elements: [], omitted: false });
+  browser.runInPage = async () => ({ title: 'x'.repeat(140_000), elements: [], omitted: false });
   state.frames = [root, { ...child, url: origin + '/iframe' }];
   const long = await call('browser_snapshot', { includeText: false });
   assert.equal(long.frames.length, 1, 'a frame header that does not fit waits for the next reply');
@@ -117,11 +117,18 @@ test('snapshot keeps as many dropdown choices as a reply holds', async (t) => {
   const { browser, call } = await controllerFixture(t);
   const options = Array.from({ length: 20_000 }, (_, index) => `Choice ${index}`);
   browser.runInPage = async () => ({ title: 'Frame', elements: [{ ref, label: 'Pick', options }], omitted: false });
-  const {
-    frames: [{ elements }],
-  } = await call('browser_snapshot');
-  assert.equal(elements[0].options.length + elements[0].moreOptions, options.length);
-  assert.ok(elements[0].options.length > 1_000);
+  let reply = await call('browser_snapshot');
+  const [first] = reply.frames[0].elements;
+  assert.equal(first.options.length + first.moreOptions, options.length);
+  assert.ok(first.options.length > 1_000);
+  const seen = [...first.options];
+  while (reply.nextCursor) {
+    reply = await call('browser_snapshot', { cursor: reply.nextCursor });
+    const [part] = reply.frames[0].elements;
+    assert.equal(part.optionsFrom, seen.length, 'the next reply continues the same dropdown');
+    seen.push(...part.options);
+  }
+  assert.deepEqual(seen, options);
 });
 
 test('snapshot rejects missing and stale main frames and a replacement grant during the read', async (t) => {

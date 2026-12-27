@@ -1,7 +1,7 @@
 import { maxImageBytes } from '../protocol/tools.js';
 import {
   bindCaptureFrame, captureImage, captureOnce, captureViewport, fullPageClip, hasExplicitEncoding, maskCapture, renderCapture,
-  validateRegion, verifyCaptureGeometry, visibleRegion,
+  maxViewportImageDimension, stitchCapture, validateRegion, verifyCaptureGeometry, visibleRegion,
 } from '../webext/capture.js';
 import { acquireDebugger } from './debugger-lease.js';
 
@@ -10,18 +10,16 @@ function verifyFullPageLayout({ cssContentSize, cssLayoutViewport, cssVisualView
   // At a browser zoom, Chrome rounds some of these sizes to whole CSS pixels and reports others as fractions.
   const tolerance = cssVisualViewport?.zoom === 1 ? 0 : 1;
   const near = (first, second) => Math.abs(first - second) <= tolerance;
-  const matchesViewport = (viewport) => viewport && near(viewport.pageX, x) && near(viewport.pageY, y)
-    && near(viewport.clientWidth, width) && near(viewport.clientHeight, height);
+  const scrolled = (viewport) => viewport && near(viewport.pageX, x) && near(viewport.pageY, y);
+  const sized = (viewport) => scrolled(viewport) && near(viewport.clientWidth, width) && near(viewport.clientHeight, height);
+  // Pinch zoom shrinks and moves only the visual viewport, so only the document's scroll can be compared then.
+  const matchesViewports = cssVisualViewport?.scale === 1
+    ? sized(cssLayoutViewport) && sized(cssVisualViewport) : scrolled(cssLayoutViewport);
   const matchesContent = cssContentSize?.x === 0 && cssContentSize.y === 0
     && near(cssContentSize.width, documentSize.width) && near(cssContentSize.height, documentSize.height);
-  if (!matchesContent || !matchesViewport(cssLayoutViewport) || !matchesViewport(cssVisualViewport)
-    || !isUnscaledViewport(cssVisualViewport)) {
+  if (!matchesContent || !cssVisualViewport || !matchesViewports) {
     throw new Error('Chrome and the shared document reported different full-page geometry. Try a viewport screenshot.');
   }
-}
-
-function isUnscaledViewport(viewport) {
-  return viewport.offsetX === 0 && viewport.offsetY === 0 && viewport.scale === 1;
 }
 
 // Chrome reads a screenshot clip in device-independent pixels, which differ from the page's CSS pixels at a browser zoom.
@@ -62,15 +60,31 @@ function verifyFullPageImage(bitmap, clip, pixelRatio) {
 function screenshotClip(before, viewport, { fullPage, clipped, settings }) {
   if (fullPage) return fullPageClip(before, settings?.scale);
   if (hasExplicitEncoding(settings)) return { x: before.x, y: before.y, ...viewport, scale: 1 };
-  // Request at most 960 CSS pixels on the long edge of what is returned. A region sizes the request by itself, so a
-  // small region arrives at device resolution and can be cropped sharply.
+  // Request only the CSS pixels the returned image can hold on its long edge. A region sizes the request by itself,
+  // so a small region arrives at device resolution and can be cropped sharply.
   const extent = clipped ?? viewport;
-  return { x: before.x, y: before.y, ...viewport, scale: Math.min(1, 960 / Math.max(extent.width, extent.height)) };
+  const scale = Math.min(1, maxViewportImageDimension / Math.max(extent.width, extent.height));
+  return { x: before.x, y: before.y, ...viewport, scale };
 }
 
 function screenshotOptions(format, clip, fullPage) {
   return { format, ...(format === 'jpeg' && { quality: 68 }),
     fromSurface: true, captureBeyondViewport: Boolean(fullPage), clip };
+}
+
+// A full page can be larger than one render, so it arrives as tiles. A viewport is one screenshot.
+function screenshotBitmap(send, { clip, layout, fullPage, settings, verify, pixelRatio }) {
+  const format = fullPage || hasExplicitEncoding(settings) ? 'png' : 'jpeg';
+  const capture = async (part) => {
+    const options = screenshotOptions(format, deviceClip(part, layout), fullPage);
+    const { data } = await send('Page.captureScreenshot', options);
+    verify();
+    const bytes = Uint8Array.from(atob(data), (character) => character.charCodeAt(0));
+    const bitmap = await createImageBitmap(new Blob([bytes], { type: `image/${format}` }));
+    if (fullPage) verifyFullPageImage(bitmap, part, pixelRatio);
+    return bitmap;
+  };
+  return fullPage ? stitchCapture(clip, clip.scale * pixelRatio, capture) : capture(clip);
 }
 
 async function captureFrame(api, target, frame) {
@@ -85,18 +99,14 @@ async function captureFrame(api, target, frame) {
   const layout = await send('Page.getLayoutMetrics');
   if (fullPage) verifyFullPageLayout(layout, before);
   verify();
-  const format = fullPage || hasExplicitEncoding(settings) ? 'png' : 'jpeg';
-  const { data } = await send('Page.captureScreenshot', screenshotOptions(format, deviceClip(clip, layout), fullPage));
-  verify();
+  const shot = { clip, layout, fullPage, settings, verify, pixelRatio: before.pixelRatio };
+  const bitmap = await screenshotBitmap(send, shot);
   if (fullPage) verifyFullPageLayout(await send('Page.getLayoutMetrics'), before);
   const { picture: finalPicture, ...after } = await mask('finish');
   const pointer = readPointer ? visiblePointer(await readPointer(), after) : undefined;
   verify();
   verifyCaptureGeometry(before, after);
-  const bytes = Uint8Array.from(atob(data), (character) => character.charCodeAt(0));
-  const bitmap = await createImageBitmap(new Blob([bytes], { type: `image/${format}` }));
-  const checkBitmap = fullPage ? (image) => verifyFullPageImage(image, clip, before.pixelRatio) : undefined;
-  const rendered = await renderCapture(bitmap, { fullPage, before, clip, clipped, imageBytes, verify, checkBitmap, settings });
+  const rendered = await renderCapture(bitmap, { fullPage, before, clip, clipped, imageBytes, verify, settings });
   return captureImage({ ...rendered, viewport, clipped, pointer: cropPointer(pointer, { viewport, clipped }) }, { fullPage, before, initialPicture, finalPicture });
 }
 

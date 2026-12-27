@@ -1,28 +1,38 @@
 import { waitingForPerson } from './approvals.js';
 import { BrowserToolError, toolErrorFields, toolFailures } from '../../protocol/errors.js';
 import { maxMessageBytes } from '../../protocol/tools.js';
-import { maxCompoundReceiptBytes } from '../../protocol/limits.js';
+import { maxBatchReceiptBytes, maxCompoundReceiptBytes, minCompoundReceiptBytes } from '../../protocol/limits.js';
 import { encodedSize } from '../bounded-text.js';
 import { artifactBytes } from '../file-export.js';
 import { imageFileExtension, presentGenerated, storeGenerated } from './generated-files.js';
 import { actionNames } from './actions.js';
 import { assertNoObservedDialog, documentScope, frameScope } from './scopes.js';
+import { beforeNavigation } from './page-load.js';
 
 // A modal dialog blocks the renderer until it closes, so bound a field write and its scope check together.
-const fillResponseMs = 10_000;
+// A busy page can take a long time to answer, and a dialog that opens ends the wait at once.
+const fillResponseMs = 60_000;
+// The steps after one of these work with the page that it loads.
+const navigationTools = new Set(['browser_navigate', 'browser_history']);
 
 /** @param {{run: Function, steps: {name: string, arguments: object}[], signal?: AbortSignal, checkpoint?: Function, continueOnError?: boolean}} options */
 export async function batch(context, owner, options) {
   const { run, steps, signal, checkpoint, continueOnError } = options;
-  const receipt = (name, result) => batchReceipt(context, owner, { name, result });
   const entries = [];
+  let room = maxBatchReceiptBytes;
+  const receipt = (name, result) => {
+    const maxBytes = Math.max(minCompoundReceiptBytes, Math.min(room, maxCompoundReceiptBytes));
+    return batchReceipt(context, owner, { name, result, maxBytes });
+  };
+  const arrival = (name, tabId) => navigationTools.has(name) && beforeNavigation(context, tabId, signal);
   let complete = true;
   let lastImage;
   for (const step of steps) {
     if (signal?.aborted) {
       return batchImage({ complete: false, entries, failedTool: step.name, error: signal.reason.message }, lastImage);
     }
-    const outcome = await runStep(run, step, { signal, receipt });
+    const outcome = await runStep(run, step, { signal, receipt, arrival });
+    room -= encodedSize(outcome.entry);
     lastImage = outcome.image ?? lastImage;
     // A fail-fast reply keeps the failure at the top level and preserves earlier receipts.
     if (!continueOnError && Object.hasOwn(outcome.entry, 'error'))
@@ -36,9 +46,11 @@ export async function batch(context, owner, options) {
   return batchImage({ complete, entries }, lastImage);
 }
 
-async function runStep(run, { name, arguments: args }, { signal, receipt }) {
+async function runStep(run, { name, arguments: args }, { signal, receipt, arrival }) {
   try {
+    const arrive = await arrival(name, args.tabId);
     const result = await run(name, args, signal);
+    if (arrive && result.dispatched === true) await arrive();
     const entry = receipt(name, result);
     const failure = stopsBatch(name, args, result) ? { status: 'inspect_before_continuing' } : undefined;
     return { entry, failure, image: name === 'browser_screenshot' ? result.image : undefined };
@@ -55,7 +67,7 @@ function batchImage(result, image) {
   return fits ? { ...result, image } : result;
 }
 
-function screenshotEntry(context, owner, result) {
+function screenshotEntry(context, owner, { result, maxBytes }) {
   const { image, file, ...details } = result;
   const { data, mimeType } = image;
   const { tabId, screenshotId, width, height, regionsMasked, viewport, region } = details;
@@ -75,24 +87,24 @@ function screenshotEntry(context, owner, result) {
     result: presentGenerated(context, owner, {
       result: shown,
       filename: `screenshot-receipt-${context.now()}`,
-      maxBytes: maxCompoundReceiptBytes,
+      maxBytes,
       summary,
     }),
   };
 }
 
-function batchReceipt(context, owner, { name, result }) {
-  if (name === 'browser_screenshot' && result.image) return screenshotEntry(context, owner, result);
+function batchReceipt(context, owner, { name, result, maxBytes }) {
+  if (name === 'browser_screenshot' && result.image) return screenshotEntry(context, owner, { result, maxBytes });
   // Keep an action's existing compact receipt when its change report is the only part that does not fit.
-  if (result.changes && encodedSize(result) > maxCompoundReceiptBytes) {
+  if (result.changes && encodedSize(result) > maxBytes) {
     const shortened = { ...result, changes: 'Too long for a batch. Take a snapshot to see the page.' };
-    if (encodedSize(shortened) <= maxCompoundReceiptBytes) return { name, result: shortened };
+    if (encodedSize(shortened) <= maxBytes) return { name, result: shortened };
   }
   const { tabId, fileId, complete, dispatched, failedField } = result;
   const presented = presentGenerated(context, owner, {
     result,
     filename: name + '-' + context.now(),
-    maxBytes: maxCompoundReceiptBytes,
+    maxBytes,
     summary: { tabId, fileId, complete, dispatched, failedField },
   });
   const entry = { name, result: presented };
@@ -107,8 +119,6 @@ function batchCheckpoint(entry) {
 function stopsBatch(name, args, result) {
   return (
     (name === 'browser_check' && result.checked !== args.checked) ||
-    name === 'browser_navigate' ||
-    name === 'browser_history' ||
     result.dispatched === 'queued' ||
     result.dispatched === 'unknown' ||
     result.conditionMet === false ||
