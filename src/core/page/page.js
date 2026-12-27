@@ -9,10 +9,11 @@ export function operateOnDocument(operation) {
   const textPattern = /\b(?:\d[ -]?){13,19}\b|\b(?:sk-[a-z0-9_-]{12,}|Bearer\s+[a-z0-9_.-]{12,})\b/gi;
   // The same values read across element edges, where boxes can join with no space and so leave no word boundary.
   const splitPattern = /(?:\d[ -]?){13,}|(?:sk-[a-z0-9_-]{12,}|Bearer ?[a-z0-9_.-]{12,})/gi;
-  // Require a token boundary for card autocomplete names so ordinary acc-* identifiers stay public.
-  const fieldPattern = /(?:password|passcode|one.time.code|verification.code|security.code|card.number|(?:^|[^a-z0-9])cc-\w|cvv|cvc|credit.card|api.key|access.token|private.key|seed.phrase|routing.number|secret|(?:^|[\s_-])(?:otp|ssn)(?:$|[\s_-]))/i;
-  // The card words of fieldPattern. A form that holds one of these pays when it is submitted.
-  const cardPattern = /(?:card.number|(?:^|[^a-z0-9])cc-\w|cvv|cvc|credit.card)/i;
+  // The card words. A form that holds one of these pays when it is submitted. Card names need a token boundary and a
+  // known ending, so that ordinary acc-* identifiers and an email form's cc-recipients are not cards.
+  const cardPattern = /(?:card.number|(?:^|[^a-z0-9])cc-(?:num(?:ber)?|exp(?:iry|iration|-month|-year)?|csc|cvv|cvc|type|name|given-name|additional-name|family-name)(?![a-z])|cvv|cvc|credit.card)/i;
+  const otherSecretPattern = /(?:password|passcode|one.time.code|verification.code|security.code|api.key|access.token|private.key|seed.phrase|routing.number|secret|(?:^|[\s_-])(?:otp|ssn)(?:$|[\s_-]))/i;
+  const fieldPattern = new RegExp(`${cardPattern.source}|${otherSecretPattern.source}`, 'i');
   // The controller knows a payment or permission target by this prefix (core/controller/approvals.js).
   const approvalMarker = 'approval-needed:';
   // PIN also names ordinary actions such as pinning a tab. Treat it as a credential on value controls.

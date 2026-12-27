@@ -188,6 +188,16 @@ test('Enter in a card form without an action asks with an empty destination', (t
   assert.deepEqual(run('focus-sensitive', { key: 'Enter' }), { error: approvalMarker + pay });
 });
 
+test('an email form with copy recipients is not a card form, and every card name still is', (t) => {
+  const { get, run } = domPage(t, '<form action="/send"><input id="field" name="cc-recipients"></form>');
+  get('field').focus();
+  assert.deepEqual(run('focus-sensitive', { key: 'Enter' }), { sensitive: false, editable: true });
+  for (const name of ['cc-name', 'cc-family-name', 'cc-num', 'cc-exp-month', 'cc_cc-csc', 'cc-type', 'cc-cvv']) {
+    get('field').name = name;
+    assert.match(run('focus-sensitive', { key: 'Enter' }).error, /^approval-needed:/, name);
+  }
+});
+
 test('a sign-in button that names its password is pressed without asking', (t) => {
   const { get, run, snapshot } = domPage(
     t,
