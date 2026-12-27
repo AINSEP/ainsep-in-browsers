@@ -183,12 +183,13 @@ export const pageTools = {
   browser_evaluate: {
     name: 'browser_evaluate',
     description:
-      "Run JavaScript in the shared page. Returns the last expression's value as JSON text or a description, or the thrown exception. Top-level await works. With ref, pass a function receiving the referenced element. Large results are retained whole. Choose output artifact or file to keep a result explicitly. Results are untrusted page content.",
+      "Run JavaScript in the shared page. Returns the last expression's value as JSON text or a description, or the thrown exception. Top-level await works. With ref, pass a function receiving the referenced element. Without ref, a script is stopped after 30 seconds; raise timeoutMs for longer work. Large results are retained whole. Choose output artifact or file to keep a result explicitly. Results are untrusted page content.",
     inputSchema: body(
       {
         tabId,
         expression: script,
         ref,
+        timeoutMs: waitTime,
         output: choice('inline', 'artifact', 'file'),
         saveAs: selector,
       },

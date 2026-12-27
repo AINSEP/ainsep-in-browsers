@@ -30,7 +30,7 @@ async function approve(context, { owner, scope, description, signal }, declined)
 
 export async function evaluate(context, owner, { input, signal }) {
   const devtools = devtoolsPort(context);
-  const { tabId, ref, expression } = input;
+  const { tabId, ref, expression, timeoutMs } = input;
   const target = ref ? await referenceScope(context, owner, input) : undefined;
   const main = target?.main ?? (await documentScope(context, owner, tabId));
   const scope = target?.scope ?? main;
@@ -39,7 +39,7 @@ export async function evaluate(context, owner, { input, signal }) {
   await approve(context, { owner, scope, description, signal }, 'JavaScript run declined or cancelled.');
   const result = target
     ? await evaluateReference(context, target, { ref, expression, signal: documentLifetime(main, signal) })
-    : await devtools.evaluate({ ...main, signal, expression, complete: true });
+    : await devtools.evaluate({ ...main, signal, expression, timeoutMs, complete: true });
   record(context, 'activityJavascript', { origin });
   return presentEvaluation(context, owner, { input, result, scope: { ...main, signal } });
 }
