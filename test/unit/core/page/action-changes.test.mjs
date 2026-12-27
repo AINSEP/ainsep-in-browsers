@@ -200,23 +200,23 @@ test('private, hidden and transparent text stays out of a report', async (t) => 
 });
 
 test('a long line starts near its first change and a long report is cut', async (t) => {
-  const text = 'word '.repeat(60);
+  const text = 'word '.repeat(220);
   const { document, get, start, report } = changingPage(t, `<p id="long">${text}before</p>`);
   start();
   get('long').textContent = `${text}after`;
   const { changes } = await report();
   assert.deepEqual(changes.shown, [`…${text.slice(-40)}after`]);
-  assert.equal(changes.gone[0].length, 200);
+  assert.equal(changes.gone[0].length, 1000);
 
   start();
-  for (let index = 0; index < 13; index++) {
+  for (let index = 0; index < 101; index++) {
     const line = document.createElement('p');
-    line.textContent = `Line ${index} ${'long '.repeat(50)}`;
+    line.textContent = `Line ${index} ${'long '.repeat(210)}`;
     document.body.append(line);
   }
   const cut = (await report()).changes;
-  assert.equal(cut.shown.length, 12);
-  assert.ok(cut.shown.every((line) => line.length === 200));
+  assert.equal(cut.shown.length, 100);
+  assert.ok(cut.shown.every((line) => line.length === 1000));
   assert.equal(cut.omitted, true);
 });
 

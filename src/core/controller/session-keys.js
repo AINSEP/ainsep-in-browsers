@@ -1,7 +1,7 @@
 import { BrowserToolError, toolFailures } from '../../protocol/errors.js';
 
-// As many as can be connected at once. Each one holds only a name and tab IDs.
-const maxEndedSessions = 24;
+// Each one holds only a name and tab IDs, so this many stays a small part of the browser's session storage.
+const maxEndedSessions = 1000;
 const checkpointKey = 'ainsep.agentSessions';
 
 function describeSession({ clients, tabs, groupSessions }, owner) {

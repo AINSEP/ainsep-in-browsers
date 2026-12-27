@@ -283,5 +283,5 @@ test('page messages are claimed only by their recipient and replies keep window 
   f.sendPage(owner, { ...content, windowId: 3 });
   f.disconnect(owner);
   assert.deepEqual(await f.inbox({ waitMs: 0 }, { owner }), { messages: [] });
-  assert.throws(() => f.sendPage(owner, { ...content, text: 'x'.repeat(300_000), windowId: 3 }), /pageSendTooLarge/);
+  assert.throws(() => f.sendPage(owner, { ...content, text: 'x'.repeat(1_200_000), windowId: 3 }), /pageSendTooLarge/);
 });

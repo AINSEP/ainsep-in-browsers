@@ -167,10 +167,10 @@ test('a failure names the options so the agent can choose again', async (t) => {
   assert.equal(receipt.moreOptions, undefined);
 
   const many = await pickerFixture(t, {
-    reads: [options(...Array.from({ length: 25 }, (_, index) => `Row ${index}`))],
+    reads: [options(...Array.from({ length: 10_001 }, (_, index) => `Row ${index}`))],
   });
   const long = await many.select({ label: 'West' });
-  assert.equal(long.options.length, 20);
+  assert.equal(long.options.length, 10_000);
   assert.equal(long.moreOptions, true);
 
   const empty = await pickerFixture(t, { reads: [none] });

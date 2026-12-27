@@ -2,7 +2,7 @@ import { encodedSize } from './bounded-text.js';
 
 // Keep recent history on a busy page while bounding the memory a long-shared tab can hold.
 export const maxEntries = 1000;
-// The companion repeats each result as text and as structured content in one 256 KiB MCP message.
+// The companion repeats each result as text and as structured content in one 1 MiB MCP message.
 export const maxLogReplyBytes = 64 * 1024;
 // Default to a recent slice so routine reads fit alongside other tool results.
 const defaultLimit = 100;

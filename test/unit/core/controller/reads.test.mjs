@@ -117,11 +117,18 @@ test('snapshot keeps as many dropdown choices as a reply holds', async (t) => {
   const { browser, call } = await controllerFixture(t);
   const options = Array.from({ length: 20_000 }, (_, index) => `Choice ${index}`);
   browser.runInPage = async () => ({ title: 'Frame', elements: [{ ref, label: 'Pick', options }], omitted: false });
-  const {
-    frames: [{ elements }],
-  } = await call('browser_snapshot');
-  assert.equal(elements[0].options.length + elements[0].moreOptions, options.length);
-  assert.ok(elements[0].options.length > 1_000);
+  let reply = await call('browser_snapshot');
+  const [first] = reply.frames[0].elements;
+  assert.equal(first.options.length + first.moreOptions, options.length);
+  assert.ok(first.options.length > 1_000);
+  const seen = [...first.options];
+  while (reply.nextCursor) {
+    reply = await call('browser_snapshot', { cursor: reply.nextCursor });
+    const [part] = reply.frames[0].elements;
+    assert.equal(part.optionsFrom, seen.length, 'the next reply continues the same dropdown');
+    seen.push(...part.options);
+  }
+  assert.deepEqual(seen, options);
 });
 
 test('snapshot rejects missing and stale main frames and a replacement grant during the read', async (t) => {

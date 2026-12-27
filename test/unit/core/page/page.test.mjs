@@ -493,8 +493,8 @@ test('structured extraction uses referenced headings and table captions and page
 });
 
 test('extraction cuts one very long name or cell and reports it', (t) => {
-  const huge = 'y'.repeat(10_001);
-  const shown = 'y'.repeat(10_000);
+  const huge = 'y'.repeat(100_001);
+  const shown = 'y'.repeat(100_000);
   const { run } = domPage(
     t,
     `<h2>${huge}</h2><a href="/a">${huge}</a><table><tbody><tr><td>${huge}</td></tr></tbody></table>`,
@@ -721,7 +721,7 @@ test('record text splits where the page shows a new line, whatever the element i
 test('a long record list continues from the reported position and always advances', (t) => {
   const total = 30;
   const long = 'x'.repeat(2100);
-  const page = domPage(t, `<ol>${`<li>${long}</li>`.repeat(total)}</ol><p>${long}</p><b>${'z'.repeat(10_001)}</b>`);
+  const page = domPage(t, `<ol>${`<li>${long}</li>`.repeat(total)}</ol><p>${long}</p><b>${'z'.repeat(100_001)}</b>`);
   const request = { item: 'li', columns: [{ name: 'text' }] };
   const first = readRecords(page, request);
   const count = first.rows.length;
@@ -741,7 +741,7 @@ test('a long record list continues from the reported position and always advance
     'a record that is larger than a whole reply still comes back',
   );
   const cut = readRecords(page, { item: 'b', columns: [{ name: 'text' }] });
-  assert.equal(cut.rows[0].text.length, 10_000);
+  assert.equal(cut.rows[0].text.length, 100_000);
   assert.deepEqual(cut.omissions, [{ column: 'text', reason: 'truncated', records: [0] }]);
 });
 

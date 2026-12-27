@@ -11,8 +11,8 @@ export const nativeHostName = 'com.ainsep.browser';
 // Bump this when the native or socket message shape changes, so an outdated companion is told to update.
 export const bridgeVersion = 23;
 export const ainsepVersion = '0.7.0';
-// Native, socket and MCP peers share this frame budget so oversized messages cannot exhaust the decoder.
-export const maxMessageBytes = 256 * 1024;
+// Native, socket and MCP peers share this frame size. It is the largest message a browser accepts from a native host.
+export const maxMessageBytes = 1024 * 1024;
 
 // Keep this order in sync with the tool and UI parity list.
 export const tools = [

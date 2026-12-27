@@ -114,7 +114,7 @@ test('a region capture clamps to the viewport and an open capture session can be
 });
 
 test('a full page renders the whole document at a scale that fits the image limit', async (t) => {
-  fakeGraphics(t, { width: 2200, height: 1100 });
+  fakeGraphics(t, { width: 4000, height: 2000 });
   const page = { ...geometry, x: 0, y: 0, documentSize: { width: 2000, height: 1000 }, pixelRatio: 2 };
   const onMask = ({ fullPage }) => (fullPage.phase === 'position' ? { x: 0, y: 0 } : page);
   const { capture, masks, captures } = fixture({ onMask });
@@ -122,7 +122,7 @@ test('a full page renders the whole document at a scale that fits the image limi
   assert.deepEqual(captures[0].options, {
     format: 'png',
     rect: { x: 0, y: 0, width: 2000, height: 1000 },
-    scale: 1.1,
+    scale: 2,
   });
   assert.deepEqual(
     masks.map(({ fullPage }) => fullPage.phase),

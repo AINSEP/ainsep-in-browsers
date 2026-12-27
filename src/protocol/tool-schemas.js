@@ -103,8 +103,8 @@ export const script = { type: 'string', minLength: 1 };
 export const logFilter = { type: 'string', minLength: 1 };
 export const logLimit = { type: 'integer', minimum: 1 };
 // A regular expression for page observation text. The page applies it case-insensitively.
-// Bound the length so one expression cannot crowd the tool schema or a page scan.
-export const searchPattern = { type: 'string', minLength: 1, maxLength: 500 };
+// The length allows a long list of alternatives. It only stops an argument from filling a whole message.
+export const searchPattern = { type: 'string', minLength: 1, maxLength: 20_000 };
 // A page read cursor joins the read id and the position of the next node.
 export const treeCursor = { type: 'string', pattern: '^[a-f0-9-]{36}:[1-9][0-9]{0,8}$', maxLength: 46 };
 const recipeStep = body(
@@ -179,4 +179,4 @@ export const batchNames = [
 ];
 
 // Leave room for screenshot metadata and the MCP envelope in the shared message budget.
-export const maxImageBytes = 128_000;
+export const maxImageBytes = 720_000;

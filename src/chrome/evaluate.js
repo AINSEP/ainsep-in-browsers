@@ -2,7 +2,7 @@ import { fitEncoded } from '../core/bounded-text.js';
 import { withDebugger } from './debugger-lease.js';
 import { verifyDocument } from '../core/scoped-document.js';
 
-// The companion repeats each result as text and as structured content in one 256 KiB MCP message.
+// The companion repeats each result as text and as structured content in one 1 MiB MCP message.
 const maxValueBytes = 64 * 1024;
 // Stop runaway synchronous work, such as an endless loop, so the tab and its debugger lease are released.
 // A caller with longer work passes its own timeoutMs.

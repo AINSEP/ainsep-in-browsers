@@ -60,17 +60,17 @@ export function operateOnDocument(operation) {
     ['focused', (el) => hasFocus(el)],
     ['required', (el) => requiredField(el)],
   ];
-  // MCP replies carry the result twice, as text and as structured content, under the 256 KiB message limit.
+  // MCP replies carry the result twice, as text and as structured content, under the 1 MiB message limit.
   // Covers the children array punctuation that nesting adds around a node in both copies.
   const treeNesting = 32;
-  // Keeps any single node, even with long text in both copies, well inside one page.
-  const treeTextLimit = 10_000;
+  // The most text one field of a node or one extracted string holds. A node too big for a page is cut further.
+  const treeTextLimit = 100_000;
   // Continued ancestors repeat context from an earlier page, so a short name is enough.
   const treeStubLimit = 200;
   // The reference schema numbers at most 999 references for each read id.
   const treeMaxRefs = 999;
   // A very long title would crowd every page header.
-  const treeTitleLimit = 1000;
+  const treeTitleLimit = 10_000;
   const treeEncoder = new TextEncoder();
 
   function clean(text, limit = 160) {
@@ -184,8 +184,8 @@ export function operateOnDocument(operation) {
     if (!ids) return [];
     const root = el.getRootNode?.() ?? document;
     if (typeof root.getElementById !== 'function') return [];
-    // Cap label lookups so long page-authored ID lists cannot stall control inspection.
-    return ids.split(/\s+/).slice(0, 12)
+    // Cap label lookups so very long page-authored ID lists cannot stall control inspection.
+    return ids.split(/\s+/).slice(0, 1000)
       .map((id) => root.getElementById(id)).filter(Boolean);
   }
 
@@ -584,8 +584,7 @@ export function operateOnDocument(operation) {
       return true;
     };
 
-    // A search asks for every match and reads the whole page. A probe asks for a few and stays quick.
-    const scan = { append, full, root, queryLength: query.length, whole: limit === Infinity };
+    const scan = { append, full, root };
     const omitted = scanRefMatches(append, full, root) || scanTextMatches(scan);
     return { matches, omitted };
   }
@@ -639,12 +638,7 @@ export function operateOnDocument(operation) {
     };
   }
 
-  function scanTextMatches({ append, full, root, queryLength, whole }) {
-    // Include enough of each node to search for a long query while keeping wait probes bounded.
-    const scanLength = whole ? Infinity : Math.max(1800, queryLength);
-    // Repeated wait probes must yield quickly even when the requested text is absent.
-    const nodeLimit = whole ? Infinity : 12_000;
-    const textLimit = whole ? Infinity : 1800;
+  function scanTextMatches({ append, full, root }) {
     const lines = textLines(({ parts }) => {
       // Joined numbers, such as a row of page links, can read as one private number, so try each piece first.
       // Join without a space because "#<b>1</b>" reads as "#1".
@@ -656,36 +650,17 @@ export function operateOnDocument(operation) {
       const found = parts.filter((part) => append(treeCompact(part)));
       if (!found.length && parts.length > 1) append(combined);
     });
-    let omitted = false;
-    let visited = 0;
-    let textNodes = 0;
     for (const node of readableNodes(root)) {
-      const text = node.nodeType === 3; // Text nodes have node type 3.
-      if (++visited > nodeLimit || (text && ++textNodes > textLimit)) {
-        omitted = true;
-        break;
-      }
-      if (text) omitted = scanTextNode(node, lines, scanLength) || omitted;
+      if (node.nodeType === 3) scanTextNode(node, lines); // Text nodes have node type 3.
       else if (node.nodeType === 1) scanElement(node, lines);
       if (full()) return true;
     }
     lines.finish();
-    return omitted || full();
+    return full();
   }
 
-  function scanTextNode(node, lines, scanLength) {
-    if (!readableText(node)) return false;
-    const raw = node.nodeValue;
-    if (raw.length <= scanLength) {
-      lines.add(node, raw);
-      return false;
-    }
-    // The end of a cut node does not touch the text that follows it, so it cannot join a line.
-    lines.finish();
-    // Read past the cut so a private value that crosses it is masked as a whole.
-    lines.add(node, clean(raw.slice(0, scanLength + 80), scanLength));
-    lines.finish();
-    return true;
+  function scanTextNode(node, lines) {
+    if (readableText(node)) lines.add(node, node.nodeValue);
   }
 
   function scanElement(el, lines) {
@@ -2244,10 +2219,7 @@ export function operateOnDocument(operation) {
       root.addEventListener('change', recordChange, events);
     };
     observeChanges(document);
-    let visited = 0;
     for (const { node } of walkTree(documentRoot)) {
-      // Avoid stalling when arming a recording. Focus events also register roots reached later.
-      if (++visited > 20_000) break;
       if (node.shadowRoot) observeChanges(node.shadowRoot);
     }
     document.addEventListener('focusin', (event) => {
@@ -2261,8 +2233,7 @@ export function operateOnDocument(operation) {
   function checkPage() {
     const phrase = operation.phrase.toLocaleLowerCase();
     const title = clean(document.title);
-    // Keep repeated phrase comparisons responsive on very long pages.
-    const body = composedText(documentRoot).slice(0, 80_000).toLocaleLowerCase();
+    const body = composedText(documentRoot).toLocaleLowerCase();
     return { title, matched: title.toLocaleLowerCase().includes(phrase) || body.includes(phrase) || textMatches(phrase, 1).matches.length > 0 };
   }
 
@@ -2453,12 +2424,12 @@ export function operateOnDocument(operation) {
   }
 
   const maskSelector = 'input, textarea, select, [contenteditable], iframe, frame, fencedframe, object, embed, portal, canvas, video';
-  // Each node costs a few microseconds to check, so this many keeps the scan within about a second.
-  const maskNodeBudget = 200_000;
-  // More separate boxes than this cannot be painted and checked reliably.
-  const maskRectBudget = 128;
+  // Each node costs a few microseconds to check, so this many keeps the scan within about half a minute.
+  const maskNodeBudget = 5_000_000;
+  // Each new box is compared with the others, so this many keeps painting within seconds.
+  const maskRectBudget = 10_000;
   // A full-page capture keeps and compares every box, so this bounds what it holds between its two scans.
-  const maskLayoutBoxBudget = 50_000;
+  const maskLayoutBoxBudget = 2_000_000;
   const maskTooLarge = 'This page is too large to prepare a masked preview.';
   const maskTooMany = 'Too many visible regions to mask reliably.';
 
@@ -2828,9 +2799,9 @@ export function operateOnDocument(operation) {
   }
 
   // A whole new view can hold hundreds of lines, so a report keeps the first few of each kind and says that it left some out.
-  const changeLimits = { controls: 12, shown: 12, gone: 8 };
+  const changeLimits = { controls: 100, shown: 100, gone: 100 };
   // Long enough to read a message or a table row without repeating a paragraph.
-  const changeTextLimit = 200;
+  const changeTextLimit = 1000;
   const changeAttributes = { expanded: 'aria-expanded', selected: 'aria-selected', pressed: 'aria-pressed', invalid: 'aria-invalid' };
 
   function changeStart() {
@@ -4306,9 +4277,8 @@ export function operateOnDocument(operation) {
     }
   }
 
-    function treeOutput(entry, ref, /** @type {{short?: boolean}} */ { short }) {
+    function treeOutput(entry, ref, limit) {
     const node = ref ? { ref, ...entry.node } : { ...entry.node };
-    const limit = short ? treeStubLimit : treeTextLimit;
     let cut = entry.cut;
     for (const key of ['role', 'name', 'value', 'href']) {
       if (node[key]?.length > limit) {
@@ -4330,6 +4300,16 @@ export function operateOnDocument(operation) {
     return { x: round(rect.left), y: round(rect.top), width: round(rect.width), height: round(rect.height) };
   }
 
+  // A node waits for the next page. The first node of a page is cut until it fits, so every page advances.
+  function treeFit(page, entry, ref) {
+    for (let limit = treeTextLimit; ; limit = Math.floor(limit / 2)) {
+      const output = treeOutput(entry, ref, Math.max(limit, treeStubLimit));
+      const bytes = treeBytes(output.node);
+      if (bytes <= page.bytes || limit <= treeStubLimit) return { ...output, bytes };
+      if (page.added) return undefined;
+    }
+  }
+
   function treeRegister(page, { el, ref }) {
     page.refs.push(ref);
     stableRef(el, ref);
@@ -4339,14 +4319,9 @@ export function operateOnDocument(operation) {
     const usable = Boolean(entry.actionable) && visible(entry.el);
     if (usable && page.refs.length >= treeMaxRefs) return false;
     const ref = usable && (existingRef(entry.el) ?? `${operation.snapshotId}:${page.refs.length + 1}`);
-    let output = treeOutput(entry, ref, {});
-    let bytes = treeBytes(output.node);
-    if (bytes > page.bytes) {
-      if (page.added) return false;
-      output = treeOutput(entry, ref, { short: true });
-      bytes = treeBytes(output.node);
-    }
-    const { node, cut } = output;
+    const fitted = treeFit(page, entry, ref);
+    if (!fitted) return false;
+    const { node, cut, bytes } = fitted;
     page.bytes -= bytes;
     page.added++;
     page.truncated ||= cut;

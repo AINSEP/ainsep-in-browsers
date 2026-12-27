@@ -1,18 +1,16 @@
 import { encodedSize as size, fitEncoded } from './bounded-text.js';
 
-// Session storage gives the whole extension 10 MB. History and the cursor each get up to 1 MB per window and
-// 4 MB across windows. The visible transcript gets 250 kB per window and 1 MB across windows, leaving room
-// for run metadata. Measure serialized UTF-8 bytes so multilingual chats share the same budgets.
-const chatBytes = 1_000_000;
+// Session storage gives the whole extension 10 MB. History and the cursor each get up to 4 MB across windows and
+// the visible transcript 1 MB, leaving room for run metadata. One window can use all of each. Measure serialized
+// UTF-8 bytes so multilingual chats share the same budgets.
 const allChatBytes = 4_000_000;
-const transcriptBytes = 250_000;
 const allTranscriptBytes = 1_000_000;
 // Screenshots are most of the size, and only the latest ones still describe the page.
-const keptImages = 2;
+const keptImages = 20;
 const removed = '[Removed to save space]';
 
-export const historyBudget = (chats) => Math.min(chatBytes, Math.floor(allChatBytes / chats));
-export const transcriptBudget = (chats) => Math.min(transcriptBytes, Math.floor(allTranscriptBytes / chats));
+export const historyBudget = (chats) => Math.floor(allChatBytes / Math.max(1, chats));
+export const transcriptBudget = (chats) => Math.floor(allTranscriptBytes / Math.max(1, chats));
 
 // The image blocks of the OpenAI-compatible, Anthropic and Gemini message shapes.
 const isImage = (part) => part.type === 'image' || part.type === 'image_url' || Boolean(part.inlineData);

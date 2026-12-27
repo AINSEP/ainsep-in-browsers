@@ -192,7 +192,7 @@ test('Stop during a return leaves the tabs released', async (t) => {
 test('only the most recent ended sessions are remembered', async (t) => {
   const { controller, connect } = await sessionsFixture(t);
   const keys = [];
-  for (let index = 0; index < 25; index++) {
+  for (let index = 0; index < 1001; index++) {
     const session = `agent:${index}`;
     keys.push((await connect(session)('browser_request_tab', { tabId: 20 })).sessionKey);
     controller.disconnect(session);

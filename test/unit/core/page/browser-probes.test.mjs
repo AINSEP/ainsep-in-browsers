@@ -925,16 +925,16 @@ test('screenshot masking clips and deduplicates private boxes and protects the p
   }).error, /screenshot or viewport changed/, 'scroll invalidates the screenshot coordinates');
 });
 
-test('viewport masking accepts exactly 200,000 visited nodes', (t) => {
+test('viewport masking stops after 5,000,000 visited nodes', (t) => {
   // The scan also visits the body itself.
   const { operate } = capturePage(t);
-  // Reuse a DOM comment to check the traversal boundary without allocating 200,000 nodes.
-  const comments = Array(199_999).fill(document.createComment('fixture'));
+  // Reuse a DOM comment to check the traversal boundary without allocating that many nodes.
+  const comments = Array(4_999_999).fill(document.createComment('fixture'));
   Object.defineProperty(document.body, 'childNodes', { value: comments, configurable: true });
-  assert.deepEqual(operate('mask').rects, [], '200,000 visited nodes fit the traversal budget');
+  assert.deepEqual(operate('mask').rects, [], '5,000,000 visited nodes fit the traversal budget');
   comments.push(document.createComment('one more node'));
   assert.equal(operate('mask').error, 'This page is too large to prepare a masked preview.',
-    'the 200,001st visited node exceeds the traversal budget');
+    'the 5,000,001st visited node exceeds the traversal budget');
 });
 
 test('a large page with a private field on screen is masked, not refused', (t) => {
@@ -1026,21 +1026,24 @@ test('joining lines keeps whole values masked and leaves ordinary split words re
   assert.deepEqual(maskedPieces(operate, elements), [0, 2]);
 });
 
-test('viewport masking accepts exactly 128 disjoint private boxes', (t) => {
-  const { operate } = capturePage(t);
-  const controls = Array.from({ length: 129 }, (_, index) => {
-    const input = captureInput('text');
-    const x = (index % 16) * 3;
-    const y = Math.floor(index / 16) * 3;
-    input.getClientRects = () => [box(x, y, x + 1, y + 1)];
-    return input;
+// 10,000 separate boxes in the top left quarter of the viewport.
+const manyBoxes = () =>
+  Array.from({ length: 10_000 }, (_, index) => {
+    const x = (index % 100) / 2;
+    const y = Math.floor(index / 100) / 2;
+    return box(x, y, x + 0.5, y + 0.5);
   });
-  const extra = controls.pop();
-  document.body.append(...controls);
-  assert.equal(operate('mask').rects.length, 128, 'all 128 disjoint private boxes are retained');
-  document.body.append(extra);
+
+test('viewport masking accepts exactly 10,000 disjoint private boxes', (t) => {
+  const { operate } = capturePage(t);
+  const rects = manyBoxes();
+  const input = captureInput('text');
+  input.getClientRects = () => rects;
+  document.body.append(input);
+  assert.equal(operate('mask').rects.length, 10_000, 'all disjoint private boxes are retained');
+  rects.push(box(60, 0, 61, 1));
   assert.equal(operate('mask').error, 'Too many visible regions to mask reliably.',
-    'the 129th disjoint private box exceeds the mask budget');
+    'one more disjoint private box exceeds the mask budget');
 });
 
 test('passing the box budget refuses at once, before a later box can swallow the earlier ones', (t) => {
@@ -1123,32 +1126,28 @@ test('the mask scan reads the labels of a tree once instead of asking each eleme
 
 test('boxes added by joining the last line count against the budget', (t) => {
   const { operate } = capturePage(t);
-  const controls = Array.from({ length: 128 }, (_, index) => {
-    const input = captureInput('password');
-    const x = (index % 16) * 3;
-    const y = Math.floor(index / 16) * 3;
-    input.getClientRects = () => [box(x, y, x + 1, y + 1)];
-    return input;
-  });
+  const rects = manyBoxes();
+  const input = captureInput('password');
+  input.getClientRects = () => rects;
   const halves = [inline('b', ['4111 1111 ']), inline('b', ['1111 1111'])];
-  halves[0].childNodes[0].rects = [box(50, 50, 60, 60)];
-  document.body.append(...controls, captureElement('p', halves));
+  halves[0].childNodes[0].rects = [box(60, 60, 70, 70)];
+  document.body.append(input, captureElement('p', halves));
   assert.equal(operate('mask').error, 'Too many visible regions to mask reliably.');
 });
 
-test('full-page masking accepts exactly 50,000 layout boxes', (t) => {
+test('full-page masking accepts exactly 2,000,000 layout boxes', (t) => {
   const { operate } = capturePage(t);
   const element = captureElement('span');
   const rect = box(10, 10, 11, 11);
   // The body in capturePage contributes one layout box.
-  const rects = Array(49_999).fill(rect);
+  const rects = Array(1_999_999).fill(rect);
   element.getClientRects = () => rects;
   document.body.append(element);
   const start = () => operate('mask', { fullPage: { phase: 'start', id: 'layout-limit' } });
-  assert.deepEqual(start().rects, [], '50,000 layout boxes fit the full-page geometry budget');
+  assert.deepEqual(start().rects, [], '2,000,000 layout boxes fit the full-page geometry budget');
   rects.push(rect);
   assert.equal(start().error, 'This page is too large to prepare a masked preview.',
-    'the 50,001st layout box exceeds the full-page geometry budget');
+    'the 2,000,001st layout box exceeds the full-page geometry budget');
 });
 
 test('full-page masking keeps the capture watch through stable resizes and closes it on finish', (t) => {
@@ -1609,19 +1608,13 @@ test('text search reports the match limit without scanning page text after refer
   }, 'the tenth reference reports omitted results without scanning page text');
 });
 
-test('text probes distinguish text-node and traversal limits from a complete miss', (t) => {
-  const nodes = Array(1801).fill('ordinary text');
+test('text probes read the whole page', (t) => {
   const operate = pageFixture(t, []);
-  document.body.childNodes = nodes.map((nodeValue) => ({ nodeType: 3, nodeValue, parentElement: document.body }));
-  assert.deepEqual(operate('wait-probe', { query: 'missing' }), { matched: false, omitted: true },
-    'exhausting the text-node budget marks the search incomplete');
   const comment = { nodeType: 8 };
-  document.body.childNodes = Array(12_000).fill(comment);
-  assert.deepEqual(operate('wait-probe', { query: 'missing' }), { matched: false, omitted: true },
-    'exhausting the traversal budget also marks the search incomplete');
-  document.body.childNodes = [{ nodeType: 3, nodeValue: 'First match', parentElement: document.body }];
-  assert.deepEqual(operate('wait-probe', { query: 'first' }), { matched: true, omitted: false },
-    'an immediate page-text match satisfies a wait probe');
+  const textNode = (nodeValue) => ({ nodeType: 3, nodeValue, parentElement: document.body });
+  document.body.childNodes = [...Array(20_000).fill(comment), ...Array(1801).fill('filler').map(textNode), textNode('Last match')];
+  assert.deepEqual(operate('wait-probe', { query: 'missing' }), { matched: false, omitted: false });
+  assert.deepEqual(operate('wait-probe', { query: 'last match' }), { matched: true, omitted: false });
 });
 
 test('a snapshot handles a document whose body or root element has been removed', (t) => {

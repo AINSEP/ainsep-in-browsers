@@ -3,7 +3,7 @@ import { evaluateRequestedPageScript } from '../core/page/evaluate.js';
 import { untilPageAbort } from '../core/browser-deadline.js';
 import { verifyDocument } from '../core/scoped-document.js';
 
-// The companion repeats each result as text and as structured content in one 256 KiB MCP message.
+// The companion repeats each result as text and as structured content in one 1 MiB MCP message.
 const maxValueBytes = 64 * 1024;
 const blockedMessage =
   "The page's content security policy blocks JavaScript from strings, so AINSEP in Firefox cannot run the script.";

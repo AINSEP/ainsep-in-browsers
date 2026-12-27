@@ -11,7 +11,7 @@ export function clip(text, maxLength) {
 
 // Long enough for most documents in one reply, and short enough to leave an agent room to work.
 const defaultPageChars = 32_000;
-// The companion repeats the reply as text and structured content in one 256 KiB MCP message.
+// The companion repeats the reply as text and structured content in one 1 MiB MCP message.
 const maxPageBytes = 64 * 1024;
 
 // One page of a long text, with the offset that continues it.

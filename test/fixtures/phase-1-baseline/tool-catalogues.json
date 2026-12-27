@@ -908,7 +908,7 @@
           "imageBytes": {
             "type": "integer",
             "minimum": 4000,
-            "maximum": 128000,
+            "maximum": 720000,
             "description": "Optional maximum size of the returned base64 image."
           }
         },
@@ -1469,7 +1469,7 @@
           "pattern": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 500
+            "maxLength": 20000
           },
           "frameId": {
             "type": "integer",
@@ -3793,7 +3793,7 @@
           "imageBytes": {
             "type": "integer",
             "minimum": 4000,
-            "maximum": 128000,
+            "maximum": 720000,
             "description": "Optional maximum size of the returned base64 image."
           }
         },
@@ -4285,7 +4285,7 @@
           "pattern": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 500
+            "maxLength": 20000
           },
           "frameId": {
             "type": "integer",
