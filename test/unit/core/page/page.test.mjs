@@ -196,9 +196,13 @@ test('a sign-in button that names its password is pressed without asking', (t) =
     <button aria-label="Reset password">Reset</button>
   `,
   );
-  const [, login, reset] = snapshot().elements;
+  const [password, login, reset] = snapshot().elements;
   assert.equal(run('inspect', { ref: login.ref, action: 'click' }).error, undefined);
-  assert.equal(run('inspect', { ref: reset.ref, action: 'click' }).error, 'Complete this sensitive action manually.');
+  assert.equal(run('inspect', { ref: reset.ref, action: 'click' }).error, undefined);
+  assert.equal(
+    run('inspect', { ref: password.ref, action: 'click' }).error,
+    'Complete this sensitive action manually.',
+  );
   get('login').focus();
   assert.deepEqual(run('focus-sensitive', { key: 'Enter' }), { sensitive: false, editable: false });
 });

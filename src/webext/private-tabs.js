@@ -43,7 +43,12 @@ export function privateFetch(api, tabId, fetcher = fetch) {
     } catch {
       signal?.throwIfAborted();
       // The tab cannot read it, for example across sites. A request without any sign-ins is still private.
-      const options = /** @type {RequestInit} */ ({ credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer', signal });
+      const options = /** @type {RequestInit} */ ({
+        credentials: 'omit',
+        cache: 'no-store',
+        referrerPolicy: 'no-referrer',
+        signal,
+      });
       return Object.assign(await fetcher(url, options), { anonymous: true });
     } finally {
       await release(run);

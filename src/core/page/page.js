@@ -2332,7 +2332,8 @@ export function operateOnDocument(operation) {
     if (!hit || !visible(hit)) return { error: 'The screenshot point has no visible target.' };
     const info = pictureTarget(hit);
     if (info.error !== undefined) return info;
-    return { x, y, label: info.label, role: info.role, ...frameAtPoint(reached) };
+    const { label, role } = /** @type {ReturnType<typeof actionTarget>} */ (info);
+    return { x, y, label, role, ...frameAtPoint(reached) };
   }
 
   function outsidePictureViewport(x, y, viewport) {
