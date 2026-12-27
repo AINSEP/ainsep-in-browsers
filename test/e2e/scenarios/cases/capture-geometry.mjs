@@ -54,7 +54,7 @@ function checkCapture(raw, viewport, region) {
   assert.deepEqual(receipt.region, region, 'The screenshot receipt did not preserve the requested CSS region.');
   const { width, height } = region ?? receipt.viewport;
   // The shared renderer crops first, then caps the longest edge of the resulting image.
-  const longestEdge = 900;
+  const longestEdge = 2000;
   const scale = Math.min(1, longestEdge / (Math.max(width, height) * viewport.dpr));
   const expected = { width: width * viewport.dpr * scale, height: height * viewport.dpr * scale };
   // Two pixels allow for rounding of the scaled canvas and the crop boundaries.

@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { fixtureButton, initialOutput } from '../fixtures.mjs';
 
-export async function assertOutcome(mcp, { name, args, raw }, check) {
+export async function assertOutcome(mcp, { name, args, raw, meta }, check) {
   try {
-    const result = await (raw ? mcp.callRaw(name, args) : mcp.call(name, args));
+    const result = await (raw ? mcp.callRaw(name, args, meta) : mcp.call(name, args));
     if (raw) assert.notEqual(result.isError, true, result.content?.[0]?.text);
     await check(result);
     mcp.evidence.add(name);
