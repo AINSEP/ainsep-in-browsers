@@ -295,7 +295,6 @@
   "approvedScreenshot": "Genehmigter maskierter Screenshot",
   "downloadScreenshot": "Screenshot herunterladen",
   "visualReady": "Nimm einen maskierten Clip des geteilten Tabs auf.",
-  "visualSizeLimit": "Der Clip hat das Größenlimit erreicht.",
   "visualEncoderStopped": "Chrome hat den Video-Encoder gestoppt.",
   "visualRecordingLocal": "Lokale Aufnahme von {origin} · bis zu {count} Minuten",
   "visualEnded": "Aufnahme beendet.",

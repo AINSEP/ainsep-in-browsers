@@ -1,4 +1,4 @@
-// WebM samples at the sidebar's half-second interval. A second per GIF frame fits the shared 120-frame encoder.
+// WebM samples at the sidebar's half-second interval. GIF frames are a second apart, which keeps long clips small.
 const captureInterval = 500;
 const gifInterval = 1000;
 

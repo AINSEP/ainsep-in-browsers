@@ -308,7 +308,6 @@
   "approvedScreenshot": "Capture d’écran masquée approuvée",
   "downloadScreenshot": "Télécharger la capture",
   "visualReady": "Enregistrez un clip masqué de l’onglet partagé.",
-  "visualSizeLimit": "Le clip a atteint sa taille maximale.",
   "visualEncoderStopped": "Chrome a arrêté l’encodeur vidéo.",
   "visualRecordingLocal": "Enregistrement local de {origin} · jusqu’à {count} minutes",
   "visualEnded": "Enregistrement terminé.",

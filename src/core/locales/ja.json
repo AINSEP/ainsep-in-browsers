@@ -282,7 +282,6 @@
   "approvedScreenshot": "承認済みのマスク済みスクリーンショット",
   "downloadScreenshot": "スクリーンショットをダウンロード",
   "visualReady": "共有タブのマスク済みクリップを録画します。",
-  "visualSizeLimit": "クリップがサイズ上限に達しました。",
   "visualEncoderStopped": "Chrome がビデオエンコーダーを停止しました。",
   "visualRecordingLocal": "{origin} をローカルに録画中・最大 {count} 分",
   "visualEnded": "録画を終了しました。",

@@ -308,7 +308,6 @@
   "approvedScreenshot": "Captura con datos ocultos aprobada",
   "downloadScreenshot": "Descargar captura",
   "visualReady": "Graba un clip con datos ocultos de la pestaña compartida.",
-  "visualSizeLimit": "El clip alcanzó su límite de tamaño.",
   "visualEncoderStopped": "Chrome detuvo el codificador de video.",
   "visualRecordingLocal": "Grabando {origin} localmente · hasta {count} minutos",
   "visualEnded": "Grabación finalizada.",

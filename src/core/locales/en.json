@@ -295,7 +295,6 @@
   "approvedScreenshot": "Approved masked screenshot",
   "downloadScreenshot": "Download screenshot",
   "visualReady": "Record a masked clip of the shared tab.",
-  "visualSizeLimit": "Clip reached its size limit.",
   "visualEncoderStopped": "Chrome stopped the video encoder.",
   "visualRecordingLocal": "Recording {origin} locally · up to {count} minutes",
   "visualEnded": "Recording ended.",

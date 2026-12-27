@@ -282,7 +282,6 @@
   "approvedScreenshot": "已核准的遮罩截圖",
   "downloadScreenshot": "下載截圖",
   "visualReady": "錄製共用分頁的遮罩片段。",
-  "visualSizeLimit": "片段已達大小上限。",
   "visualEncoderStopped": "Chrome 已停止影片編碼器。",
   "visualRecordingLocal": "正在本機錄製 {origin} · 最長 {count} 分鐘",
   "visualEnded": "錄製已結束。",

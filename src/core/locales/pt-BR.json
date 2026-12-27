@@ -308,7 +308,6 @@
   "approvedScreenshot": "Captura de tela mascarada aprovada",
   "downloadScreenshot": "Baixar captura",
   "visualReady": "Grave um clipe mascarado da aba compartilhada.",
-  "visualSizeLimit": "O clipe atingiu o limite de tamanho.",
   "visualEncoderStopped": "O Chrome interrompeu o codificador de vídeo.",
   "visualRecordingLocal": "Gravando {origin} localmente · até {count} minutos",
   "visualEnded": "Gravação encerrada.",
