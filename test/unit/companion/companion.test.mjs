@@ -543,6 +543,8 @@ test('the companion budgets scrolling extraction and Unicode typing in standalon
       1_200_000,
     ],
     [{ name: 'browser_open', arguments: { url: 'https://fixture.test' } }, 0],
+    [{ name: 'browser_evaluate', arguments: { tabId: 7, expression: '1', timeoutMs: 90_000 } }, 90_000],
+    [{ name: 'browser_evaluate', arguments: { tabId: 7, expression: '1' } }, 0],
   ];
   for (const [index, [{ name, arguments: args }]] of steps.entries()) {
     client.receive({ type: 'call', id: String(index), name, args });
