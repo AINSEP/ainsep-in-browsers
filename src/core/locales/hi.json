@@ -194,7 +194,6 @@
   "pageSendNoSelection": "पहले पेज पर पढ़ने योग्य टेक्स्ट चुनें।",
   "pageSendUnavailable": "ब्राउज़र इस पेज के उस हिस्से को नहीं पढ़ सका।",
   "pageSendComplete": "एजेंट को भेजा गया।",
-  "pageSendTooLarge": "चयन एक संदेश में भेजने के लिए बहुत बड़ा है।",
   "pagePicture": "पेज चित्र भेजें",
   "pagePictureFor": "इस पेज का चित्र {agent} को भेजें",
   "pagePictureMenu": "पेज का चित्र एजेंट को भेजें",

@@ -196,7 +196,6 @@
   "pageSendNoSelection": "Selecione primeiro um texto legível na página.",
   "pageSendUnavailable": "O navegador não conseguiu ler essa parte desta página.",
   "pageSendComplete": "Enviado para o agente.",
-  "pageSendTooLarge": "A seleção é grande demais para ser enviada em uma única mensagem.",
   "pagePicture": "Enviar imagem",
   "pagePictureFor": "Enviar uma imagem desta página para {agent}",
   "pagePictureMenu": "Enviar imagem da página para o agente",

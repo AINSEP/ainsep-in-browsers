@@ -192,7 +192,6 @@
   "pageSendNoSelection": "請先在頁面上選取可讀取的文字。",
   "pageSendUnavailable": "瀏覽器無法讀取這個頁面的該部分。",
   "pageSendComplete": "已傳送給代理程式。",
-  "pageSendTooLarge": "選取內容過大，無法在單一訊息中傳送。",
   "pagePicture": "傳送頁面圖片",
   "pagePictureFor": "將此頁面的圖片傳送給 {agent}",
   "pagePictureMenu": "將頁面圖片傳送給代理程式",

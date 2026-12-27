@@ -192,7 +192,6 @@
   "pageSendNoSelection": "先にページ上の読み取れるテキストを選択してください。",
   "pageSendUnavailable": "ブラウザーはこのページのその部分を読み取れませんでした。",
   "pageSendComplete": "エージェントに送信しました。",
-  "pageSendTooLarge": "選択範囲が大きすぎるため、1 件のメッセージで送信できません。",
   "pagePicture": "ページ画像を送信",
   "pagePictureFor": "このページの画像を {agent} に送信",
   "pagePictureMenu": "ページ画像をエージェントに送信",

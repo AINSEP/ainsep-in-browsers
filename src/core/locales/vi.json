@@ -192,7 +192,6 @@
   "pageSendNoSelection": "Hãy chọn văn bản đọc được trên trang trước.",
   "pageSendUnavailable": "Trình duyệt không thể đọc phần đó của trang này.",
   "pageSendComplete": "Đã gửi cho tác nhân.",
-  "pageSendTooLarge": "Vùng chọn quá lớn để gửi trong một tin nhắn.",
   "pagePicture": "Gửi ảnh trang",
   "pagePictureFor": "Gửi ảnh của trang này cho {agent}",
   "pagePictureMenu": "Gửi ảnh trang cho tác nhân",

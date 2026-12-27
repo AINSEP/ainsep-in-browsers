@@ -192,7 +192,6 @@
   "pageSendNoSelection": "请先在页面上选择可读文本。",
   "pageSendUnavailable": "浏览器无法读取该页面的这一部分。",
   "pageSendComplete": "已发送给智能体。",
-  "pageSendTooLarge": "选中内容过大，无法在一条消息中发送。",
   "pagePicture": "发送页面图片",
   "pagePictureFor": "将此页面的图片发送给 {agent}",
   "pagePictureMenu": "将页面图片发送给智能体",
