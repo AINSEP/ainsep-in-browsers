@@ -3,6 +3,7 @@ import test from 'node:test';
 import {
   captureViewport,
   fullPageClip,
+  maskCapture,
   stitchCapture,
   validateRegion,
   verifyCaptureGeometry,
@@ -134,4 +135,87 @@ test('explicit full-page capture chooses CSS or device pixels and preserves the 
   const page = { documentSize: { width: 1000, height: 2000 }, x: 0, y: 0, width: 1000, height: 700, pixelRatio: 2 };
   assert.equal(fullPageClip(page, 'css').scale, 0.5);
   assert.equal(fullPageClip(page, 'device').scale, 1);
+});
+
+// Each frame ID answers with its own mask, or fails as a frame the extension may not script does.
+function framedApi(top, frames) {
+  const calls = [];
+  return {
+    calls,
+    scripting: {
+      executeScript: async ({ target, args: [operation] }) => {
+        if (target.documentIds) return [{ documentId: 'main', result: top }];
+        calls.push(operation);
+        const { reply } = frames.find(({ frameId }) => frameId === target.frameIds[0]);
+        if (reply instanceof Error) throw reply;
+        return [{ result: reply }];
+      },
+    },
+    webNavigation: {
+      getAllFrames: async () => [
+        { frameId: 0, parentFrameId: -1 },
+        ...frames.map(({ frameId, parent = 0 }) => ({ frameId, parentFrameId: parent })),
+      ],
+    },
+  };
+}
+
+function maskOf(api) {
+  const frame = { currentDocument: 'main', currentOrigin: 'https://fixture.test' };
+  return maskCapture(api, { tabId: 1 }, frame)('start');
+}
+
+const page = (rects, frames) => ({ rects, width: 100, height: 80, ...(frames && { frames }) });
+const owner = (index, at, whole = [index * 10, 0, 8, 8]) => ({ index, whole: [whole], origin: at });
+const child = (index, rects, frames) => ({ index, rects, width: 40, height: 40, ...(frames && { frames }) });
+
+test('a screenshot covers the secrets inside each frame, placed over that frame', async () => {
+  const api = framedApi(page([[1, 1, 2, 2]], [owner(0, [10, 20]), owner(1, [50, 50]), owner(2, null)]), [
+    {
+      frameId: 5,
+      reply: child(
+        0,
+        [
+          [1, 2, 3, 4],
+          [85, 0, 20, 10],
+          [0, 70, 5, 5],
+        ],
+        [owner(0, [4, 4])],
+      ),
+    },
+    { frameId: 6, parent: 5, reply: child(0, [[1, 1, 2, 2]]) },
+    { frameId: 7, reply: child(1, []) },
+    { frameId: 8, reply: child(2, [[0, 0, 1, 1]]) },
+  ]);
+  const mask = await maskOf(api);
+  assert.deepEqual(mask.rects, [
+    [1, 1, 2, 2],
+    [11, 22, 3, 4],
+    [95, 20, 5, 10],
+    [15, 25, 2, 2],
+    [20, 0, 8, 8],
+  ]);
+  assert.equal(mask.frames, undefined);
+  assert.deepEqual(api.calls[0], { kind: 'mask', origin: 'null', inFrame: true });
+});
+
+test('a full page places a frame mask anywhere in the document', async () => {
+  const top = { ...page([], [owner(0, [10, 500])]), documentSize: { width: 100, height: 900 } };
+  const mask = await maskOf(framedApi(top, [{ frameId: 5, reply: child(0, [[1, 2, 3, 4]]) }]));
+  assert.deepEqual(mask.rects, [[11, 502, 3, 4]]);
+});
+
+test('a frame that no document was matched to stays visible only if the spare documents hide nothing', async () => {
+  const top = page([], [owner(-1, [0, 0])]);
+  const covered = [[-10, 0, 8, 8]];
+  const rects = async (...frames) => (await maskOf(framedApi(top, frames))).rects;
+  assert.deepEqual(await rects({ frameId: 5, reply: child(-1, []) }), []);
+  assert.deepEqual(await rects({ frameId: 5, reply: child(-1, [[0, 0, 1, 1]]) }), covered);
+  assert.deepEqual(await rects({ frameId: 5, reply: new Error('Cannot access a data: URL') }), covered);
+  assert.deepEqual(
+    await rects({ frameId: 5, reply: { error: 'Too many visible regions to mask reliably.' } }),
+    covered,
+  );
+  assert.deepEqual(await rects({ frameId: 5, reply: undefined }), covered);
+  assert.deepEqual(await rects(), covered);
 });

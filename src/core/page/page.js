@@ -113,10 +113,9 @@ export function operateOnDocument(operation) {
   }
 
   function* walkTree(root, includeClosed = false) {
-    const stack = [{ nodes: [root].values(), privateScope: false }];
+    const stack = [[root].values()];
     while (stack.length) {
-      const level = stack.at(-1);
-      const next = level.nodes.next();
+      const next = stack.at(-1).next();
       if (next.done) {
         stack.pop();
         continue;
@@ -125,12 +124,12 @@ export function operateOnDocument(operation) {
       if (!pageNode(node)) continue;
       const shadow = elementShadow(node);
       const closed = shadow?.mode === 'closed';
-      const item = { node, privateScope: level.privateScope, closed, skipChildren: closed && !includeClosed };
+      const item = { node, skipChildren: closed && !includeClosed };
       yield item;
       // A consumer can also set skipChildren to leave a subtree out after it has seen the element.
       if (item.skipChildren) continue;
       const children = composedChildren(node, shadow);
-      if (children?.length) stack.push({ nodes: children.values(), privateScope: level.privateScope || closed });
+      if (children?.length) stack.push(children.values());
     }
   }
 
@@ -2463,8 +2462,11 @@ export function operateOnDocument(operation) {
     return { width, height, shiftX, shiftY };
   }
 
-  // Form values and embedded documents stay covered. Drawings and video are shown, as images are.
-  const maskSelector = 'input, textarea, select, [contenteditable], iframe, frame, fencedframe, object, embed, portal';
+  // Only secrets are covered. The caller runs this probe inside each frame that holds a document.
+  const nestedSelector = 'iframe, frame, object';
+  // What these show cannot be read from here, so without a document to probe they are covered whole.
+  const sealedSelector = 'iframe, frame, fencedframe, object, embed, portal';
+  const imagePattern = /\.(?:png|jpe?g|gif|webp|avif|svg)(?:[?#]|$)/i; // Images are shown wherever they come from.
   // Each node costs a few microseconds to check, so this many keeps the scan within about half a minute.
   const maskNodeBudget = 5_000_000;
   // Each new box is compared with the others, so this many keeps painting within seconds.
@@ -2481,9 +2483,10 @@ export function operateOnDocument(operation) {
     const rects = [];
     const picture = operation.pictureId ? preparePicture() : undefined;
     const emptyRun = () => ({ run: { line: null, parts: [], length: 0, spaced: false } });
-    const state = { picture, watchedMasks: [], roots: [], floating: new WeakSet(), shown: emptyRun(), hidden: emptyRun() };
+    const state = { picture, watchedMasks: [], roots: [], frames: [], floating: new WeakSet(), shown: emptyRun(),
+      hidden: emptyRun() };
     const collectMasks = maskCollector(state, maskRectCollector(rects, bounds), starting);
-    const error = scanMasks(state, { collectMasks, maskSelector, starting, fullPage, rects });
+    const error = scanMasks(state, { collectMasks, bounds, starting, fullPage, rects });
     if (error) return { error };
     return { ...state, rects, selection: /** @type {CaptureSelection | undefined} */ (selection) };
   }
@@ -2603,13 +2606,57 @@ export function operateOnDocument(operation) {
     else item.skipChildren = true;
   }
 
-  function scanMaskElement(item, state, { collectMasks, maskSelector, labelsOf, starting, fullPage }) {
+  function scanMaskElement(item, state, context) {
     const { node } = item;
-    observeMaskShadow(node, state, starting);
-    if (fullPage) markFloating(node, state);
-    if (shouldMaskElement(item, maskSelector, labelsOf)) {
-      collectMasks(() => node.getClientRects(), state.floating.has(node));
+    observeMaskShadow(node, state, context.starting);
+    if (context.fullPage) markFloating(node, state);
+    if (node.matches(nestedSelector) && node.contentWindow) return noteFrame(node, state, context);
+    if (shouldMaskElement(node, context.labelsOf)) {
+      context.collectMasks(() => node.getClientRects(), state.floating.has(node));
     }
+  }
+
+  // The caller looks inside each frame. These boxes cover the frame if it cannot.
+  function noteFrame(node, state, { bounds, starting }) {
+    const whole = [];
+    const floats = state.floating.has(node);
+    maskCollector(state, maskRectCollector(whole, bounds), starting)(() => node.getClientRects(), floats);
+    if (!whole.length) return; // A frame without a box shows nothing.
+    const origin = !floats && movedOnly(node) ? contentOrigin(node, bounds) : null;
+    state.frames.push({ index: frameIndex(node), whole, origin });
+  }
+
+  // A scaled or turned frame, or one that stays put in a full page, has no simple place for its fields.
+  function movedOnly(el) {
+    for (let node = el; node; node = composedParent(node)) {
+      const { transform, rotate, scale, zoom } = getComputedStyle(node);
+      if (!/^(?:none|matrix\(1, 0, 0, 1,.*)$/.test(transform || 'none')) return false; // Only a shift keeps sizes.
+      if ([rotate, scale].some((value) => value && value !== 'none') || Number(zoom || 1) !== 1) return false;
+    }
+    return true;
+  }
+
+  function contentOrigin(el, { shiftX, shiftY }) {
+    const { left, top } = el.getBoundingClientRect();
+    const { paddingLeft, paddingTop } = getComputedStyle(el);
+    return [left + el.clientLeft + (parseFloat(paddingLeft) || 0) + shiftX,
+      top + el.clientTop + (parseFloat(paddingTop) || 0) + shiftY];
+  }
+
+  // A frame in a shadow tree is not among the window's frames, so which document it holds stays unknown.
+  function frameIndex(el) {
+    for (let index = 0; index < window.length; index++) {
+      if (window.frames[index] === el.contentWindow) return index;
+    }
+    return -1;
+  }
+
+  // Which of its parent's frames this document is, so that the caller can place its masks.
+  function indexInParentWindow() {
+    for (let index = 0; index < window.parent.length; index++) {
+      if (window.parent.frames[index] === window) return index;
+    }
+    return -1;
   }
 
   function markFloating(node, { floating }) {
@@ -2637,9 +2684,23 @@ export function operateOnDocument(operation) {
     return result;
   }
 
-  function shouldMaskElement({ node, closed, privateScope }, maskSelector, labelsOf) {
+  function shouldMaskElement(node, labelsOf) {
     const opaque = !('openOrClosedShadowRoot' in node) && !globalThis.chrome?.dom?.openOrClosedShadowRoot && node.localName?.includes('-') && !node.shadowRoot;
-    return closed || privateScope || opaque || node.matches(maskSelector) || sensitive(node, labelsOf);
+    if (opaque || (node.matches(sealedSelector) && !shownImage(node))) return true;
+    // A form named for its password also holds ordinary fields, so each field is judged on its own.
+    return holdsSecretValue(node) || (!node.matches('form, fieldset') && sensitive(node, labelsOf));
+  }
+
+  function shownImage(node) {
+    return node.matches('object, embed') && (String(node.getAttribute('type')).startsWith('image/')
+      || imagePattern.test(node.getAttribute('data') ?? node.getAttribute('src')));
+  }
+
+  // A field with an ordinary name can still hold a card number or a key. Its value is not a text node.
+  function holdsSecretValue(node) {
+    if (!node.matches('input, textarea, select')) return false;
+    const shown = node.selectedOptions ? Array.from(node.selectedOptions, (option) => option.label) : [node.value];
+    return shown.some((value) => String(value).search(textPattern) >= 0);
   }
 
   function observeMaskShadow(node, { roots }, starting) {
@@ -2647,10 +2708,10 @@ export function operateOnDocument(operation) {
     if (shadow) roots.push(shadow);
   }
 
-  function scanMaskText({ node, privateScope }, state, context) {
+  function scanMaskText({ node }, state, context) {
     // Pages render a run of white space, including a line break in the source, as one space.
     const text = node.nodeValue.replace(/\s+/g, ' ');
-    if (privateScope || text.search(textPattern) >= 0) maskText(node, context);
+    if (text.search(textPattern) >= 0) maskText(node, context);
     // Hidden text is joined on its own, so that it cannot break up a visible value around it.
     joinMaskText({ node, text }, context.unrendered.has(composedParent(node)) ? state.hidden : state.shown, context);
   }
@@ -2788,10 +2849,12 @@ export function operateOnDocument(operation) {
   }
 
   /** @param {CaptureMeasurement} capture */
-  function maskResult({ rects, picture, selection, documentSize, warning, x, y }, viewport) {
+  function maskResult({ rects, frames, picture, selection, documentSize, warning, x, y }, viewport) {
     const pointer = picture ? pictureReadiness(picture, viewport) : undefined;
     return { rects, width: viewport.width, height: viewport.height, x, y,
       pixelRatio: globalThis.devicePixelRatio,
+      ...(frames.length && { frames }),
+      ...(operation.inFrame && { index: indexInParentWindow() }),
       ...(documentSize && { documentSize }),
       ...(warning && { warning }),
       ...(pointer && { picture: pointer }),

@@ -528,7 +528,7 @@ try {
 
   assert.equal((await run('browser_dialog', { action: 'watch' })).result.watching, true);
   const watchedCapture = await toolResult(run('browser_screenshot'));
-  assert.ok(watchedCapture.regionsMasked >= 4);
+  assert.ok(watchedCapture.regionsMasked >= 1);
   assert.ok(watchedCapture.image.data.length > 100);
   await page(`document.querySelector('button').onclick = () => {
     document.querySelector('output').textContent = confirm('Keep this fixture note?') ? 'Dialog approved' : 'Dialog dismissed';
@@ -781,7 +781,7 @@ try {
   const [color, pillArea] = await screenshotPixels(panel, captured, [field, [0.5, 0.01]]);
   assert.ok(color.every((channel, index) => Math.abs(channel - [20, 32, 30][index]) < 18), 'password region is masked in the actual image');
   assert.ok(pillArea.every((channel) => channel > 240), 'the indicator is absent from the actual image');
-  assert.ok(captured.structuredContent.regionsMasked >= 4);
+  assert.equal(captured.structuredContent.regionsMasked, 1, 'only the password is masked, and neither frame is');
   assert.ok(captured.content.some((block) => block.type === 'image' && block.mimeType === 'image/jpeg' && block.data.length > 100));
   assert.equal(Object.hasOwn(captured.structuredContent, 'image'), false);
   assert.ok(captured.content.find((block) => block.type === 'image').data.length <= 128_000);
@@ -796,8 +796,7 @@ try {
   const cropped = crop.structuredContent;
   assert.deepEqual(cropped.region, cropBounds);
   assert.ok(cropped.width < captured.structuredContent.width);
-  // Font metrics decide whether a neighbouring field's padded mask also touches the crop.
-  assert.ok(cropped.regionsMasked >= 1 && cropped.regionsMasked < captured.structuredContent.regionsMasked);
+  assert.equal(cropped.regionsMasked, 1);
   assert.deepEqual(cropped.viewport, captured.structuredContent.viewport);
 
   const openCaptureFixture = async (path) => {

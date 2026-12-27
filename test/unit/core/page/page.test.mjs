@@ -1380,7 +1380,112 @@ test('privileged element shadow access distinguishes closed and light DOM hosts'
   get('light').openOrClosedShadowRoot = null;
   assert.equal(run('mask').rects.length, 0);
   get('closed').openOrClosedShadowRoot = get('closed').attachShadow({ mode: 'closed' });
+  assert.equal(run('mask').rects.length, 0, 'a closed root is read, not covered');
+  get('closed').openOrClosedShadowRoot.innerHTML = '<input type="password">';
   assert.equal(run('mask').rects.length, 1);
+});
+
+test('a mask covers secret fields and values, and leaves other fields and images visible', (t) => {
+  const { document, get, run } = domPage(
+    t,
+    `
+    <form name="password-form" id="form"><input id="email" value="person@example.test">
+      <input id="password" type="password" value="hunter2"></form>
+    <input id="card" value="4111 1111 1111 1111"><textarea id="note">Hello</textarea><textarea id="key"></textarea>
+    <select id="team"><option>Design</option></select>
+    <select id="tokens"><option label="sk-abcdefghijklmnop">key</option></select>
+    <object id="chart" data="/chart.png"></object><object id="report" type="application/pdf" data="/report.pdf"></object>
+    <embed id="logo" type="image/svg+xml" src="/logo"><embed id="movie" src="/movie.swf">
+    <fencedframe id="ad"></fencedframe><iframe id="detached"></iframe>
+  `,
+  );
+  get('key').value = 'sk-abcdefghijklmnop';
+  Object.defineProperty(get('detached'), 'contentWindow', { value: null });
+  const ids = [
+    'form',
+    'email',
+    'password',
+    'card',
+    'note',
+    'key',
+    'team',
+    'tokens',
+    'chart',
+    'report',
+    'logo',
+    'movie',
+    'ad',
+    'detached',
+  ];
+  layout(
+    document,
+    ids.map((id, at) => [get(id), rect([at * 5, 20, at * 5 + 4, 24])]),
+  );
+  assert.deepEqual(
+    run('mask').rects.map(([x]) => ids[x / 5]),
+    ['password', 'card', 'key', 'tokens', 'report', 'movie', 'ad', 'detached'],
+  );
+});
+
+function framePage(t, styles = {}) {
+  const page = domPage(
+    t,
+    '<iframe id="plain"></iframe><iframe id="moved"></iframe><iframe id="scaled"></iframe><iframe id="shadowed"></iframe><iframe id="gone"></iframe>',
+  );
+  const { document, get } = page;
+  const ids = ['plain', 'moved', 'scaled', 'shadowed'];
+  const windows = ids.map((id) => {
+    const content = { id };
+    Object.defineProperty(get(id), 'contentWindow', { value: content });
+    return content;
+  });
+  layout(
+    document,
+    ids.map((id, at) => [get(id), rect([at * 20, 10, at * 20 + 10, 40])]),
+  );
+  get('gone').getClientRects = () => [];
+  const computed = globalThis.getComputedStyle;
+  globalThis.getComputedStyle = (element) => ({ ...computed(element), ...styles[element.id] });
+  // The last frame stands for one in a shadow tree, which the window does not list.
+  const frames = windows.slice(0, 3);
+  const own = { length: frames.length, frames, addEventListener() {} };
+  own.parent = { length: 2, frames: [{}, own] };
+  globalThis.window = own;
+  return { ...page, own };
+}
+
+test('a mask hands each frame with a document to the caller instead of covering it', (t) => {
+  const { run } = framePage(t, {
+    moved: { transform: 'matrix(1, 0, 0, 1, -5, 0)', paddingLeft: '2px', paddingTop: '3px' },
+    scaled: { transform: 'matrix(2, 0, 0, 2, 0, 0)' },
+  });
+  const mask = run('mask');
+  assert.deepEqual(mask.rects, []);
+  assert.deepEqual(
+    mask.frames.map(({ index, origin: at, whole }) => [index, at, whole]),
+    [
+      [0, [0, 10], [[0, 10, 10, 30]]],
+      [1, [22, 13], [[20, 10, 10, 30]]],
+      [2, null, [[40, 10, 10, 30]]],
+      [-1, [60, 10], [[60, 10, 10, 30]]],
+    ],
+  );
+  assert.equal(mask.index, undefined);
+});
+
+test('a frame that is turned, resized or zoomed has no place for its fields', (t) => {
+  const { run } = framePage(t, { plain: { rotate: '5deg' }, moved: { scale: '2' }, scaled: { zoom: '2' } });
+  assert.deepEqual(
+    run('mask').frames.map(({ origin: at }) => at),
+    [null, null, null, [60, 10]],
+  );
+});
+
+test('a probe inside a frame says which of its parent frames it is', (t) => {
+  const { run, own } = framePage(t);
+  assert.equal(run('mask', { inFrame: true }).index, 1);
+  own.parent.frames = [{}, {}];
+  assert.equal(run('mask', { inFrame: true }).index, -1);
 });
 
 test('SVG activation can remove a labelled target and resolves animated link destinations', (t) => {

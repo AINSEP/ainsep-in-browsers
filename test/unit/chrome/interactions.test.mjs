@@ -377,23 +377,25 @@ test('text searches return a nearby literal match and scan a long line to its en
   assert.equal(waited.omitted, false);
 });
 
-test('masking includes open shadow inputs and closed content outside its host box', () => {
+test('masking covers secret fields in open and closed shadow roots, and nothing else there', () => {
   const origin = 'https://fixture.test';
   class Element {
     nodeType = 1;
     childNodes = [];
-    constructor(left, input = false) {
-      this.input = input;
+    constructor(left, password = false) {
+      this.password = password;
       this.rect = { left, right: left + 20, top: 10, bottom: 30 };
     }
-    matches(selector) { return this.input && selector.startsWith('input, textarea'); }
+    matches(selector) {
+      return this.password && (selector.startsWith('input[type=password]') || selector.startsWith('input, textarea'));
+    }
     getAttribute() { return null; }
     getClientRects() { return [this.rect]; }
   }
   const openHost = new Element(5);
   openHost.shadowRoot = { mode: 'open', childNodes: [new Element(10, true)] };
   const closedHost = new Element(40);
-  const closedRoot = { mode: 'closed', childNodes: [new Element(100)] };
+  const closedRoot = { mode: 'closed', childNodes: [new Element(70), new Element(100, true)] };
   const masked = runOnDocument({
     operation: { kind: 'mask', origin }, location: { origin }, HTMLElement: Element, devicePixelRatio: 1,
     document: { body: { childNodes: [openHost, closedHost] }, createRange: () => ({}) },
@@ -401,7 +403,7 @@ test('masking includes open shadow inputs and closed content outside its host bo
     chrome: { dom: { openOrClosedShadowRoot: (element) => element === closedHost ? closedRoot : null } },
     getComputedStyle: () => ({ display: 'block' }),
   });
-  assert.deepEqual(structuredClone(masked.rects), [[10, 10, 20, 20], [40, 10, 20, 20], [100, 10, 20, 20]]);
+  assert.deepEqual(structuredClone(masked.rects), [[10, 10, 20, 20], [100, 10, 20, 20]]);
 });
 
 test('native Shift+Tab sends a bounded trusted sequence and allows the expected focus change', async () => {
