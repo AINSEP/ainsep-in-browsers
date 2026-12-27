@@ -100,7 +100,7 @@ export async function screenshot(context, owner, { input, signal }) {
   if (screenshotId)
     rememberPicture(state, {
       image,
-      details: { id: screenshotId, documentId, imageBytes, region, elementRef: ref, settings },
+      details: { id: screenshotId, documentId },
     });
   record(context, 'activityScreenshot', { origin });
   return screenshotReceipt(tabId, image, { fullPage, screenshotId, file, comparison });
@@ -167,18 +167,18 @@ function screenshotReceipt(tabId, image, { fullPage, screenshotId, file, compari
     ...(fullPage && { fullPage: true, documentSize: image.documentSize }),
     ...(image.target && { target: image.target, untrustedPageContent: true }),
     ...(screenshotId && { screenshotId }),
+    ...(image.warning && { warning: image.warning }),
     ...(comparison.changes && { changes: comparison.changes }),
     image: { mimeType: image.mimeType, data: comparison.image?.data ?? image.data },
   };
 }
 
 function rememberPicture(state, { details, image }) {
-  state.picture = { ...details, data: image.data, bounds: image.region ?? { x: 0, y: 0, ...image.viewport } };
+  state.picture = { ...details, bounds: image.region ?? { x: 0, y: 0, ...image.viewport } };
 }
 
 function pictureHit(browser, { tabId, documentId, origin }, pictureId) {
-  return (point, otherPoint, slot) =>
-    browser.runInPage(tabId, documentId, { kind: 'picture-point', origin, pictureId, point, otherPoint, slot });
+  return (point) => browser.runInPage(tabId, documentId, { kind: 'picture-point', origin, pictureId, point });
 }
 
 export function pointerDialogOpening(dialogs, tabId) {
@@ -207,29 +207,26 @@ export async function pointAtPicture(
   const { check } = scope;
   const control = { tabId, action: gesture, origin: scope.origin };
   const activation = watchPointerActivation(context, control, { modifiers, signal: cancelSignal });
-  try {
-    const receipt = await pointerReceipt(nativeInput, activation, {
-      tabId,
-      signal,
-      cancelSignal,
-      check,
-      ...pictureTargets(browser, scope, { screenshotId, point, end }),
-      gesture: activatesControl(control) || gesture === 'right' ? gesture : undefined,
-      ...(modifiers && { modifiers }),
-      dialogOpening: pointerDialogOpening(dialogs, tabId),
-      verifyPicture: (live) => checkPictureImage(context, { ...live, scope, picture, bounds, check, signal }),
-    });
-    record(context, 'activityScreenshotPointer', { origin: scope.origin });
-    return { tabId, ...receipt };
-  } finally {
-    if (state.picture === picture) clearPicture(state);
-  }
+  // The screenshot stays usable: the page refuses it once the document, viewport or scroll position changes.
+  const receipt = await pointerReceipt(nativeInput, activation, {
+    tabId,
+    signal,
+    cancelSignal,
+    check,
+    ...pictureTargets(browser, scope, { screenshotId, point, end }),
+    gesture: activatesControl(control) || gesture === 'right' ? gesture : undefined,
+    ...(modifiers && { modifiers }),
+    dialogOpening: pointerDialogOpening(dialogs, tabId),
+    fromScreenshot: true,
+  });
+  record(context, 'activityScreenshotPointer', { origin: scope.origin });
+  return { tabId, ...receipt };
 }
 
 function pictureTargets(browser, scope, { screenshotId, point, end }) {
   const hit = pictureHit(browser, scope, screenshotId);
-  const start = () => hit(point, end, 'start');
-  return { start, end: end && (() => hit(end, point, 'end')), checkMotion: end && start };
+  const start = () => hit(point);
+  return { start, end: end && (() => hit(end)), checkMotion: end && start };
 }
 
 function assertPictureCurrent(picture, { screenshotId, documentId }) {
@@ -246,30 +243,6 @@ function assertPointsInside(points, bounds) {
   ) {
     throw new Error('Choose points inside the screenshot region.');
   }
-}
-
-async function checkPictureImage(context, { scope, picture, bounds, check, signal, session, captureImage }) {
-  const { tabId } = scope;
-  const currentImage = await captureImage(() =>
-    captureWithoutGlow(context, {
-      tabId,
-      origin: scope.origin,
-      documentId: scope.documentId,
-      signal,
-      imageBytes: picture.imageBytes,
-      ...(picture.settings && { settings: { ...picture.settings, compare: false, retain: false } }),
-      region: picture.region,
-      elementRef: picture.elementRef,
-      session,
-    }),
-  );
-  if (
-    currentImage.data !== picture.data ||
-    (picture.elementRef && JSON.stringify(currentImage.region) !== JSON.stringify(bounds))
-  ) {
-    throw new Error('The visible screenshot changed. Take a new screenshot.');
-  }
-  await check();
 }
 
 export async function movePointer(context, owner, { name, input, signal }) {

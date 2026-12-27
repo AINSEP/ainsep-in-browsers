@@ -825,15 +825,20 @@ try {
   assert.equal(Object.hasOwn(fullImage.structuredContent, 'screenshotId'), false);
   assert.deepEqual(await page('[scrollX, scrollY]'), [0, 117]);
 
-  for (const [variant, expected] of [['fixed', /without fixed, sticky/], ['sticky', /without fixed, sticky/],
-    ['animated', /without running animations/], ['changing', /page shifted during full-page capture/]]) {
+  for (const variant of ['fixed', 'sticky']) {
+    await openCaptureFixture('/full-page-capture/' + variant);
+    const captured = await tool('browser_screenshot', { tabId, fullPage: true });
+    assert.equal(captured.structuredContent.fullPage, true, `${variant} fixture was not captured`);
+  }
+  // The password field itself moves in these two, so no mask position would hold.
+  for (const variant of ['animated', 'changing']) {
     await openCaptureFixture('/full-page-capture/' + variant);
     const rejected = await tool('browser_screenshot', { tabId, fullPage: true });
-    assert.equal(rejected.isError, true, `${variant} fixture was eligible for capture`);
-    assert.match(rejected.content[0].text, expected);
+    assert.equal(rejected.isError, true, `${variant} fixture was captured while its secret moved`);
+    assert.match(rejected.content[0].text, /page shifted/);
     assert.equal(await panel("document.querySelector('#reviews img') === null"), true);
   }
-  console.log(`Chrome full-page capture passed off-screen pixel checks ${JSON.stringify(fullColors)}, unchanged scroll, and layout rejection.`);
+  console.log(`Chrome full-page capture passed off-screen pixel checks ${JSON.stringify(fullColors)}, unchanged scroll, and rejection of a moving secret.`);
   await openCaptureFixture('/other');
 
   await panel(`document.querySelector('#settings-nav-tab').click();
