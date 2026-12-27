@@ -208,16 +208,10 @@ test('save rejects empty files and revokes prepared URLs on verification or down
 });
 
 test('download checks the exact destination before fetch and sanitizes names from accepted URLs', async (t) => {
-  const invalid = [
-    'bad URL',
-    'ftp://fixture.test/',
-    origin + '/a#b',
-    'https://user@fixture.test/',
-    'https://:password@fixture.test/',
-  ];
+  const invalid = ['bad URL', 'chrome://settings', 'javascript:void 0'];
   const rejected = fixture(t);
   for (const url of invalid) {
-    await assert.rejects(rejected.exports.download({ origin, url }), /exact HTTP\(S\) URL/, `reject ${url}`);
+    await assert.rejects(rejected.exports.download({ origin, url }), /browser allows/, `reject ${url}`);
   }
   assert.equal(rejected.fetcher.mock.callCount(), 0, 'make no request to a rejected destination');
   const filenames = [

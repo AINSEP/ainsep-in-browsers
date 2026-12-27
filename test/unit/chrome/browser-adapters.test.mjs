@@ -526,8 +526,7 @@ test('downloads fetch the exact URL across origins and enforce the byte bound', 
     const response = new Response('one,two', { headers: address.endsWith('/large') ? { 'Content-Length': '9000000' } : {} });
     return Object.defineProperty(response, 'url', { value: address });
   } });
-  await assert.rejects(exporter.download({ ...scope, url: url + '#fragment' }), /no fragment/);
-  const result = await exporter.download({ ...scope, url });
+  const result = await exporter.download({ ...scope, url: url + '#fragment' });
   assert.deepEqual(result, { downloadId: 1, path: '/downloads/ainsep-report name.csv', filename: 'ainsep-report name.csv', bytes: 7 });
   assert.equal(requests[0].address, url);
   assert.equal(requests[0].init.method, 'GET');

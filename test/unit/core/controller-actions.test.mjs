@@ -200,8 +200,6 @@ test('sharing checks the connection before and after browser access', async (t) 
 
 test('optional action reviews protect dispatch and scrub private URL parts', async (t) => {
   const { control, call, snapshot, approve, log, recorded } = await fixture(t);
-  await assert.rejects(call('browser_download', { url: origin + '/archive#fragment' }), /omit fragments/);
-  assert.deepEqual(log, []);
   assert.deepEqual(await call('browser_diagnostics'), { tabId, requests: 3 });
   const partial = assert.rejects(call('browser_diagnostics', { detail: true }), /declined/);
   await approve(false);
@@ -256,9 +254,9 @@ test('waiting for presence accepts a match even when the scan was limited', asyn
 test('plain downloads omit the query notice and a declined save never reaches the file port', async (t) => {
   const { call, approve, log } = await fixture(t);
   await assert.rejects(
-    call('browser_download', { url: 'file:///tmp/example' }),
-    { message: 'Download URLs must use HTTP(S) and omit fragments.' },
-    'reject a non-web URL before approval',
+    call('browser_download', { url: 'chrome://settings' }),
+    { message: 'Download requires a URL the browser allows.' },
+    'reject a URL the browser keeps to itself before approval',
   );
   const url = origin + '/archive';
   const denied = assert.rejects(

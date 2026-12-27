@@ -533,6 +533,6 @@ async function downloadForTab({ files, tabs }, scope, { signal, url, startOnly, 
 
 function describeSave(download, file, scope) {
   if (!download) return `Save a PDF of ${safeUrl(scope.href)}`;
-  if (!file || file.hash) throw new Error('Download URLs must use HTTP(S) and omit fragments.');
+  if (!file) throw new Error('Download requires a URL the browser allows.');
   return `Save the file from ${safeUrl(file.href)}${file.search ? ' (includes query parameters)' : ''}`;
 }
