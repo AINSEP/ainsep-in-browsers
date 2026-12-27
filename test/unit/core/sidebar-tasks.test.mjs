@@ -590,3 +590,22 @@ test('Stop prevents a follow-up waiting for a terminal write from reaching the m
   assert.equal(fetch.mock.callCount(), 1);
   assert.equal((await history.list())[0].result, 'Finished once');
 });
+
+test('a run that changes its own model finishes on the one it started with, even after a suspension', async (t) => {
+  const { open, saved } = fixture(t);
+  const original = open(pendingModel);
+  t.after(() => original.tasks.stop());
+  await original.tasks.restore();
+  assert.equal(original.tasks.keyId(input.owner), undefined);
+  await original.tasks.start(input);
+  assert.equal(original.tasks.keyId(input.owner), 'key-1');
+  saved.config = { ...saved.config, model: 'changed', effort: 'max' };
+  const fetch = t.mock.fn(async () => reply('Done'));
+  const resumed = open(fetch);
+  await resumed.tasks.restore();
+  await setImmediate();
+  const request = JSON.parse(fetch.mock.calls[0].arguments[1].body);
+  assert.equal(request.model, model.model);
+  assert.equal(request.reasoning_effort, undefined);
+  assert.equal((await resumed.history.list())[0].result, 'Done');
+});

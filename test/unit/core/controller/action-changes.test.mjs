@@ -65,7 +65,7 @@ test('a receipt says what changed and registers refs for the changed controls', 
     action: 'type',
     dispatched: true,
     observed: 'The page changed after the action.',
-    changes: { ...changes, url: 'https://fixture.test/start' },
+    changes,
     untrustedPageContent: true,
   });
   assert.deepEqual(watched, [

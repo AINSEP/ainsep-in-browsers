@@ -117,8 +117,6 @@ const recipeStep = body(
   },
   ['action', 'path'],
 );
-// The shared scheduler supports unscheduled, hourly, daily and weekly checks.
-export const workflowPeriods = [0, 60, 1440, 10080];
 export const shortcutRecipe = body({ url, steps: { type: 'array', minItems: 1, items: recipeStep } }, ['url', 'steps']);
 // Every tool the browser runs. Browser selection belongs to the MCP process, and a batch inside a batch adds nothing.
 export const batchNames = [

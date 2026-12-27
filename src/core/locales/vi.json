@@ -85,6 +85,10 @@
   "low": "Thấp",
   "medium": "Trung bình",
   "high": "Cao",
+  "effortNone": "Không",
+  "effortMinimal": "Tối thiểu",
+  "effortXhigh": "Rất cao",
+  "effortMax": "Tối đa",
   "modelEffortHelp": "Giữ mức suy luận theo mặc định nhà cung cấp nếu mô hình không hỗ trợ.",
   "companion": "Trình đồng hành",
   "connecting": "Đang kết nối…",
@@ -244,6 +248,7 @@
   "scheduleHourly": "Hàng giờ",
   "scheduleDaily": "Hàng ngày",
   "scheduleWeekly": "Hàng tuần",
+  "scheduleCustom": "Tùy chỉnh",
   "recordingActions": {
     "other": "Đang ghi · {count} thao tác"
   },
@@ -251,6 +256,7 @@
     "other": "{count} thao tác"
   },
   "scheduleFor": "Lịch cho {name}",
+  "scheduleMinutesFor": "Số phút giữa các lần chạy của {name}",
   "schedule": "Lịch trình",
   "checkNow": "Kiểm tra ngay",
   "runWorkflow": "Chạy quy trình",
@@ -415,7 +421,7 @@
   "theSitePermissionWasRevoked": "Quyền truy cập trang web đã bị thu hồi.",
   "anotherWorkflowWasActive": "Một quy trình khác đang chạy.",
   "thePageRedirectedAwayFromTheSaved": "Trang đã chuyển hướng khỏi địa chỉ đã lưu.",
-  "chooseHourlyDailyOrWeekly": "Chọn hàng giờ, hàng ngày hoặc hàng tuần.",
+  "enterWholeMinutes": "Nhập số phút là số nguyên.",
   "theWorkflowWasRemoved": "Quy trình đã bị xóa.",
   "companionSetup": "Hồ sơ và thiết lập",
   "disconnect": "Ngắt kết nối",

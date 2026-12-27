@@ -283,6 +283,9 @@ test('keyboard presses parse key names and modifiers into synthetic presses', as
   await input.keyboard({ tabId, check, key: 'Enter', prepare: check, verify: check });
   const [enter] = calls[1].operation.presses;
   assert.deepEqual([enter.key, enter.text, enter.shift, enter.modifiers], ['Enter', '\r', false, []]);
+
+  await input.keyboard({ tabId, frameId: 7, check, key: 'Tab', prepare: check, verify: check });
+  assert.deepEqual(calls[2].target, { tabId, documentIds: ['doc-7'] }, 'keys start in the frame of the control');
 });
 
 test('key sequences repeat and mark command shortcuts, and text is inserted as one operation', async () => {

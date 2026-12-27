@@ -63,14 +63,18 @@ function ask(context, { owner, tabId, origin, description, signal }) {
   return promise;
 }
 
+/** Asks the person to approve what a tool is about to do, and fails the tool when they decline. */
+export async function confirmAction(context, request) {
+  if (await ask(context, request)) return;
+  request.signal?.throwIfAborted();
+  throw Object.assign(new Error(declinedMessage), { name: 'PageOperationError' });
+}
+
 /** @param {{key: string, owner: string, tabId: number, origin: string, signal?: AbortSignal}} approval */
-async function requireApproval(context, approval) {
+function requireApproval(context, approval) {
   const { key, ...request } = approval;
   const [label, destination] = JSON.parse(key);
-  if (!(await ask(context, { ...request, description: label || destination }))) {
-    request.signal?.throwIfAborted();
-    throw Object.assign(new Error(declinedMessage), { name: 'PageOperationError' });
-  }
+  return confirmAction(context, { ...request, description: label || destination });
 }
 
 const approvalKey = (error, approved) => {

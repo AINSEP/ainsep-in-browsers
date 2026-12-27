@@ -1,6 +1,15 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { addressPrefix, matchesUrl, permissionOrigin, safeUrl, siteOf, webUrl } from '../../../src/core/urls.js';
+import {
+  addressPrefix,
+  matchesUrl,
+  permissionOrigin,
+  safeUrl,
+  setStorePages,
+  siteOf,
+  webUrl,
+} from '../../../src/core/urls.js';
+import { capabilityProfile } from '../../../src/protocol/capabilities.js';
 
 test('URL patterns match exactly unless * stands for a part that varies', () => {
   const site = 'https://fixture.test';
@@ -32,9 +41,6 @@ test('only the pages a browser keeps extensions out of are refused', () => {
     'chrome-extension://fixture/panel.html',
     'moz-extension://fixture/panel.html',
     'about:config',
-    'https://chromewebstore.google.com/detail/fixture',
-    'https://chrome.google.com/webstore/detail/fixture',
-    'https://addons.mozilla.org/en-US/firefox/addon/fixture/',
   ];
   const allowed = [
     'about:blank',
@@ -50,14 +56,50 @@ test('only the pages a browser keeps extensions out of are refused', () => {
   for (const url of allowed) assert.ok(webUrl(url), url);
 });
 
-test('reported addresses drop credentials, queries and fragments', () => {
-  const href = 'https://user:secret@fixture.test:1234/path?token=fixture#part';
-  assert.equal(safeUrl(href), 'https://fixture.test:1234/path');
-  assert.equal(safeUrl(`https://fixture.test/${'a'.repeat(400)}`).length, 300);
-  assert.equal(safeUrl('chrome://settings'), '');
-  assert.equal(permissionOrigin(new URL(href)), 'https://fixture.test/*');
+test('each browser refuses only its own add-on store', (t) => {
+  t.after(() => setStorePages());
+  const chrome = [
+    'https://chromewebstore.google.com/detail/fixture',
+    'https://chrome.google.com/webstore/detail/fixture',
+  ];
+  const firefox = ['https://addons.mozilla.org/en-US/firefox/addon/fixture/'];
+  for (const [platform, own, other] of [
+    ['chrome', chrome, firefox],
+    ['firefox', firefox, chrome],
+  ]) {
+    setStorePages(capabilityProfile(platform).storePages);
+    for (const url of own) assert.equal(webUrl(url), null, `${platform} refuses ${url}`);
+    for (const url of other) assert.ok(webUrl(url), `${platform} allows ${url}`);
+  }
+  setStorePages();
+  for (const url of [...chrome, ...firefox]) assert.ok(webUrl(url), url);
 });
 
+test('reported addresses stay whole and hide only what reads as a secret', () => {
+  assert.equal(
+    safeUrl('https://user:pass@fixture.test/a b?q=shoes%20red&page=2&code=UK#section'),
+    'https://fixture.test/a%20b?q=shoes%20red&page=2&code=UK#section',
+  );
+  assert.equal(
+    safeUrl('https://fixture.test/?token=abc&note=4111111111111111#access_token=abc&state=1'),
+    'https://fixture.test/?token=[redacted]&note=4111111111111111#access_token=[redacted]&state=1',
+  );
+  const generated = 'Ab12Cd34Ef56Gh78Ij90';
+  assert.equal(
+    safeUrl(`https://fixture.test/?code=${generated}&sig=${generated}&id=${generated}`),
+    `https://fixture.test/?code=[redacted]&sig=[redacted]&id=${generated}`,
+  );
+  assert.equal(
+    safeUrl('https://fixture.test/reset/sk-abcdefghijklmnop?next=%2Fhome&flag'),
+    'https://fixture.test/reset/[redacted]?next=%2Fhome&flag',
+  );
+  assert.equal(safeUrl(`https://fixture.test/${'x'.repeat(500)}`).length, 'https://fixture.test/'.length + 500);
+  assert.equal(safeUrl(`data:text/plain,${'x'.repeat(500)}`).length, 300);
+  assert.equal(safeUrl('file:///private'), 'file:///private');
+  assert.equal(safeUrl('not a URL'), '');
+  assert.equal(safeUrl('chrome://settings'), '');
+  assert.equal(permissionOrigin(new URL('https://fixture.test:1234/path')), 'https://fixture.test/*');
+});
 test('file addresses are grouped by their scheme, because they have no origin', () => {
   const file = new URL('file:///tmp/fixture');
   assert.equal(siteOf(file), 'file://');

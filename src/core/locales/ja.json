@@ -85,6 +85,10 @@
   "low": "低",
   "medium": "中",
   "high": "高",
+  "effortNone": "なし",
+  "effortMinimal": "最小",
+  "effortXhigh": "非常に高",
+  "effortMax": "最大",
   "modelEffortHelp": "モデルが対応していない場合は、推論レベルをプロバイダーの既定のままにしてください。",
   "companion": "コンパニオン",
   "connecting": "接続中…",
@@ -244,6 +248,7 @@
   "scheduleHourly": "毎時",
   "scheduleDaily": "毎日",
   "scheduleWeekly": "毎週",
+  "scheduleCustom": "カスタム",
   "recordingActions": {
     "other": "記録中・{count} 件の操作"
   },
@@ -251,6 +256,7 @@
     "other": "{count} 件の操作"
   },
   "scheduleFor": "{name} のスケジュール",
+  "scheduleMinutesFor": "{name} の実行間隔（分）",
   "schedule": "スケジュール",
   "checkNow": "今すぐチェック",
   "runWorkflow": "ワークフローを実行",
@@ -415,7 +421,7 @@
   "theSitePermissionWasRevoked": "サイトの権限が取り消されました。",
   "anotherWorkflowWasActive": "別のワークフローが実行中でした。",
   "thePageRedirectedAwayFromTheSaved": "ページが保存されたアドレスから別の場所へリダイレクトされました。",
-  "chooseHourlyDailyOrWeekly": "毎時、毎日、または毎週を選択してください。",
+  "enterWholeMinutes": "分数を整数で入力してください。",
   "theWorkflowWasRemoved": "ワークフローを削除しました。",
   "companionSetup": "プロファイルとセットアップ",
   "disconnect": "切断",

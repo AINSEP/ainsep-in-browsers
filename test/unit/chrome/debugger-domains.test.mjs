@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { setImmediate as settle } from 'node:timers/promises';
 import { acquireDebugger } from '../../../src/chrome/debugger-lease.js';
-import { metadataNetworkSettings } from '../../../src/chrome/debugger-domains.js';
 
 const tabId = 7;
 const domains = ['Runtime', 'Network', 'Page'];
@@ -95,38 +94,20 @@ test('the shared registry tracks replacements and ignores stale context-destroy 
   await lease.close();
 });
 
-test('Network merges buffer requests and applies changes without disabling a surviving consumer', async () => {
+test('Network is enabled once for all consumers and disabled after the last one', async () => {
   const { acquire, commands } = fixture();
   const log = await acquire('log');
   const operation = await acquire('operation');
-  const metadata = operation.acquireDomain('Network', metadataNetworkSettings);
-  const defaults = log.acquireDomain('Network');
-  const custom = log.acquireDomain('Network', {
-    maxTotalBufferSize: 200,
-    maxResourceBufferSize: 100,
-    reportDirectSocketTraffic: true,
-    enableDurableMessages: true,
-  });
-  await Promise.all([metadata.ready, defaults.ready, custom.ready]);
-  await custom.release();
-  await defaults.release();
-  await metadata.release();
+  const first = operation.acquireDomain('Network');
+  const second = log.acquireDomain('Network');
+  await Promise.all([first.ready, second.ready]);
+  await first.release();
+  assert.equal(commands.length, 1, 'a surviving consumer keeps the domain');
+  await second.release();
   assert.deepEqual(
     commands.map(({ method, params }) => [method, params]),
     [
-      ['Network.enable', metadataNetworkSettings],
       ['Network.enable', undefined],
-      [
-        'Network.enable',
-        {
-          maxTotalBufferSize: 200,
-          maxResourceBufferSize: 100,
-          reportDirectSocketTraffic: true,
-          enableDurableMessages: true,
-        },
-      ],
-      ['Network.enable', undefined],
-      ['Network.enable', metadataNetworkSettings],
       ['Network.disable', undefined],
     ],
   );

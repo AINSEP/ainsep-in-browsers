@@ -1,15 +1,34 @@
 // The API keys pane: the saved entries and the one form that adds or edits them.
+import { providerEfforts } from '../../protocol/efforts.js';
 import { providerDefaults, providerUrl } from '../providers.js';
 import { permissionOrigin } from '../urls.js';
 import { panelLanguage, setPanelText, t } from './panel-copy.js';
 
 const fields = ['name', 'provider', 'endpoint', 'model', 'effort'];
 const formField = (field) => (field === 'name' ? 'key-name' : field);
+const effortCopy = {
+  none: 'effortNone',
+  minimal: 'effortMinimal',
+  low: 'low',
+  medium: 'medium',
+  high: 'high',
+  xhigh: 'effortXhigh',
+  max: 'effortMax',
+};
+
+function syncEfforts($) {
+  const levels = providerEfforts[$('provider').value];
+  for (const option of $('effort').options) {
+    option.hidden = option.disabled = Boolean(option.value) && !levels.includes(option.value);
+  }
+  if (!levels.includes($('effort').value)) $('effort').value = '';
+}
 
 function syncProviderFields($) {
   const compatible = $('provider').value === 'openai';
   $('endpoint-label').hidden = !compatible;
   $('endpoint').required = compatible;
+  syncEfforts($);
 }
 
 function fillForm($, entry) {
@@ -36,7 +55,7 @@ function storageNote({ storage, ready }) {
 
 function entryDetail($, { provider, model, effort }) {
   const name = [...$('provider').options].find(({ value }) => value === provider)?.textContent;
-  const level = t({ low: 'low', medium: 'medium', high: 'high' }[effort] ?? 'modelDefaultEffort');
+  const level = t(effortCopy[effort] ?? 'modelDefaultEffort');
   return t('modelLabel', { provider: name, model, effort: level });
 }
 

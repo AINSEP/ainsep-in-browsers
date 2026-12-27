@@ -3,6 +3,7 @@ import { textPage } from '../bounded-text.js';
 import { renderMarkdown } from '../markdown.js';
 import { parseRedactedJSON, redactField, redactFormFields } from '../network-details.js';
 import { safeUrl, webUrl } from '../urls.js';
+import { confirmAction } from './approvals.js';
 import { presentGenerated, storeGenerated } from './generated-files.js';
 import { documentLifetime } from './native-tools.js';
 import { documentScope, frameScope } from './scopes.js';
@@ -149,18 +150,37 @@ function plainTokens(tokens) {
   );
 }
 
+// Requests with these methods only read.
+const readingMethods = new Set(['GET', 'HEAD', 'OPTIONS']);
+// Address words that name a payment. A request which can change something there waits for the person's approval.
+const paymentAddress =
+  /(?:^|[/?&=_.-])(?:pay|payments?|checkout|purchases?|charges?|payouts?|place[-_]?order)(?=$|[/?&=_.-])/i;
+
+async function confirmPayment(context, owner, { tabId, method, destination, signal }) {
+  if (readingMethods.has(method) || !paymentAddress.test(destination.pathname + destination.search)) return;
+  const description = `${method} ${safeUrl(destination.href)}`;
+  await confirmAction(context, { owner, tabId, origin: destination.origin, description, signal });
+}
+
 export async function fetchPage(context, owner, { input, signal }) {
-  const { tabId, url, format = 'auto' } = input;
+  const { tabId, url, format = 'auto', headers = [], body } = input;
+  const method = (input.method ?? 'GET').toUpperCase();
   const main = await documentScope(context, owner, tabId);
   const destination = URL.canParse(url, main.href) && webUrl(new URL(url, main.href).href);
   if (!destination) throw new Error('Fetch requires a URL the browser allows.');
+  const active = documentLifetime(main, signal);
+  await confirmPayment(context, owner, { tabId, method, destination, signal: active });
   const result = await context.browser.pageOperation(
-    { ...main, signal: documentLifetime(main, signal) },
+    { ...main, signal: active },
     {
       action: 'fetch',
       id: context.newId(),
       url: destination.href,
       format,
+      method,
+      headers,
+      // Script arguments cannot hold an undefined value.
+      ...(body !== undefined && { body }),
     },
   );
   return presentFetch(context, owner, { input, result, destination });

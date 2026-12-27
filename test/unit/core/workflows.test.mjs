@@ -190,7 +190,10 @@ test('scheduled checks restore alarms, close their private tabs, and report only
   const original = fixture();
   await original.workflows.createCheck({ tabId: 7, panel, name: 'Inventory', phrase: 'in stock' });
   const id = (await original.workflows.state()).items[0].id;
-  await assert.rejects(original.workflows.schedule(id, 5), /hourly/);
+  await assert.rejects(original.workflows.schedule(id, 1.5), /whole number/);
+  await assert.rejects(original.workflows.schedule(id, -1), /whole number/);
+  await original.workflows.schedule(id, 5);
+  assert.deepEqual(original.alarmsByName.get(scheduleName(id)), { delayInMinutes: 5, periodInMinutes: 5 });
   await assert.rejects(original.workflows.schedule('missing', 60), /removed/);
   await original.workflows.schedule(id, 60);
   assert.deepEqual(original.alarmsByName.get(scheduleName(id)), { delayInMinutes: 60, periodInMinutes: 60 });

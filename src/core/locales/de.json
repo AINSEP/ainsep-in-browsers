@@ -85,6 +85,10 @@
   "low": "Niedrig",
   "medium": "Mittel",
   "high": "Hoch",
+  "effortNone": "Keine",
+  "effortMinimal": "Minimal",
+  "effortXhigh": "Sehr hoch",
+  "effortMax": "Maximal",
   "modelEffortHelp": "Belasse den Aufwand auf dem Anbieterstandard, wenn dein Modell dies nicht unterstützt.",
   "companion": "Companion",
   "connecting": "Verbinde…",
@@ -252,6 +256,7 @@
   "scheduleHourly": "Stündlich",
   "scheduleDaily": "Täglich",
   "scheduleWeekly": "Wöchentlich",
+  "scheduleCustom": "Benutzerdefiniert",
   "recordingActions": {
     "one": "Aufnahme · {count} Aktion",
     "other": "Aufnahme · {count} Aktionen"
@@ -261,6 +266,7 @@
     "other": "{count} Aktionen"
   },
   "scheduleFor": "Zeitplan für {name}",
+  "scheduleMinutesFor": "Minuten zwischen den Läufen von {name}",
   "schedule": "Zeitplan",
   "checkNow": "Jetzt prüfen",
   "runWorkflow": "Workflow ausführen",
@@ -428,7 +434,7 @@
   "theSitePermissionWasRevoked": "Die Website-Berechtigung wurde widerrufen.",
   "anotherWorkflowWasActive": "Ein anderer Workflow war aktiv.",
   "thePageRedirectedAwayFromTheSaved": "Die Seite hat von der gespeicherten Adresse weggeleitet.",
-  "chooseHourlyDailyOrWeekly": "Wähle stündlich, täglich oder wöchentlich.",
+  "enterWholeMinutes": "Gib eine ganze Zahl von Minuten ein.",
   "theWorkflowWasRemoved": "Der Workflow wurde entfernt.",
   "companionSetup": "Profil und Einrichtung",
   "disconnect": "Trennen",

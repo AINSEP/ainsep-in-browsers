@@ -208,6 +208,7 @@ const settingsActions = {
   set_language: { required: ['language'] },
   set_appearance: { required: ['appearance'] },
   set_alerts: { required: ['enabled'] },
+  set_model: { optional: ['keyId', 'model', 'effort'] },
   follow: { required: ['enabled'], optional: ['agentId'] },
   set_group_name: { required: ['name'] },
   stop_agent: { required: ['agentId'] },
@@ -467,6 +468,9 @@ export const toolChecks = {
   browser_settings(input) {
     checkActionFields(input, settingsActions);
     if (input.action === 'set_profile') validateProfileAlias(input.profile);
+    if (input.action === 'set_model' && input.model === undefined && input.effort === undefined) {
+      throw new BrowserToolError('Pass model, effort or both.', toolFailures.invalidCombination);
+    }
   },
   browser_history(input) {
     const { action, startTime, endTime } = input;

@@ -74,7 +74,7 @@ const errorKeys = [
   'theSitePermissionWasRevoked',
   'anotherWorkflowWasActive',
   'thePageRedirectedAwayFromTheSaved',
-  'chooseHourlyDailyOrWeekly',
+  'enterWholeMinutes',
   'theWorkflowWasRemoved',
   'keyGone',
   'keyNameRequired',

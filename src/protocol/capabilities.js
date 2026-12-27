@@ -2,11 +2,13 @@ import { nativeHostName } from './tools.js';
 import { compileToolProfile } from './tool-profiles.js';
 import { toolFailures } from './errors.js';
 
-/** @type {Record<string, import('./tool-profiles.js').ToolProfile & { nativeHostName: string }>} */
+/** @type {Record<string, import('./tool-profiles.js').ToolProfile & { nativeHostName: string, storePages: string[] }>} */
 const capabilities = {
-  chrome: { nativeHostName },
+  // Each browser refuses extensions on its own add-on store. storePages lists those addresses as host and path.
+  chrome: { nativeHostName, storePages: ['chromewebstore.google.com/', 'chrome.google.com/webstore'] },
   firefox: {
     nativeHostName: 'com.ainsep.firefox',
+    storePages: ['addons.mozilla.org/'],
     unavailableTools: {
       // WebExtensions have no interface for observing or responding to native page dialogs.
       browser_dialog: 'This tool is unavailable in Firefox. Handle native JavaScript dialogs in the browser.',
@@ -23,7 +25,7 @@ const capabilities = {
       },
       browser_press: {
         description:
-          'Press a key on a referenced control. Set native to true to send synthetic key events to a main-page control; Firefox then performs the default action of Tab, Backspace, Delete, Enter, Space and arrow keys itself. Shift is available with native input. Take a fresh snapshot afterward.',
+          'Press a key on a referenced control. Set native to true to send synthetic key events to a control in the page or a frame; Firefox then performs the default action of Tab, Backspace, Delete, Enter, Space and arrow keys itself. Shift is available with native input. Take a fresh snapshot afterward.',
       },
       browser_screenshot: {
         description:

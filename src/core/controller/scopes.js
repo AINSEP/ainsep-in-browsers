@@ -117,7 +117,7 @@ export async function frameScope(
       (target.documentId ? frame.documentId === target.documentId : frame.frameId === target.frameId),
   );
   if (!found) throw new BrowserToolError('That embedded document is no longer active.', toolFailures.navigation);
-  const { documentId } = found;
+  const { documentId, frameId } = found;
   const { origin, site, embedded } = childTarget(frames, found, scope) ?? {};
   async function check(forPointer = false) {
     await scope.check();
@@ -130,7 +130,7 @@ export async function frameScope(
     return chain;
   }
   await check();
-  return { tabId, documentId, origin, site, embedded, check };
+  return { tabId, documentId, frameId, origin, site, embedded, check };
 }
 
 async function assertFrameAccess(browser, frames) {

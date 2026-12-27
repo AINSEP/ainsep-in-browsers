@@ -85,6 +85,10 @@
   "low": "低",
   "medium": "中",
   "high": "高",
+  "effortNone": "無",
+  "effortMinimal": "最低",
+  "effortXhigh": "極高",
+  "effortMax": "最高",
   "modelEffortHelp": "如果您的模型不支援思考強度，請維持供應商預設值。",
   "companion": "輔助程式",
   "connecting": "連線中…",
@@ -244,6 +248,7 @@
   "scheduleHourly": "每小時",
   "scheduleDaily": "每天",
   "scheduleWeekly": "每週",
+  "scheduleCustom": "自訂",
   "recordingActions": {
     "other": "錄製中 · {count} 個動作"
   },
@@ -251,6 +256,7 @@
     "other": "{count} 個動作"
   },
   "scheduleFor": "「{name}」的排程",
+  "scheduleMinutesFor": "「{name}」的執行間隔（分鐘）",
   "schedule": "排程",
   "checkNow": "立即檢查",
   "runWorkflow": "執行工作流程",
@@ -415,7 +421,7 @@
   "theSitePermissionWasRevoked": "此網站的權限已被撤銷。",
   "anotherWorkflowWasActive": "另一個工作流程正在執行中。",
   "thePageRedirectedAwayFromTheSaved": "頁面已重新導向至非原儲存的網址。",
-  "chooseHourlyDailyOrWeekly": "請選擇每小時、每天或每週。",
+  "enterWholeMinutes": "請輸入整數分鐘數。",
   "theWorkflowWasRemoved": "工作流程已移除。",
   "companionSetup": "設定檔與安裝設定",
   "disconnect": "中斷連線",

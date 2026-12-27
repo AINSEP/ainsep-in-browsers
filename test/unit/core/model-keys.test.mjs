@@ -203,3 +203,23 @@ test('an entry changed outside the sidebar cannot send its key to another server
   const later = keyStore({ trusted: first.trusted, secrets: first.secrets });
   await assert.rejects(later.keys.resolve(keyId), elsewhere);
 });
+
+test('an entry’s model and effort change without entering its key again', async () => {
+  const { keys } = keyStore();
+  await assert.rejects(keys.tune({ effort: 'max' }), { message: 'That saved key no longer exists.' });
+  const id = await keys.save(sampleEntry);
+  const changed = { keyId: id, provider: 'anthropic', model: 'sample-model', effort: 'max' };
+  assert.deepEqual(await keys.tune({ effort: 'max' }), changed);
+  assert.deepEqual(await keys.tune({ keyId: id, model: 'other-model' }), { ...changed, model: 'other-model' });
+  assert.deepEqual(await keys.resolve(id), {
+    id,
+    provider: 'anthropic',
+    endpoint: '',
+    model: 'other-model',
+    effort: 'max',
+    key: 'sample-secret',
+  });
+  await assert.rejects(keys.tune({ effort: 'minimal' }), { message: 'This provider has no such effort level.' });
+  assert.equal((await keys.tune({ effort: 'default' })).effort, 'default');
+  assert.equal((await keys.resolve(id)).effort, undefined);
+});

@@ -1,24 +1,14 @@
 import { redactText } from '../core/network-details.js';
-import { safeUrl } from '../core/urls.js';
+import { maskedAddress } from '../core/urls.js';
 
 // The browser search API represents maxResults as an integer in its native binding.
 const maxNativeResults = 0x7fffffff;
 const defaultCount = 25; // A single response is one browse-sized page of results.
 
 function displayUrl(value) {
-  const shared = safeUrl(value);
-  if (shared) return redactText(shared);
-  try {
-    const url = new URL(value);
-    if (['javascript:', 'data:'].includes(url.protocol)) return url.protocol;
-    url.username = '';
-    url.password = '';
-    url.search = '';
-    url.hash = '';
-    return redactText(url.href);
-  } catch {
-    return '';
-  }
+  if (!URL.canParse(value)) return '';
+  // A bookmarklet is code rather than an address.
+  return new URL(value).protocol === 'javascript:' ? 'javascript:' : maskedAddress(value);
 }
 
 function lastTime(entry) {

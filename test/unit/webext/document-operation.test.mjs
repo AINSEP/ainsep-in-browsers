@@ -41,12 +41,13 @@ test('fetch uses the exact document, ordinary credentials and cancellation', asy
     async () => new Response('summary', { status: 410, headers: { 'Content-Type': 'text/plain' } }),
   );
   const { calls, run } = fixture(t, { fetch });
-  const reply = await run({ action: 'fetch', url, format: 'auto' });
+  const headers = [{ name: 'x-fixture', value: 'yes' }];
+  const reply = await run({ action: 'fetch', url, format: 'auto', method: 'PUT', headers, body: 'note' });
   assert.deepEqual([reply.status, reply.ok, reply.text], [410, false, 'summary']);
   const [[address, init]] = fetch.mock.calls.map(({ arguments: args }) => args);
   assert.equal(address, url);
   assert.equal(init.credentials, 'include');
-  assert.equal(init.method, 'GET');
+  assert.deepEqual([init.method, init.headers, init.body], ['PUT', [['x-fixture', 'yes']], 'note']);
   assert.equal(init.signal.aborted, true, 'close the document-side request when the receipt is complete');
   assert.ok(calls.every(({ target, world }) => target.documentIds[0] === 'exact-child' && world === 'MAIN'));
   assert.equal(calls.length, 3);

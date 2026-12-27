@@ -392,7 +392,7 @@
     },
     {
       "name": "browser_press",
-      "description": "Press a key on a referenced control. On Chrome, set native to true for trusted input on a main-page control. Tab, Backspace, Delete and Shift are available with native input. Take a fresh snapshot afterward. A pay, buy or grant-access action shows the person an approval card in the AINSEP sidebar and runs after they approve it.",
+      "description": "Press a key on a referenced control. On Chrome, set native to true for trusted input on a control in the page or a frame. Tab, Backspace, Delete and Shift are available with native input. Take a fresh snapshot afterward. A pay, buy or grant-access action shows the person an approval card in the AINSEP sidebar and runs after they approve it.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1061,7 +1061,7 @@
     },
     {
       "name": "browser_shortcuts",
-      "description": "List saved prompts and workflows with their latest saved outcomes, save a prompt or workflow, edit a shortcut, delete it or run it. Running a prompt returns its saved instructions for you to follow. Running a recorded workflow uses a shared tab and any supplied input values. Create and schedule read-only page checks or record a workflow alongside the sidebar.",
+      "description": "List saved prompts and workflows with their latest saved outcomes, save a prompt or workflow, edit a shortcut, delete it or run it. Running a prompt returns its saved instructions for you to follow. Running a recorded workflow uses a shared tab and any supplied input values. Create read-only page checks, schedule a check or workflow every given number of minutes (0 removes the schedule), or record a workflow alongside the sidebar.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1093,7 +1093,7 @@
           },
           "minutes": {
             "type": "integer",
-            "enum": [0, 60, 1440, 10080]
+            "minimum": 0
           },
           "offset": {
             "type": "integer",
@@ -1177,7 +1177,7 @@
     },
     {
       "name": "browser_settings",
-      "description": "Read or change extension and sidebar settings, or stop connected agents. Use get to read current browser, companion, sidebar, alert, session, active tab, agent, workflow and visual recording status (optionally for a given windowId), set_profile to change the companion profile (closes the caller connection after the reply when reconnecting), set_main_tab to switch the sidebar main tab between agents and chat, set_language and set_appearance to set the sidebar language and appearance, set_alerts to turn desktop alerts on or off, follow with enabled to toggle Follow for yourself or the connected agent identified by agentId. Use follow when the user asks to follow or stop following an agent. set_group_name with name to name the current session’s activity groups, or an empty name to restore automatic naming. stop_agent to stop one connected agent by agentId, and stop_all to stop all connected agents, stop recordings and pause workflow schedules. Stop actions disconnect agents and leave open pages open.",
+      "description": "Read or change extension and sidebar settings, or stop connected agents. Use get to read current browser, companion, sidebar, alert, session, active tab, agent, workflow and visual recording status (optionally for a given windowId), set_profile to change the companion profile (closes the caller connection after the reply when reconnecting), set_main_tab to switch the sidebar main tab between agents and chat, set_language and set_appearance to set the sidebar language and appearance, set_alerts to turn desktop alerts on or off, set_model with model, effort or both to change the model of a saved sidebar key from its next message (get lists the keys; keyId defaults to the one in use, and effort default restores the provider’s own level), follow with enabled to toggle Follow for yourself or the connected agent identified by agentId. Use follow when the user asks to follow or stop following an agent. set_group_name with name to name the current session’s activity groups, or an empty name to restore automatic naming. stop_agent to stop one connected agent by agentId, and stop_all to stop all connected agents, stop recordings and pause workflow schedules. Stop actions disconnect agents and leave open pages open.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1190,6 +1190,7 @@
               "set_language",
               "set_appearance",
               "set_alerts",
+              "set_model",
               "follow",
               "set_group_name",
               "stop_agent",
@@ -1220,6 +1221,19 @@
           },
           "name": {
             "type": "string"
+          },
+          "keyId": {
+            "type": "string",
+            "pattern": "^[a-f0-9-]{36}$",
+            "maxLength": 36
+          },
+          "model": {
+            "type": "string",
+            "minLength": 1
+          },
+          "effort": {
+            "type": "string",
+            "enum": ["default", "none", "minimal", "low", "medium", "high", "xhigh", "max"]
           },
           "agentId": {
             "type": "string",
@@ -1302,7 +1316,7 @@
     },
     {
       "name": "browser_handoff",
-      "description": "Pause browser tools on a shared tab so the user can fill a masked password, card or one-time code field, or take another step only they can. Sign-in buttons and sign-in submits need no handoff. After request, use wait to resume in the same tab when the user clicks Continue or the sign-in or verification page clears after navigation. Take a fresh snapshot. Use pause_task or resume_task without a tabId to control the whole session. When a task is finished, use done with a short message to tell the user. A desktop alert shows it and each request if the user enabled alerts. With a tabId, clicking the alert opens that tab.",
+      "description": "Pause browser tools on a shared tab so the user can fill a masked password, card or one-time code field, or take another step only they can. Sign-in buttons and sign-in submits need no handoff. After request, use wait to resume in the same tab when the user clicks Continue or the sign-in or verification page clears after navigation, or use resume to end your own request and carry on. Take a fresh snapshot. Use pause_task or resume_task without a tabId to control the whole session. When a task is finished, use done with a short message to tell the user. A desktop alert shows it and each request if the user enabled alerts. With a tabId, clicking the alert opens that tab.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1312,7 +1326,7 @@
           },
           "action": {
             "type": "string",
-            "enum": ["request", "status", "wait", "done", "pause_task", "resume_task"]
+            "enum": ["request", "status", "wait", "resume", "done", "pause_task", "resume_task"]
           },
           "reason": {
             "type": "string",
@@ -1864,7 +1878,7 @@
     },
     {
       "name": "browser_fetch",
-      "description": "Fetch a URL by GET from the shared page with its browser-managed sign-in. Relative URLs resolve in the page. Returns masked text, JSON or Markdown with HTTP status, or an artifact for binary responses.",
+      "description": "Send an HTTP request from the shared page with its browser-managed sign-in. The method defaults to GET; set headers and a text body as needed. Relative URLs resolve in the page. A request that changes something at a payment address waits for the user’s approval. Returns masked text, JSON or Markdown with HTTP status, or an artifact for binary responses.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1875,6 +1889,30 @@
           "url": {
             "type": "string",
             "minLength": 1
+          },
+          "method": {
+            "type": "string",
+            "minLength": 1
+          },
+          "headers": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "value": {
+                  "type": "string"
+                }
+              },
+              "required": ["name", "value"],
+              "additionalProperties": false
+            }
+          },
+          "body": {
+            "type": "string"
           },
           "format": {
             "type": "string",
@@ -1893,9 +1931,9 @@
         "additionalProperties": false
       },
       "annotations": {
-        "readOnlyHint": true,
-        "destructiveHint": false,
-        "idempotentHint": true,
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false,
         "openWorldHint": true
       }
     },
@@ -3281,7 +3319,7 @@
     },
     {
       "name": "browser_press",
-      "description": "Press a key on a referenced control. Set native to true to send synthetic key events to a main-page control; Firefox then performs the default action of Tab, Backspace, Delete, Enter, Space and arrow keys itself. Shift is available with native input. Take a fresh snapshot afterward.",
+      "description": "Press a key on a referenced control. Set native to true to send synthetic key events to a control in the page or a frame; Firefox then performs the default action of Tab, Backspace, Delete, Enter, Space and arrow keys itself. Shift is available with native input. Take a fresh snapshot afterward.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -3877,7 +3915,7 @@
     },
     {
       "name": "browser_shortcuts",
-      "description": "List saved prompts and workflows with their latest saved outcomes, save a prompt or workflow, edit a shortcut, delete it or run it. Running a prompt returns its saved instructions for you to follow. Running a recorded workflow uses a shared tab and any supplied input values. Create and schedule read-only page checks or record a workflow alongside the sidebar.",
+      "description": "List saved prompts and workflows with their latest saved outcomes, save a prompt or workflow, edit a shortcut, delete it or run it. Running a prompt returns its saved instructions for you to follow. Running a recorded workflow uses a shared tab and any supplied input values. Create read-only page checks, schedule a check or workflow every given number of minutes (0 removes the schedule), or record a workflow alongside the sidebar.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -3909,7 +3947,7 @@
           },
           "minutes": {
             "type": "integer",
-            "enum": [0, 60, 1440, 10080]
+            "minimum": 0
           },
           "offset": {
             "type": "integer",
@@ -3993,7 +4031,7 @@
     },
     {
       "name": "browser_settings",
-      "description": "Read or change extension and sidebar settings, or stop connected agents. Use get to read current browser, companion, sidebar, alert, session, active tab, agent, workflow and visual recording status (optionally for a given windowId), set_profile to change the companion profile (closes the caller connection after the reply when reconnecting), set_main_tab to switch the sidebar main tab between agents and chat, set_language and set_appearance to set the sidebar language and appearance, set_alerts to turn desktop alerts on or off, follow with enabled to toggle Follow for yourself or the connected agent identified by agentId. Use follow when the user asks to follow or stop following an agent. set_group_name with name to name the current session’s activity groups, or an empty name to restore automatic naming. stop_agent to stop one connected agent by agentId, and stop_all to stop all connected agents, stop recordings and pause workflow schedules. Stop actions disconnect agents and leave open pages open.",
+      "description": "Read or change extension and sidebar settings, or stop connected agents. Use get to read current browser, companion, sidebar, alert, session, active tab, agent, workflow and visual recording status (optionally for a given windowId), set_profile to change the companion profile (closes the caller connection after the reply when reconnecting), set_main_tab to switch the sidebar main tab between agents and chat, set_language and set_appearance to set the sidebar language and appearance, set_alerts to turn desktop alerts on or off, set_model with model, effort or both to change the model of a saved sidebar key from its next message (get lists the keys; keyId defaults to the one in use, and effort default restores the provider’s own level), follow with enabled to toggle Follow for yourself or the connected agent identified by agentId. Use follow when the user asks to follow or stop following an agent. set_group_name with name to name the current session’s activity groups, or an empty name to restore automatic naming. stop_agent to stop one connected agent by agentId, and stop_all to stop all connected agents, stop recordings and pause workflow schedules. Stop actions disconnect agents and leave open pages open.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -4006,6 +4044,7 @@
               "set_language",
               "set_appearance",
               "set_alerts",
+              "set_model",
               "follow",
               "set_group_name",
               "stop_agent",
@@ -4036,6 +4075,19 @@
           },
           "name": {
             "type": "string"
+          },
+          "keyId": {
+            "type": "string",
+            "pattern": "^[a-f0-9-]{36}$",
+            "maxLength": 36
+          },
+          "model": {
+            "type": "string",
+            "minLength": 1
+          },
+          "effort": {
+            "type": "string",
+            "enum": ["default", "none", "minimal", "low", "medium", "high", "xhigh", "max"]
           },
           "agentId": {
             "type": "string",
@@ -4118,7 +4170,7 @@
     },
     {
       "name": "browser_handoff",
-      "description": "Pause browser tools on a shared tab so the user can fill a masked password, card or one-time code field, or take another step only they can. Sign-in buttons and sign-in submits need no handoff. After request, use wait to resume in the same tab when the user clicks Continue or the sign-in or verification page clears after navigation. Take a fresh snapshot. Use pause_task or resume_task without a tabId to control the whole session. When a task is finished, use done with a short message to tell the user. A desktop alert shows it and each request if the user enabled alerts. With a tabId, clicking the alert opens that tab.",
+      "description": "Pause browser tools on a shared tab so the user can fill a masked password, card or one-time code field, or take another step only they can. Sign-in buttons and sign-in submits need no handoff. After request, use wait to resume in the same tab when the user clicks Continue or the sign-in or verification page clears after navigation, or use resume to end your own request and carry on. Take a fresh snapshot. Use pause_task or resume_task without a tabId to control the whole session. When a task is finished, use done with a short message to tell the user. A desktop alert shows it and each request if the user enabled alerts. With a tabId, clicking the alert opens that tab.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -4128,7 +4180,7 @@
           },
           "action": {
             "type": "string",
-            "enum": ["request", "status", "wait", "done", "pause_task", "resume_task"]
+            "enum": ["request", "status", "wait", "resume", "done", "pause_task", "resume_task"]
           },
           "reason": {
             "type": "string",
@@ -4652,7 +4704,7 @@
     },
     {
       "name": "browser_fetch",
-      "description": "Fetch a URL by GET from the shared page with its browser-managed sign-in. Relative URLs resolve in the page. Returns masked text, JSON or Markdown with HTTP status, or an artifact for binary responses.",
+      "description": "Send an HTTP request from the shared page with its browser-managed sign-in. The method defaults to GET; set headers and a text body as needed. Relative URLs resolve in the page. A request that changes something at a payment address waits for the user’s approval. Returns masked text, JSON or Markdown with HTTP status, or an artifact for binary responses.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -4663,6 +4715,30 @@
           "url": {
             "type": "string",
             "minLength": 1
+          },
+          "method": {
+            "type": "string",
+            "minLength": 1
+          },
+          "headers": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "value": {
+                  "type": "string"
+                }
+              },
+              "required": ["name", "value"],
+              "additionalProperties": false
+            }
+          },
+          "body": {
+            "type": "string"
           },
           "format": {
             "type": "string",
@@ -4681,9 +4757,9 @@
         "additionalProperties": false
       },
       "annotations": {
-        "readOnlyHint": true,
-        "destructiveHint": false,
-        "idempotentHint": true,
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false,
         "openWorldHint": true
       }
     },

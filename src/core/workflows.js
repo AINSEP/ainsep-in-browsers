@@ -1,4 +1,3 @@
-import { workflowPeriods } from '../protocol/tool-schemas.js';
 import { checkMessage } from './sidebar-check-copy.js';
 import { bindShortcuts } from './shortcuts.js';
 import { alertSidebar } from './alerts.js';
@@ -7,7 +6,6 @@ import { addressPrefix, webUrl } from './urls.js';
 
 const storageKey = 'ainsepWorkflows';
 const alarmPrefix = 'ainsep.workflow.';
-const periods = new Set(workflowPeriods);
 const actionTools = { click: 'browser_click', type: 'browser_type', select: 'browser_select', upload: 'browser_upload' };
 
 function localPath(value) {
@@ -575,7 +573,7 @@ function createSchedules({ alarms, store, check, notify, cancelRecording }) {
   const installAlarm = (id, minutes) => alarms.create(alarmName(id), { delayInMinutes: minutes, periodInMinutes: minutes });
 
   async function schedule(id, minutes) {
-    if (!periods.has(minutes)) throw new Error('Choose hourly, daily or weekly.');
+    if (!Number.isInteger(minutes) || minutes < 0) throw new Error('Enter a whole number of minutes.');
     await mutate(({ items }) => {
       const item = items.find((item) => item.id === id);
       if (!item || item.kind === 'prompt') throw new Error('The workflow was removed.');

@@ -124,7 +124,7 @@ test('saved items show their scope and scheduled status, and ask before removing
   assert.equal(frequency.getAttribute('aria-label'), 'Schedule for Check stock');
   assert.equal(frequency.value, '60');
   assert.deepEqual([...frequency.options].map(({ textContent, value }) => [textContent, value]), [
-    ['Unscheduled', '0'], ['Hourly', '60'], ['Daily', '1440'], ['Weekly', '10080'],
+    ['Unscheduled', '0'], ['Hourly', '60'], ['Daily', '1440'], ['Weekly', '10080'], ['Custom', 'custom'],
   ]);
   frequency.value = '0';
   await frequency.onchange();
@@ -543,4 +543,31 @@ test('pending saves send only once and a successful check save clears the form',
       assert.equal(ui.node('check-phrase').value, '');
     }
   }
+});
+
+test('a schedule can run at any number of minutes, and an emptied field changes nothing', async (t) => {
+  const ui = await fixture(t);
+  ui.render({ workflows: { items: [{ ...check, minutes: 15 }], running: [] } });
+  const card = ui.card(0);
+  const [frequency, interval] = [card.querySelector('select'), card.querySelector('input[type="number"]')];
+  assert.equal(interval.getAttribute('aria-label'), 'Minutes between runs of Check stock');
+  assert.deepEqual([frequency.value, interval.value, interval.hidden], ['custom', '15', false]);
+
+  frequency.value = '60';
+  await frequency.onchange();
+  assert.equal(interval.hidden, true);
+  frequency.value = 'custom';
+  await frequency.onchange();
+  assert.equal(interval.hidden, false);
+  interval.value = '';
+  await interval.onchange();
+  assert.equal(ui.requests.length, 1);
+  interval.value = '5';
+  await interval.onchange();
+  assert.deepEqual(ui.requests.at(-1), ['workflow-schedule', { workflowId: check.id, minutes: 5 }]);
+
+  ui.state.sendError = new Error('Schedule denied.');
+  interval.value = '7';
+  await interval.onchange();
+  assert.deepEqual([frequency.value, interval.value], ['custom', '5']);
 });

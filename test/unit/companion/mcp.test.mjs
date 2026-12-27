@@ -109,23 +109,22 @@ test('MCP ignores a matching call ID before the call is assigned to the channel'
   }
 });
 
-test('MCP limits pending calls and cancels a request before it reaches the socket', async (t) => {
+test('MCP accepts every pending call and cancels a request before it reaches the socket', async (t) => {
   const { tool, send, channels, replies } = fixture(t);
-  for (let id = 1; id <= 12; id++) tool(id);
+  for (let id = 1; id <= 13; id++) tool(id);
   tool(13);
   assert.deepEqual(
     replies.get(13)?.result,
-    toolError('Too many pending calls or duplicate request ID.'),
-    'a thirteenth call is refused before connect',
+    toolError('Duplicate request ID.'),
+    'a repeated request ID is refused before connect',
   );
   send({ method: 'notifications/initialized' });
   send({ method: 'notifications/cancelled' });
   send({ method: 'notifications/cancelled', params: { requestId: 1 } });
-  tool(14);
   const [channel] = channels;
   channel.emit('connect');
   await settle();
-  assert.equal(channel.sent.length, 12, 'the cancelled request frees one slot');
+  assert.equal(channel.sent.length, 12, 'the cancelled request is not sent');
   assert.equal(
     channel.sent.every(({ type }) => type === 'call'),
     true,

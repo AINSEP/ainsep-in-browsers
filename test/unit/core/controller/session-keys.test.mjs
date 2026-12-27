@@ -111,7 +111,7 @@ test('a restarted client takes back its tabs and name with the key', async (t) =
     'the key works after every restart',
   );
   const other = connect('agent:other');
-  await assert.rejects(other('browser_request_tab', { tabId: 20 }), /MCP session 1 is using that tab/);
+  assert.equal((await other('browser_request_tab', { tabId: 20 })).shared, true, 'another agent can take the tab');
 });
 
 test('a client without the key gets nothing from an ended session', async (t) => {
@@ -139,6 +139,7 @@ test('tabs that are gone or in use do not hold up the others', async (t) => {
   open.delete(20);
   const peer = connect('agent:peer', 'Peer');
   await peer('browser_request_tab', { tabId: 21 });
+  await controller.takeOver(21);
 
   const second = connect('agent:two');
   const { tabs } = await second('browser_request_tab', { sessionKey });
@@ -152,7 +153,7 @@ test('tabs that are gone or in use do not hold up the others', async (t) => {
     {
       tabId: 21,
       shared: false,
-      error: 'Peer is using that tab. Choose another tab or open the page with browser_open.',
+      error: 'The user took over that tab from Peer. Wait until they click Continue, or choose another tab.',
       errorDetails: { code: 'NO_ACCESS', retryable: false },
     },
     taken(22),

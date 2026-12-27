@@ -1,4 +1,3 @@
-import { metadataNetworkSettings } from './debugger-domains.js';
 import { acquireDebugger } from './debugger-lease.js';
 
 const prefix = 'Emulation.';
@@ -62,7 +61,7 @@ function networkConditions(lease) {
   let domain;
   let legacy = false;
   async function enable() {
-    const opening = (domain ??= lease.acquireDomain('Network', metadataNetworkSettings));
+    const opening = (domain ??= lease.acquireDomain('Network'));
     try {
       await opening.ready;
     } catch (error) {

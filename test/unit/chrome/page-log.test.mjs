@@ -85,7 +85,7 @@ test('tracking starts once and records replayed console messages from the shared
   assert.equal(typeof started.startedAt, 'number');
   assert.equal(devtools.tracking(tabId), true);
   assert.deepEqual(methods(), ['attach', 'Runtime.enable', 'Page.getFrameTree', 'Network.enable']);
-  assert.deepEqual(calls.at(-1)[1], { maxTotalBufferSize: 0, maxResourceBufferSize: 0, maxPostDataSize: 0 });
+  assert.equal(calls.at(-1)[1], undefined, 'Chrome keeps its usual body buffers');
   await devtools.startLog(scope);
   assert.equal(calls.length, 4, 'a second start keeps the running tracker');
 
@@ -493,7 +493,7 @@ test('stopping a running log disables its domains while the dialog watch stays a
   assert.equal(methods().at(-1), 'detach');
 });
 
-test('network detail upgrades buffering and returns redacted headers and bodies across origins', async () => {
+test('network detail returns redacted headers and bodies across origins', async () => {
   const { api, calls, emit } = fakeChrome((method) => {
     if (method === 'Network.getResponseBody') return { body: '{"token":"secret","result":"ok"}' };
   });
@@ -502,7 +502,6 @@ test('network detail upgrades buffering and returns redacted headers and bodies 
   const query = { origin, kind: 'network', detail: true };
   const enabled = await logs.read(tabId, query);
   assert.deepEqual(enabled.entries, []);
-  assert.ok(calls.some(([method, args]) => method === 'Network.enable' && !args?.maxTotalBufferSize));
   for (const url of [origin + '/data', foreign + '/hidden']) {
     const start = request(url, {
       request: {
@@ -533,7 +532,7 @@ test('network detail upgrades buffering and returns redacted headers and bodies 
   await logs.stop(tabId);
 });
 
-test('a diagnostic sample uses the live Runtime contexts and preserves the running log’s Network buffers', async () => {
+test('a diagnostic sample shares the running log’s Runtime and Network domains', async () => {
   const { api, calls, emit } = fakeChrome((method, emitEvent) => {
     if (method === 'Page.getFrameTree') return { frameTree: { frame: { id: 'frame-1', url: origin + '/' } } };
     if (method === 'Runtime.enable') emitEvent('Runtime.executionContextCreated', context(1));
@@ -734,47 +733,6 @@ test('a detailed network read reports partial child coverage but retains root re
   emit('Network.requestWillBeSent', request('root', { request: { url: origin + '/root', headers: {} } }));
   assert.equal(logs.read(tabId, query).entries[0].url, origin + '/root');
   await logs.stop(tabId);
-});
-
-test('stopping a log during buffer upgrade cannot start a later child subscription', async () => {
-  const upgrading = Promise.withResolvers();
-  const pending = Promise.withResolvers();
-  const { api, methods } = fakeChrome((method) => {
-    if (method === 'Network.enable' && methods().filter((name) => name === method).length === 2) {
-      upgrading.resolve();
-      return pending.promise;
-    }
-  });
-  const logs = createPageLog(api);
-  await logs.start({ ...scope, getFrames: api.webNavigation.getAllFrames });
-  const rejected = assert.rejects(logs.read(tabId, { origin, kind: 'network', detail: true }), /tracking stopped/);
-  await upgrading.promise;
-  const stopping = logs.stop(tabId);
-  pending.resolve();
-  await Promise.all([rejected, stopping]);
-  assert.equal(methods().includes('Target.setAutoAttach'), false);
-});
-
-test('Chrome request interception makes a decision while the activity tracker remains live', async () => {
-  const { api, emit, methods } = fakeChrome((method) => {
-    if (method === 'Fetch.fulfillRequest') throw new Error('fixture failed');
-  });
-  const { devtools } = createChromePorts(api);
-  await devtools.startLog(scope);
-  const controller = new AbortController();
-  const dispose = await devtools.openNetworkRoutes({ tabId, signal: controller.signal, newId: () => 'rule' });
-  const rules = devtools.networkRoutes(tabId);
-  rules.add({ url: origin + '/*', action: 'fulfill', response: { status: 200, bytes: new Uint8Array(), headers: [] } });
-  emit('Fetch.requestPaused', { requestId: 'interception', request: { method: 'GET', url: origin + '/fixture' } });
-  await new Promise(setImmediate);
-  assert.ok(methods().includes('Fetch.fulfillRequest'));
-  assert.equal(methods().filter((method) => method === 'Fetch.continueRequest').length, 1);
-  assert.equal(rules.list()[0].hits, 0);
-  await dispose();
-  assert.ok(methods().includes('Fetch.disable'));
-  assert.equal(devtools.networkRoutes(tabId), undefined);
-  assert.equal(devtools.tracking(tabId), true);
-  await devtools.stopLog(tabId);
 });
 
 test('Chrome recovers the shared debugger if a routed command and its fallback both fail', async () => {

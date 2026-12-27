@@ -46,7 +46,7 @@ export function createController(ports, options = {}) {
     requests: new Map(),
     approvals: new Map(),
     approvalWatchers: new Set(),
-    busy: new Set(),
+    busy: new Map(),
     iconWatchers: new Set(),
     clickNavigations: new Map(),
     loadFailures: new Map(),

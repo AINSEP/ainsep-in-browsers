@@ -133,16 +133,24 @@ test('an agent takes an open tab at once, with no step for the user', async (t) 
   assert.equal((await one('browser_request_tab', { tabId: 20 })).title, '');
 });
 
+test('an agent takes a tab another agent holds, but not one the person took over', async (t) => {
+  const { controller, one, two } = await openTabsFixture(t);
+  await one('browser_request_tab', { tabId: 20 });
+  assert.equal((await two('browser_request_tab', { tabId: 20 })).shared, true);
+  await assert.rejects(one('browser_snapshot', { tabId: 20 }), /not shared with your session/);
+  await controller.takeOver(20);
+  await assert.rejects(one('browser_request_tab', { tabId: 20 }), {
+    message: /^The user took over that tab from .+\. Wait until they click Continue, or choose another tab\.$/,
+    failure: { code: 'NO_ACCESS', retryable: false },
+  });
+});
+
 test('an agent is told why it cannot take a tab', async (t) => {
   const { one, two, browser } = await openTabsFixture(t);
   await assert.rejects(one('browser_snapshot', { tabId: 20 }), {
     message: 'This tab is not shared with your session. Call browser_request_tab with its tabId to use it.',
   });
   await one('browser_request_tab', { tabId: 20 });
-  await assert.rejects(two('browser_request_tab', { tabId: 20 }), {
-    message: 'First agent is using that tab. Choose another tab or open the page with browser_open.',
-    failure: { code: 'NO_ACCESS', retryable: false },
-  });
   await assert.rejects(one('browser_request_tab', { tabId: 404 }), {
     message: 'That tab is closed. List the open tabs again.',
     failure: { code: 'TAB_CLOSED', retryable: false },

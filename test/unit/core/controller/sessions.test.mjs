@@ -232,7 +232,7 @@ test('attachment access is blocked during handoff and empty picture cleanup is s
   assert.equal(state.picture, undefined);
 });
 
-test('handoff cannot start during a pending tool, and attachments require an array of files', async (t) => {
+test('a handoff takes its turn after a pending tool, and attachments require an array of files', async (t) => {
   const { controller, browser, call, finishReceipt } = await controllerFixture(t);
   await assert.rejects(
     controller.attachFiles(tabId, origin, {}),
@@ -249,14 +249,11 @@ test('handoff cannot start during a pending tool, and attachments require an arr
   await call('browser_snapshot');
   const pending = call('browser_click', { ref });
   await setImmediate();
-  await assert.rejects(
-    call('browser_handoff', { action: 'request', reason: 'manual' }),
-    /Finish the current tool call/,
-    'keep the tool slot exclusive until the call finishes',
-  );
+  const request = call('browser_handoff', { action: 'request', reason: 'manual' });
   inspection.resolve({ role: 'button', label: 'Fixture' });
   await finishReceipt();
   assert.equal((await pending).dispatched, true);
+  assert.equal((await request).status, 'waiting_for_user', 'the handoff starts when the call finishes');
 });
 
 test('pause and resume gate all new work for an owner and survive repeated control calls', async (t) => {

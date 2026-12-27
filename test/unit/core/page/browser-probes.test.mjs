@@ -559,18 +559,17 @@ test('native Enter follows the submit control guard', (t) => {
     'a disabled submit control returns its own action error');
 });
 
-test('native keys require a visible document and main-page control', (t) => {
+test('native keys require a visible document', (t) => {
   const button = actionButton('Details', []);
   const operate = inputPage(t, [button], button);
   const request = { ref: snapshotRefs(operate).Details, key: 'Enter', native: true, action: 'press' };
   const inspect = () => operate('inspect', request);
-  const mainPageError = 'Native keys need a visible, main-page control.';
 
   window.top = {};
-  assert.equal(inspect().error, mainPageError, 'native keys reject a control in an embedded document');
+  assert.equal(inspect().error, undefined, 'native keys reach a control in an embedded document');
   window.top = window;
   document.visibilityState = 'hidden';
-  assert.equal(inspect().error, mainPageError, 'native keys reject a control in a hidden main-page document');
+  assert.equal(inspect().error, 'Native keys need a visible control.', 'native keys reject a hidden document');
   document.visibilityState = 'visible';
   button.style.visibility = 'hidden';
   assert.equal(inspect().error, 'The element is no longer visible. Take a fresh snapshot.',

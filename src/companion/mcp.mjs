@@ -7,7 +7,6 @@ import { developerEventWriter } from './developer-events.mjs';
 import { readToolFailure } from '../protocol/errors.js';
 import { ainsepVersion } from '../protocol/tools.js';
 import { companionTools, platformTools, validatePlatformCall } from '../protocol/capabilities.js';
-import { maxPendingCalls } from '../protocol/limits.js';
 import { validateProfileAlias } from '../protocol/profile.js';
 import { discoverBrowsers, mismatchAdvice, mismatchText } from './browser-discovery.mjs';
 import { socketPath } from './registration/socket-path.mjs';
@@ -173,8 +172,8 @@ function explained(directory, target, { state, toolError }) {
 }
 
 async function callTool(id, params, { platform, profile, pending, state, connect, toolError, browserError, write }) {
-  if (pending.size >= maxPendingCalls || [...pending.values()].some((item) => item.id === id)) {
-    toolError(id, 'Too many pending calls or duplicate request ID.');
+  if ([...pending.values()].some((item) => item.id === id)) {
+    toolError(id, 'Duplicate request ID.');
     return;
   }
   const call = randomUUID();

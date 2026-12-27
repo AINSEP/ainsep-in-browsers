@@ -59,9 +59,13 @@ async function injectFrame(api, { target, operation }) {
 async function runSynthetic(
   api,
   tabId,
-  /** @type {{beforeFrame?: Function, kind: string, [key: string]: unknown}} */ { beforeFrame, ...operation },
+  /** @type {{beforeFrame?: Function, startFrame?: number, kind: string, [key: string]: unknown}} */ {
+    beforeFrame,
+    startFrame = 0,
+    ...operation
+  },
 ) {
-  let frameId = 0;
+  let frameId = startFrame;
   const visited = new Set();
   while (!visited.has(frameId)) {
     visited.add(frameId);
@@ -301,8 +305,8 @@ function syntheticPress(press) {
   };
 }
 
-async function sendKeys(api, { tabId, presses, opening, beforeFrame }) {
-  const operation = { kind: 'keys', presses, beforeFrame };
+async function sendKeys(api, { tabId, presses, opening, beforeFrame, startFrame }) {
+  const operation = { kind: 'keys', presses, beforeFrame, startFrame };
   return dispatch(opening, async () => receipt(await runSynthetic(api, tabId, operation), 'keyboard'));
 }
 
@@ -322,7 +326,7 @@ async function enterTarget(api, { tabId, documentId, ref, enterToken, signal, ve
   }
 }
 
-async function keyboard(api, { tabId, signal, check, prepare, verify, key, shift, opening }) {
+async function keyboard(api, { tabId, frameId, signal, check, prepare, verify, key, shift, opening }) {
   const presses = parseKeys(`${shift ? 'shift+' : ''}${key}`).map(syntheticPress);
   const guard = guardWith(signal, check);
   await guard();
@@ -330,7 +334,9 @@ async function keyboard(api, { tabId, signal, check, prepare, verify, key, shift
   await guard();
   await verify();
   await guard();
-  return sendKeys(api, { tabId, presses, opening, beforeFrame: await pinFrames(api, tabId, guard) });
+  const beforeFrame = await pinFrames(api, tabId, guard);
+  // Keys start in the control's own frame, which may not be the one the top page reports as focused.
+  return sendKeys(api, { tabId, presses, opening, beforeFrame, startFrame: frameId });
 }
 
 function checkFocus({ signal, check, verify }, press) {

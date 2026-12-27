@@ -1,3 +1,4 @@
+import { efforts } from './efforts.js';
 import { defaultInboxWaitMs } from './limits.js';
 import {
   tabId,
@@ -11,7 +12,6 @@ import {
   pageTextChars,
   pageTextOffset,
   shortcutRecipe,
-  workflowPeriods,
   screenshotRegion,
   batchNames,
 } from './tool-schemas.js';
@@ -52,6 +52,8 @@ export const sessionTools = {
       'set_main_tab to switch the sidebar main tab between agents and chat, ' +
       'set_language and set_appearance to set the sidebar language and appearance, ' +
       'set_alerts to turn desktop alerts on or off, ' +
+      'set_model with model, effort or both to change the model of a saved sidebar key from its next message (get lists ' +
+      'the keys; keyId defaults to the one in use, and effort default restores the provider’s own level), ' +
       'follow with enabled to toggle Follow for yourself or the connected agent identified by agentId. Use follow when the user asks to follow or stop following an agent. ' +
       'set_group_name with name to name the current session’s activity groups, or an empty name to restore automatic naming. ' +
       'stop_agent to stop one connected agent by agentId, ' +
@@ -66,6 +68,7 @@ export const sessionTools = {
           'set_language',
           'set_appearance',
           'set_alerts',
+          'set_model',
           'follow',
           'set_group_name',
           'stop_agent',
@@ -83,6 +86,9 @@ export const sessionTools = {
         appearance: choice('system', 'light', 'dark'),
         enabled: { type: 'boolean' },
         name: { type: 'string' },
+        keyId: id,
+        model: { type: 'string', minLength: 1 },
+        effort: choice('default', ...efforts),
         // Agent IDs are non-empty identifiers.
         agentId: { type: 'string', minLength: 1 },
       },
@@ -134,7 +140,7 @@ export const sessionTools = {
   browser_shortcuts: {
     name: 'browser_shortcuts',
     description:
-      'List saved prompts and workflows with their latest saved outcomes, save a prompt or workflow, edit a shortcut, delete it or run it. Running a prompt returns its saved instructions for you to follow. Running a recorded workflow uses a shared tab and any supplied input values. Create and schedule read-only page checks or record a workflow alongside the sidebar.',
+      'List saved prompts and workflows with their latest saved outcomes, save a prompt or workflow, edit a shortcut, delete it or run it. Running a prompt returns its saved instructions for you to follow. Running a recorded workflow uses a shared tab and any supplied input values. Create read-only page checks, schedule a check or workflow every given number of minutes (0 removes the schedule), or record a workflow alongside the sidebar.',
     inputSchema: body(
       {
         action: choice(
@@ -154,7 +160,7 @@ export const sessionTools = {
         ),
         kind: choice('check', 'recipe', 'prompt'),
         phrase: { type: 'string', minLength: 1 },
-        minutes: { type: 'integer', enum: workflowPeriods },
+        minutes: { type: 'integer', minimum: 0 },
         offset: pageTextOffset,
         recordingId: id,
         shortcutId: id,
@@ -191,11 +197,11 @@ export const sessionTools = {
   browser_handoff: {
     name: 'browser_handoff',
     description:
-      'Pause browser tools on a shared tab so the user can fill a masked password, card or one-time code field, or take another step only they can. Sign-in buttons and sign-in submits need no handoff. After request, use wait to resume in the same tab when the user clicks Continue or the sign-in or verification page clears after navigation. Take a fresh snapshot. Use pause_task or resume_task without a tabId to control the whole session. When a task is finished, use done with a short message to tell the user. A desktop alert shows it and each request if the user enabled alerts. With a tabId, clicking the alert opens that tab.',
+      'Pause browser tools on a shared tab so the user can fill a masked password, card or one-time code field, or take another step only they can. Sign-in buttons and sign-in submits need no handoff. After request, use wait to resume in the same tab when the user clicks Continue or the sign-in or verification page clears after navigation, or use resume to end your own request and carry on. Take a fresh snapshot. Use pause_task or resume_task without a tabId to control the whole session. When a task is finished, use done with a short message to tell the user. A desktop alert shows it and each request if the user enabled alerts. With a tabId, clicking the alert opens that tab.',
     inputSchema: body(
       {
         tabId,
-        action: choice('request', 'status', 'wait', 'done', 'pause_task', 'resume_task'),
+        action: choice('request', 'status', 'wait', 'resume', 'done', 'pause_task', 'resume_task'),
         reason: choice('login', 'verification', 'sensitive_input', 'payment', 'permission', 'manual'),
         instructions: { type: 'string', minLength: 1 },
         message: { type: 'string', minLength: 1 },
