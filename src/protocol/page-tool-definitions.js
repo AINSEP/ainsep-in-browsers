@@ -82,8 +82,10 @@ export const pageTools = {
   browser_find: {
     name: 'browser_find',
     description:
-      'Find one element by CSS selector, rank controls by role, name, label, placeholder and nearby text using query, or search normalized observation text with a regular expression using pattern. Optional frameId scopes any search. For a query or pattern, ref can scope the search to an element. Returns matches with action refs, ancestor context for patterns, and best when one match clearly wins.',
-    inputSchema: body({ tabId, query, pattern: searchPattern, frameId, ref, selector }, ['tabId']),
+      'Find one element by CSS selector, rank controls by role, name, label, placeholder and nearby text using query, or search normalized observation text with a regular expression using pattern. Optional frameId scopes any search. For a query or pattern, ref can scope the search to an element. Returns matches with action refs, ancestor context for patterns, and best when one match clearly wins. One reply holds 50 matches from the whole page. When nextOffset is returned, call again with it as offset for the next matches.',
+    inputSchema: body({ tabId, query, pattern: searchPattern, frameId, ref, selector, offset: pageTextOffset }, [
+      'tabId',
+    ]),
     annotations: annotations(true),
   },
   browser_element: {

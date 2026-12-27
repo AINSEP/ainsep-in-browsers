@@ -1454,7 +1454,7 @@
     },
     {
       "name": "browser_find",
-      "description": "Find one element by CSS selector, rank controls by role, name, label, placeholder and nearby text using query, or search normalized observation text with a regular expression using pattern. Optional frameId scopes any search. For a query or pattern, ref can scope the search to an element. Returns matches with action refs, ancestor context for patterns, and best when one match clearly wins.",
+      "description": "Find one element by CSS selector, rank controls by role, name, label, placeholder and nearby text using query, or search normalized observation text with a regular expression using pattern. Optional frameId scopes any search. For a query or pattern, ref can scope the search to an element. Returns matches with action refs, ancestor context for patterns, and best when one match clearly wins. One reply holds 50 matches from the whole page. When nextOffset is returned, call again with it as offset for the next matches.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1483,6 +1483,10 @@
           "selector": {
             "type": "string",
             "minLength": 1
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0
           }
         },
         "required": ["tabId"],
@@ -4233,7 +4237,7 @@
     },
     {
       "name": "browser_find",
-      "description": "Find one element by CSS selector, rank controls by role, name, label, placeholder and nearby text using query, or search normalized observation text with a regular expression using pattern. Optional frameId scopes any search. For a query or pattern, ref can scope the search to an element. Returns matches with action refs, ancestor context for patterns, and best when one match clearly wins.",
+      "description": "Find one element by CSS selector, rank controls by role, name, label, placeholder and nearby text using query, or search normalized observation text with a regular expression using pattern. Optional frameId scopes any search. For a query or pattern, ref can scope the search to an element. Returns matches with action refs, ancestor context for patterns, and best when one match clearly wins. One reply holds 50 matches from the whole page. When nextOffset is returned, call again with it as offset for the next matches.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -4262,6 +4266,10 @@
           "selector": {
             "type": "string",
             "minLength": 1
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0
           }
         },
         "required": ["tabId"],

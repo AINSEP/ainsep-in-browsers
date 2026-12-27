@@ -292,6 +292,7 @@ export const toolChecks = {
     const modes = [input.query, input.pattern, input.selector].filter((value) => value !== undefined);
     if (modes.length !== 1) throw new Error('Choose one query, pattern or CSS selector.');
     if (input.ref && input.selector) throw new Error('Use ref only to scope a query or pattern.');
+    if (input.selector && input.offset) throw new Error('Use offset only with a query or pattern.');
     if (input.ref && Object.hasOwn(input, 'frameId')) throw new Error('Choose an element or a frame to search.');
     if (input.pattern) validateSearchPattern(input.pattern);
   },

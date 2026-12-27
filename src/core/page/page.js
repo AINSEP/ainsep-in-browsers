@@ -543,7 +543,9 @@ export function operateOnDocument(operation) {
       return true;
     };
 
-    const omitted = scanRefMatches(append, full, root) || scanTextMatches({ append, full, root, queryLength: query.length });
+    // A search asks for every match and reads the whole page. A probe asks for a few and stays quick.
+    const scan = { append, full, root, queryLength: query.length, whole: limit === Infinity };
+    const omitted = scanRefMatches(append, full, root) || scanTextMatches(scan);
     return { matches, omitted };
   }
 
@@ -596,9 +598,12 @@ export function operateOnDocument(operation) {
     };
   }
 
-  function scanTextMatches({ append, full, root, queryLength }) {
+  function scanTextMatches({ append, full, root, queryLength, whole }) {
     // Include enough of each node to search for a long query while keeping wait probes bounded.
-    const scanLength = Math.max(1800, queryLength);
+    const scanLength = whole ? Infinity : Math.max(1800, queryLength);
+    // Repeated wait probes must yield quickly even when the requested text is absent.
+    const nodeLimit = whole ? Infinity : 12_000;
+    const textLimit = whole ? Infinity : 1800;
     const lines = textLines(({ parts }) => {
       // Joined numbers, such as a row of page links, can read as one private number, so try each piece first.
       // Join without a space because "#<b>1</b>" reads as "#1".
@@ -615,8 +620,7 @@ export function operateOnDocument(operation) {
     let textNodes = 0;
     for (const node of readableNodes(root)) {
       const text = node.nodeType === 3; // Text nodes have node type 3.
-      // Repeated wait probes must yield quickly even when the requested text is absent.
-      if (++visited > 12_000 || (text && ++textNodes > 1800)) {
+      if (++visited > nodeLimit || (text && ++textNodes > textLimit)) {
         omitted = true;
         break;
       }
@@ -872,11 +876,11 @@ export function operateOnDocument(operation) {
     ['checkbox', 'check box', 'tick box'],
   ];
   const searchFiller = new Set(['the', 'a', 'an', 'to', 'for', 'in', 'on', 'with', 'of', 'and', 'please', 'click']);
-  // Keep top candidates compact on pages with many repeated controls.
-  const searchResults = 10;
+  // One more than a reply holds, so the caller can tell that another reply follows.
+  const searchResults = 51;
   // Show a little text before the hit so a pattern match reads in context.
   const patternLeadChars = 40;
-  // Keep each pattern excerpt and its context short so ten matches still fit in one reply.
+  // Keep each pattern excerpt and its context short so a reply full of matches stays readable.
   const patternExcerptChars = 240;
   const patternContextChars = 240;
   // Three named ancestors plus a nearby heading identify where a match lives.
@@ -943,17 +947,24 @@ export function operateOnDocument(operation) {
       if (match) matches.push(match);
     }
     matches.sort((a, b) => b.score - a.score);
-    const id = operation.snapshotId ?? searchReferenceId();
-    const ranked = matches.slice(0, searchResults).map(({ el, ...candidate }, index) => ({
+    const limit = operation.limit ?? searchResults;
+    const refAt = searchRefs();
+    const ranked = matches.slice(0, limit).map(({ el, ...candidate }, index) => ({
       ...candidate,
-      ref: stableRef(el, `${id}:${index + 1}`),
+      ref: stableRef(el, refAt(index)),
       text: candidate.name,
       label: candidate.name,
     }));
-    const literal = textMatches(query.trim(), searchResults, root);
+    const literal = textMatches(query.trim(), Infinity, root);
     const names = new Set(ranked.map(({ text }) => text));
     const text = literal.matches.filter((match) => !names.has(match.text)).map(({ text }) => ({ text, score: 0 }));
-    return { title: clean(document.title), matches: [...ranked, ...text].slice(0, searchResults), omitted: literal.omitted };
+    return { title: clean(document.title), matches: [...ranked, ...text].slice(0, limit), omitted: literal.omitted };
+  }
+
+  // A reference ends in at most three digits, so a long result list takes a new prefix after every 999 matches.
+  function searchRefs() {
+    const ids = [operation.snapshotId ?? searchReferenceId()];
+    return (index) => `${(ids[Math.floor(index / 999)] ??= searchReferenceId())}:${(index % 999) + 1}`;
   }
 
   function patternFind() {
@@ -967,35 +978,27 @@ export function operateOnDocument(operation) {
       // The protocol validates first, but a direct page call must still fail safely.
       return { error: 'Invalid search pattern.' };
     }
-    const { matches, omitted } = patternMatches(term, root);
-    const id = operation.snapshotId ?? searchReferenceId();
+    const refAt = searchRefs();
     return {
       title: clean(document.title),
-      omitted,
-      matches: matches.map(({ el, ...match }, index) => ({
+      omitted: false,
+      matches: patternMatches(term, root).map(({ el, ...match }, index) => ({
         ...match,
-        ...(el && { ref: stableRef(el, `${id}:${index + 1}`) }),
+        ...(el && { ref: stableRef(el, refAt(index)) }),
       })),
     };
   }
 
   function patternMatches(term, root) {
     const scan = { term, found: [], named: [], lines: textLines((line) => patternLine(line, scan)) };
-    let visited = 0;
-    let textNodes = 0;
-    let omitted = false;
-    // Match literal search's scan budget so a broad pattern stays responsive on a large page.
-    const nodeLimit = 12_000;
-    const textLimit = 1800;
+    const limit = operation.limit ?? searchResults;
     for (const node of readableNodes(root)) {
-      const text = node.nodeType === 3; // Text nodes have node type 3.
-      omitted = ++visited > nodeLimit || (text && ++textNodes > textLimit) || scan.found.length > searchResults;
-      if (omitted) break;
-      if (text) patternText(node, scan);
+      if (scan.found.length >= limit) break;
+      if (node.nodeType === 3) patternText(node, scan); // Text nodes have node type 3.
       else if (node.nodeType === 1) patternElement(node, scan);
     }
     scan.lines.finish();
-    return { matches: scan.found.slice(0, searchResults), omitted: omitted || scan.found.length > searchResults };
+    return scan.found.slice(0, limit);
   }
 
   function patternText(node, scan) {

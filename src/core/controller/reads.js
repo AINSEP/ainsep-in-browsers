@@ -11,27 +11,36 @@ import { documentScope, frameScope, observationTargets, referenceScope } from '.
 import { getShared, requireSharedTab } from './sessions.js';
 import { probePageText, textIsAbsent, unreadReceipt } from './text-probe.js';
 
-// A short list keeps repeated controls useful without overcrowding the tool result.
-const findResults = 10;
+// The matches of one reply. The offset reaches the rest.
+const findResults = 50;
 // One nearby token can break a tie, but a smaller margin leaves the result for the caller to choose.
 const winningMargin = 2;
 
 export async function find(context, owner, { input }) {
-  const { tabId, query, pattern } = input;
+  const { tabId, query, pattern, offset = 0 } = input;
   const main = await documentScope(context, owner, tabId);
   const registry = main.references();
-  const operation = pattern ? { kind: 'pattern-find', pattern } : { kind: 'rank-find', query };
+  const search = pattern ? { kind: 'pattern-find', pattern } : { kind: 'rank-find', query };
+  // Every frame returns enough to fill the reply by itself, and one more to show that another reply follows.
+  const operation = { ...search, limit: offset + findResults + 1 };
   const read = await findMatches(context, owner, { main, registry, input, operation });
   await main.check();
   if (!pattern) read.matches.sort((a, b) => b.score - a.score);
-  const matches = read.matches.slice(0, findResults);
+  const matches = read.matches.slice(offset, offset + findResults);
+  const next = offset + findResults;
   for (const { ref, frameId, label } of matches) {
     const frame = read.targets.find((candidate) => candidate.frameId === frameId);
     if (ref) registry.set(ref, { ...frame, label, stable: true });
   }
-  const cut = Boolean(pattern) && read.matches.length > matches.length; // Each frame can fill the reply by itself.
-  const best = pattern ? undefined : clearWinner(matches);
-  return { tabId, untrustedPageContent: true, matches, ...(best && { best }), omitted: read.omitted || cut };
+  const best = pattern || offset ? undefined : clearWinner(matches);
+  return {
+    tabId,
+    untrustedPageContent: true,
+    matches,
+    ...(best && { best }),
+    omitted: read.omitted,
+    ...(read.matches.length > next && { nextOffset: next }),
+  };
 }
 
 function clearWinner([first, second]) {

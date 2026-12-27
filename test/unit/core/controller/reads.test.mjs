@@ -299,18 +299,27 @@ test('pattern find scans frames and returns context matches without a best pick'
   ]);
 });
 
-test('pattern find says when the matches from all frames exceed one reply', async (t) => {
+test('find pages through the matches of all frames with its offset', async (t) => {
   const { browser, call, root } = await controllerFixture(t);
-  browser.runInFrames = async () => [
-    {
-      documentId: root.documentId,
-      result: { matches: Array.from({ length: 11 }, (_, index) => ({ text: `Item ${index}` })), omitted: false },
-    },
-  ];
+  const operations = [];
   browser.frames = async () => [root];
-  const result = await call('browser_find', { pattern: 'Item' });
-  assert.equal(result.matches.length, 10);
-  assert.equal(result.omitted, true);
+  browser.runInFrames = async (_id, _targets, operation) => {
+    operations.push(operation);
+    const matches = Array.from({ length: 60 }, (_, index) => ({ text: `Item ${index}`, score: 60 - index, ref }));
+    return [{ documentId: root.documentId, result: { matches: matches.slice(0, operation.limit), omitted: false } }];
+  };
+  const first = await call('browser_find', { pattern: 'Item' });
+  assert.deepEqual([first.matches.length, first.nextOffset, first.omitted], [50, 50, false]);
+  const rest = await call('browser_find', { query: 'Item', offset: first.nextOffset });
+  assert.deepEqual(
+    [rest.matches.length, rest.matches[0].text, rest.nextOffset, rest.best],
+    [10, 'Item 50', undefined, undefined],
+  );
+  assert.deepEqual(
+    operations.map(({ limit }) => limit),
+    [51, 101],
+  );
+  await assert.rejects(call('browser_find', { selector: 'button', offset: 1 }), /only with a query or pattern/);
 });
 
 test('waits observe element state and URL changes', async (t) => {
