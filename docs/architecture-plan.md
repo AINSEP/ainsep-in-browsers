@@ -48,7 +48,7 @@ src/
     ports.js              JSDoc typedefs for the ports
     background.js         createBackground(ports, options); binds listeners synchronously
     panel-router.js       command table (was the background.js port switch)
-    controller/           sessions, reads, actions, native-tools, dispatch
+    controller/           sessions, approvals, reads, actions, native-tools, dispatch
     browser.js, urls.js
     file-export.js        fetch/verify/save core (prepareUrl injected)
     workflows.js, native-companion.js, providers.js, tabs.js, scoped-document.js, browser-deadline.js

@@ -1,6 +1,6 @@
 # AINSEP in Browsers
 
-AINSEP connects external MCP agents to your signed-in Chrome or Firefox browser. The sidebar shows what connected agents are doing. AINSEP acts on shared tabs without site or action approval prompts.
+AINSEP connects external MCP agents to your signed-in Chrome or Firefox browser. The sidebar shows what connected agents are doing. AINSEP acts on shared tabs without site or action approval prompts, except pay, buy and grant-access actions.
 
 ## Load the extension
 
@@ -147,6 +147,8 @@ Browsers unload tabs that have not been used for a while. When a tool needs the 
 Before filling a form whose field handlers may open a JavaScript dialog, start `browser_dialog` with `action: "watch"` so the fill can report the interruption instead of waiting on a blocked page. Firefox has no dialog observer, so handle its dialogs directly in the browser. Some pages ask whether to leave when they hold unsaved changes. In Chrome, `browser_navigate`, `browser_history` and closing a tab report that prompt with `requiresDialog: true`. Accept it with `browser_dialog` to leave, or dismiss it to stay. If the debugger could not attach first, answer the prompt in Chrome. Before a click that may leave such a page, start a dialog watch. In Firefox, answer the prompt in the browser. A Chrome dialog watch can run alongside one native pointer, native keyboard, or capture operation on the same tab. If a watched dialog interrupts native input, a queued receipt requires that the keydown, the first button press of a click or drag, or the move for a standalone hover has been issued. Diagnostics, PDF export and `browser_evaluate` also use the tab's one operation slot, so they can run alongside a dialog watch and console and network tracking. A visual recording holds that operation slot, so finish recording before starting native gestures, screenshots, diagnostics, a PDF export, or JavaScript. Console and network tracking keeps Chrome's debugger attached, with Chrome's debugging banner, until the tab is released or the banner is cancelled. It continues across navigations, and each read returns only entries from the current site.
 
 Chrome blocks the debugger while another extension has a frame in the page, such as a password manager's inline menu. Tools that need the debugger then return an error that says how to clear it. Snapshots and clicks by ref keep working, and the other tools recover once the frame is gone.
+
+Pay, buy and grant-access actions, and submitting a form with card details, show an approval card in the sidebar. **Approve** runs the action once. **Decline**, **Stop**, pausing or releasing the tab returns a declined error to the agent. The call waits for the answer without a time limit, and with desktop alerts on an alert tells you a card is waiting. Sign-in buttons and sign-in forms run without a card. Recorded workflows leave out card and sign-in submit steps.
 
 Console entries show logged objects and arrays as JSON text. A map or set shows its type and size there, and `browser_evaluate` lists the items of a map, set or typed array as well. Chrome reads a logged object just after the call, so a page that changes the object at once can show the newer values. It keeps its own short description for objects nested more than five levels deep.
 
