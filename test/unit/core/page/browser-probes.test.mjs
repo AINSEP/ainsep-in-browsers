@@ -914,7 +914,7 @@ test('screenshot masking clips and deduplicates private boxes and protects the p
   input.getClientRects = () => [box(42, 40, 48, 45)];
   // A secret field inside another mask adds none of its own.
   const inner = captureInput('password');
-  inner.getClientRects = () => [box(91, 92, 100, 100)];
+  inner.getClientRects = () => [box(91, 92, 100, 100), box(92, 93, 95, 95)];
   const host = captureElement('private-widget');
   host.getClientRects = () => [box(40, 38, 55, 52), box(40, 38, 55, 52), box(105, 20, 109, 30)];
   const text = captureElement('p', ['Bearer abcdefghijklmno']);
