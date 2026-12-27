@@ -5,7 +5,6 @@ import { createGifEncoder } from './gif.js';
 import { clipCaption, drawVisualOverlays } from './visual-overlays.js';
 
 const captureInterval = 500;
-const maxClipBytes = 12 * 1024 * 1024;
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 function visualControls(document) {
@@ -103,13 +102,7 @@ function startEncoders(media, image, stop) {
   const finished = Promise.withResolvers();
   media.recorder.onstop = finished.resolve;
   media.recorder.ondataavailable = ({ data }) => {
-    if (data.size && media.bytes + data.size <= maxClipBytes) {
-      media.chunks.push(data);
-      media.bytes += data.size;
-    } else if (data.size) {
-      media.outcome = 'visualSizeLimit';
-      stop();
-    }
+    if (data.size) media.chunks.push(data);
   };
   media.recorder.onerror = () => {
     media.outcome = 'visualEncoderStopped';
@@ -173,7 +166,7 @@ async function recordClip(tabId, { run, media }, { send, setStatus, stop, showCl
     // Recording duration is stored in milliseconds, and the display uses minutes.
     setStatus('visualRecordingLocal', { recording: true, values: { origin, count: maxClipDuration / 60_000 } });
     const timeStarted = performance.now();
-    while (!signal.aborted && performance.now() - timeStarted < maxClipDuration && media.bytes < maxClipBytes) {
+    while (!signal.aborted && performance.now() - timeStarted < maxClipDuration) {
       const next = await send('visual-frame', { recordingId: id }, signal);
       if (next.skipped) {
         await wait(captureInterval);
@@ -250,7 +243,7 @@ export function bindVisualPanel({ document, send, readView }) {
     state.current = run;
     render(readView());
     setStatus('visualStarting', { recording: true });
-    const media = { error: undefined, canvas: document.createElement('canvas'), chunks: [], bytes: 0, gifSampleAt: -Infinity,
+    const media = { error: undefined, canvas: document.createElement('canvas'), chunks: [], gifSampleAt: -Infinity,
       outcome: 'visualReadyToDownload' };
     return recordClip(tabId, { run, media }, { send, setStatus, stop, showClip, finishRecording });
   }

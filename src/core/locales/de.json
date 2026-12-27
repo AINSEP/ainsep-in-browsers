@@ -281,7 +281,6 @@
     "one": "Nach {count} Schritt gestoppt. {message}",
     "other": "Nach {count} Schritten gestoppt. {message}"
   },
-  "attachmentLimit": "Wähle Dateien mit insgesamt höchstens {limit} MiB aus.",
   "attachmentReadFailed": "Die Datei konnte nicht gelesen werden.",
   "outlineRow": "{role} · {label}",
   "outlineDisabled": "{role} · {label} (deaktiviert)",
@@ -296,7 +295,6 @@
   "approvedScreenshot": "Genehmigter maskierter Screenshot",
   "downloadScreenshot": "Screenshot herunterladen",
   "visualReady": "Nimm einen maskierten Clip des geteilten Tabs auf.",
-  "visualSizeLimit": "Der Clip hat das Größenlimit erreicht.",
   "visualEncoderStopped": "Chrome hat den Video-Encoder gestoppt.",
   "visualRecordingLocal": "Lokale Aufnahme von {origin} · bis zu {count} Minuten",
   "visualEnded": "Aufnahme beendet.",

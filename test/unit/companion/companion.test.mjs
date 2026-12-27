@@ -307,7 +307,7 @@ test('the host streams local files ahead of the upload call and waits for the ou
   const disk = fakeDisk({ '/files/notes.txt': 'fixture' });
   const output = new PassThrough();
   const write = output.write.bind(output);
-  const { server, messages, ready } = await fixture(t, { open: disk.open, output });
+  const { server, messages, ready, delays, timers } = await fixture(t, { open: disk.open, output });
   ready();
   const client = server.connect();
   // A slow browser can fill the output buffer on a file chunk before it drains.
@@ -341,6 +341,8 @@ test('the host streams local files ahead of the upload call and waits for the ou
   assert.ok(drained);
   assert.deepEqual(call.args.paths, ['/files/notes.txt'], 'the call follows its files');
   assert.deepEqual(client.sent, []);
+  assert.deepEqual(delays.slice(-3), Array(3).fill(callWorkUnitMs), 'each delivered piece restarts the call deadline');
+  assert.equal(timers.size, 1, 'only the newest deadline stays armed');
 });
 
 test('the host reports an unreadable path and cancels the staged upload', async (t) => {
@@ -519,6 +521,14 @@ test('the companion budgets scrolling extraction and Unicode typing in standalon
     [{ ...keyboard, arguments: { tabId: 7, keys: 'Enter' } }, 0],
     [{ ...keyboard, arguments: { tabId: 7, text: 'abc' } }, 0],
     [{ ...keyboard, arguments: { tabId: 7, text: '🪴', pacing: 75_000 } }, 0],
+    // A tab can show a very large PDF, so reading a page leaves time for one.
+    [{ name: 'browser_page_text', arguments: { tabId: 7 } }, 600_000],
+    [{ name: 'browser_open', arguments: { url: 'https://fixture.test', read: 'text' } }, 600_000],
+    [
+      { name: 'browser_open', arguments: { urls: ['https://fixture.test', 'https://fixture.test'], read: 'text' } },
+      1_200_000,
+    ],
+    [{ name: 'browser_open', arguments: { url: 'https://fixture.test' } }, 0],
   ];
   for (const [index, [{ name, arguments: args }]] of steps.entries()) {
     client.receive({ type: 'call', id: String(index), name, args });

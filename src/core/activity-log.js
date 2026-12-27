@@ -69,7 +69,8 @@ function visibleEntries(matches, { limit, detail, cursor, after }) {
     if (entries.length >= limit) break;
     const entry = projectEntry(source, { detail, cursor });
     bytes += encodedSize(entry);
-    if (bytes > maxLogReplyBytes) break;
+    // One longer entry is still returned alone. The caller stores that reply as an artifact.
+    if (bytes > maxLogReplyBytes && entries.length) break;
     entries.push(entry);
   }
   return forward ? entries : entries.reverse();

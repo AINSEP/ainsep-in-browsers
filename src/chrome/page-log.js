@@ -10,7 +10,6 @@ import {
   trackRequest,
 } from '../core/network-records.js';
 import { addExtra, allowExtra, finishTiming, headerEntries, noteRedirect, responseTiming } from './network-events.js';
-import { clip } from '../core/bounded-text.js';
 import { consoleText, copyLoggedObjects, settleCopies } from './console-values.js';
 import { metadataNetworkSettings } from './debugger-domains.js';
 import { openWorkerLog } from './service-worker-log.js';
@@ -21,7 +20,6 @@ import { verifyDocument } from '../core/scoped-document.js';
 import { describeRequest, describeResponse, readResponseBody } from './network-details.js';
 
 // Data and tracking URLs can be very long. Their start identifies them.
-const maxUrlLength = 1000;
 // Chrome reports network times in seconds.
 const millisecondsPerSecond = 1000;
 const consoleLevels = new Map([
@@ -61,7 +59,7 @@ function createState(startedAt, { newId, url, now }) {
 
 function location(url, lineNumber) {
   return {
-    ...(url && { url: clip(safeConsoleUrl(url), maxUrlLength) }),
+    ...(url && { url: safeConsoleUrl(url) }),
     // Chrome counts lines from zero. DevTools shows them from one.
     ...(Number.isInteger(lineNumber) && { line: lineNumber + 1 }),
   };
@@ -151,8 +149,8 @@ function exceptionRevoked(state, { exceptionId }) {
 function respond(request, response = {}) {
   const { entry } = request;
   if (Number.isInteger(response.status)) entry.status = response.status;
-  if (response.statusText) entry.statusText = clip(String(response.statusText), maxUrlLength);
-  if (response.mimeType) entry.mimeType = clip(String(response.mimeType), maxUrlLength);
+  if (response.statusText) entry.statusText = String(response.statusText);
+  if (response.mimeType) entry.mimeType = String(response.mimeType);
   describeResponse(request, response);
   if (response.headers) recordHeaders(entry, 'responseHeaders', headerEntries(response.headers));
   responseTiming(request, response);
@@ -214,8 +212,7 @@ function attachAppliedRoute(state, requestId, entry) {
 function requestFailed(state, event) {
   const request = finish(state, event.requestId, event.timestamp);
   if (request?.entry.details?.responseBody) request.entry.details.responseBody = unavailableBody('request failed');
-  if (request)
-    request.entry.failed = event.canceled ? 'canceled' : clip(String(event.errorText ?? 'failed'), maxUrlLength);
+  if (request) request.entry.failed = event.canceled ? 'canceled' : String(event.errorText ?? 'failed');
 }
 
 const handlers = {

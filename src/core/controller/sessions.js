@@ -1,4 +1,3 @@
-import { maxAttachmentBytes } from '../../protocol/limits.js';
 import { BrowserToolError, toolFailures } from '../../protocol/errors.js';
 import { alertHandoff } from '../alerts.js';
 import { webUrl } from '../urls.js';
@@ -442,13 +441,10 @@ export async function attachFiles(context, tabId, { origin, files }) {
 }
 
 function stageAttachments(files) {
-  let length = 0;
   return files.map((file) => {
     assertValidAttachment(file);
     // Each base64 quartet encodes three bytes, minus one byte for each padding character.
     const bytes = (file.data.length / 4) * 3 - Number(file.data.endsWith('=')) - Number(file.data.endsWith('=='));
-    length += bytes;
-    if (length > maxAttachmentBytes) throw new Error('Attachments must total at most 6 MiB.');
     return { name: file.name, mimeType: file.mimeType, data: file.data, bytes };
   });
 }

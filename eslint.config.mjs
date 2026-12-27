@@ -8,6 +8,7 @@ import architecture from './scripts/eslint/architecture.mjs';
 // may exceed the function-size limit; its inner functions obey every rule.
 const injectedPageFunctions = [
   'src/core/page/page.js',
+  'src/core/page/file-pieces.js',
   'src/core/page/page-metrics.js',
   'src/core/page/frame-geometry.js',
   'src/core/page/performance.js',

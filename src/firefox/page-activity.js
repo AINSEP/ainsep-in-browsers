@@ -2,7 +2,6 @@ import { createActivity, readActivity, trackingResult } from '../core/activity-l
 import { createRouteRules } from '../core/network-routes.js';
 import { networkPageTracking, retainedRequests } from '../core/network-records.js';
 import { createConsoleFeed, safeConsoleText, safeConsoleUrl } from '../core/console-feed.js';
-import { clip } from '../core/bounded-text.js';
 import { hookPageConsole, relayPageConsole } from '../core/page/console-hook.js';
 import { verifyDocument } from '../core/scoped-document.js';
 import { watchRequests } from './request-log.js';
@@ -11,7 +10,6 @@ import { watchRequests } from './request-log.js';
 const eventName = 'ainsep-console-entry';
 const messageType = 'ainsep-console-entry';
 // Script URLs can be very long. Their start identifies them.
-const maxUrlLength = 1000;
 const levels = new Set(['error', 'warning', 'log', 'info', 'debug', 'other']);
 
 function originOf(value) {
@@ -38,7 +36,7 @@ function consoleEntry(entry, now) {
     level: levels.has(level) ? level : 'other',
     ...(exception === true && { exception: true }),
     text: safeConsoleText(text),
-    ...(typeof url === 'string' && url && { url: clip(safeConsoleUrl(url), maxUrlLength) }),
+    ...(typeof url === 'string' && url && { url: safeConsoleUrl(url) }),
     ...(Number.isInteger(line) && { line }),
     timestamp: Number.isFinite(timestamp) ? timestamp : now(),
   };

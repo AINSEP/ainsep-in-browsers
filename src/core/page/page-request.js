@@ -15,20 +15,17 @@ export function pageRequestControl({ id, phase, group }) {
   return { cleared: true };
 }
 
-export async function fetchDocumentRequest({ id, url, format, byteLimit }) {
+export async function fetchDocumentRequest({ id, url, format }) {
   const request = globalThis[Symbol.for('ainsep-page-requests')]?.get(id);
   if (!request) return { error: 'The document operation ended before dispatch.' };
   const { signal } = request.controller;
   async function readBody(reader) {
     const chunks = [];
-    let bytes = 0;
     try {
       for (;;) {
         signal.throwIfAborted();
         const { value, done } = await reader.read();
         if (done) break;
-        bytes += value.byteLength;
-        if (bytes > byteLimit) throw new Error('The response exceeds the existing file export size.');
         chunks.push(value);
       }
     } finally {
@@ -48,21 +45,38 @@ export async function fetchDocumentRequest({ id, url, format, byteLimit }) {
     if (format !== 'auto') return format;
     return contentType.includes('json') ? 'json' : 'text';
   }
+  async function base64(blob) {
+    const bytes = new Uint8Array(await blob.arrayBuffer());
+    let binary = '';
+    // Encode in blocks so a large body does not overflow the argument limit.
+    for (let index = 0; index < bytes.length; index += 8192)
+      binary += String.fromCharCode(...bytes.subarray(index, index + 8192));
+    return btoa(binary);
+  }
+  // One script result holds at most 64 MiB, so a larger body waits here and returns in pieces.
+  function hold(result, key, value) {
+    if (value.length <= 16 * 1024 * 1024) return { ...result, [key]: value };
+    request.body = value;
+    return { ...result, held: key, heldLength: value.length };
+  }
   const response = await fetch(url, { method: 'GET', credentials: 'include', signal });
   const contentType = (response.headers.get('content-type') ?? '').split(';')[0].trim().toLowerCase();
   const metadata = { url: response.url, status: response.status, ok: response.ok, contentType };
-  const reader = response.body?.getReader();
-  const blob = new Blob(reader ? await readBody(reader) : []);
+  const blob = new Blob(response.body ? await readBody(response.body.getReader()) : []);
   const kind = bodyKind(contentType);
-  if (kind === 'html') {
-    return { ...metadata, markup: await blob.text(), format: format === 'markdown' ? 'markdown' : 'text' };
-  }
-  if (kind === 'text') {
-    return { ...metadata, format: textFormat(contentType), text: await blob.text() };
-  }
-  let binary = '';
-  for (const byte of new Uint8Array(await blob.arrayBuffer())) binary += String.fromCharCode(byte);
-  return { ...metadata, format: 'binary', data: btoa(binary) };
+  if (kind === 'binary') return hold({ ...metadata, format: 'binary' }, 'data', await base64(blob));
+  if (kind === 'text') return hold({ ...metadata, format: textFormat(contentType) }, 'text', await blob.text());
+  return hold({ ...metadata, format: format === 'markdown' ? 'markdown' : 'text' }, 'markup', await blob.text());
+}
+
+export function readDocumentBody({ id, offset }) {
+  const body = globalThis[Symbol.for('ainsep-page-requests')]?.get(id)?.body;
+  if (body === undefined) return { error: 'The document operation ended before its body was read.' };
+  let end = offset + 16 * 1024 * 1024;
+  // A split surrogate pair would not survive the transfer, so keep both halves in one piece.
+  const last = body.charCodeAt(end - 1);
+  if (last >= 0xd800 && last <= 0xdbff) end++;
+  return { piece: body.slice(offset, end) };
 }
 
 export async function listDocumentTools({ id, offset, ids, group }) {

@@ -269,7 +269,6 @@
   "workflowStoppedSteps": {
     "other": "在 {count} 个步骤后停止。{message}"
   },
-  "attachmentLimit": "所选文件的总大小不能超过 {limit} MiB。",
   "attachmentReadFailed": "无法读取该文件。",
   "outlineRow": "{role} · {label}",
   "outlineDisabled": "{role} · {label}（已禁用）",
@@ -283,7 +282,6 @@
   "approvedScreenshot": "已批准的已脱敏截图",
   "downloadScreenshot": "下载截图",
   "visualReady": "录制共享标签页的脱敏视频片段。",
-  "visualSizeLimit": "片段已达到大小上限。",
   "visualEncoderStopped": "Chrome 已停止视频编码器。",
   "visualRecordingLocal": "正在本地录制 {origin} · 最长 {count} 分钟",
   "visualEnded": "录制已结束。",

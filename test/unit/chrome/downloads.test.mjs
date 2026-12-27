@@ -25,7 +25,7 @@ function clipboardDocument() {
   };
 }
 
-test('local download blobs require the extension sender, valid bytes, and one of four slots', async (t) => {
+test('local download blobs require the extension sender and valid bytes, and queue past four files', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const previous = globalThis.chrome;
   const page = clipboardDocument();
@@ -38,7 +38,7 @@ test('local download blobs require the extension sender, valid bytes, and one of
     delete globalThis.createImageBitmap;
   });
   const listeners = [];
-  const ids = Array.from({ length: 5 }, (_, index) => fixtureId.replace(/f$/, String(index)));
+  const ids = Array.from({ length: 6 }, (_, index) => fixtureId.replace(/f$/, String(index)));
   globalThis.chrome = {
     runtime: { id: ownId, onMessage: { addListener: (value) => listeners.push(value) } },
   };
@@ -105,14 +105,14 @@ test('local download blobs require the extension sender, valid bytes, and one of
   assert.equal(message(clipboard, { id: ownId, tab: { id: 7 } }), undefined);
   assert.equal(message({ ...clipboard, id: 'not-a-uuid' }), undefined);
 
-  const limit = 8 * 1024 * 1024;
+  // Larger than one extension message, assembled from the runtime-sized chunks.
+  const limit = 9 * 1024 * 1024;
   const startFile = (id, mimeType = 'application/pdf', text = '%PDF-fixture') => {
     assert.deepEqual(message({ id, mimeType, bytes: text.length }), {});
     assert.deepEqual(append(btoa(text.slice(0, 5)), id), {});
     assert.deepEqual(append(btoa(text.slice(5)), id), {});
     return finish(id).url;
   };
-  assert.match(message({ bytes: limit + 1 }).error, /unsupported size or format/);
   assert.deepEqual(message({ bytes: limit, mimeType: 'application/octet-stream' }), {});
   const chunk = Buffer.alloc(256 * 1024).toString('base64');
   for (let written = 0; written < limit; written += 256 * 1024) assert.deepEqual(append(chunk), {});
@@ -130,9 +130,21 @@ test('local download blobs require the extension sender, valid bytes, and one of
   assert.equal(await response.text(), '%PDF-fixture');
   assert.match(message({ id: ids[0] }).error, /Finish an existing local download/);
   for (const id of ids.slice(1, 4)) assert.deepEqual(message({ id }), {}, 'pending files use the existing slots');
-  assert.match(message({ id: ids[4] }).error, /Finish an existing local download/);
+  const answered = [];
+  for (const id of ids.slice(4)) {
+    const command = { type: 'ainsep-local-file', id, operation: 'start', mimeType: 'application/pdf', bytes: 1 };
+    assert.equal(downloadListener(command, { id: ownId }, (reply) => answered.push([id, reply])), true);
+  }
+  await new Promise(setImmediate);
+  assert.deepEqual(answered, [], 'a fifth and sixth file wait for a slot');
   assert.deepEqual(message({ id: ids[0], operation: 'revoke' }), {});
   await assert.rejects(fetch(url), TypeError);
+  await new Promise(setImmediate);
+  assert.deepEqual(answered, [[ids[4], {}]], 'the first to wait gets the freed slot');
+  assert.deepEqual(message({ id: ids[4], operation: 'revoke' }), {});
+  await new Promise(setImmediate);
+  assert.deepEqual(answered, [[ids[4], {}], [ids[5], {}]]);
+  assert.deepEqual(message({ id: ids[5], operation: 'revoke' }), {});
   const json = '{"count":42}';
   const expiring = startFile(ids[4], 'application/json', json);
   const report = await fetch(expiring);
@@ -140,6 +152,12 @@ test('local download blobs require the extension sender, valid bytes, and one of
   assert.equal(await report.text(), json);
   t.mock.timers.tick(120_000);
   await assert.rejects(fetch(expiring), TypeError, 'expiry revokes a blob even without a download event');
+  assert.deepEqual(message({ bytes: 2 }), {});
+  t.mock.timers.tick(100_000);
+  assert.deepEqual(append(btoa('a')), {});
+  t.mock.timers.tick(100_000);
+  assert.deepEqual(append(btoa('b')), {}, 'a transfer that keeps moving outlives one lifetime');
+  message({ operation: 'revoke' });
   assert.deepEqual(message({ id: ids[4], operation: 'revoke' }), {}, 'revocation is idempotent after expiry');
   assert.deepEqual(message({ id: ids[1] }), {}, 'a pending file releases its slot on expiry');
 });

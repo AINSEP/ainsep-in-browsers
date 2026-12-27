@@ -281,7 +281,6 @@
     "one": "{count} चरण के बाद रोका गया। {message}",
     "other": "{count} चरणों के बाद रोका गया। {message}"
   },
-  "attachmentLimit": "कुल मिलाकर {limit} MiB से अधिक न होने वाली फ़ाइलें चुनें।",
   "attachmentReadFailed": "फ़ाइल पढ़ी नहीं जा सकी।",
   "outlineRow": "{role} · {label}",
   "outlineDisabled": "{role} · {label} (अक्षम)",
@@ -296,7 +295,6 @@
   "approvedScreenshot": "स्वीकृत मास्क किया गया स्क्रीनशॉट",
   "downloadScreenshot": "स्क्रीनशॉट डाउनलोड करें",
   "visualReady": "शेयर किए गए टैब की मास्क की हुई क्लिप रिकॉर्ड करें।",
-  "visualSizeLimit": "क्लिप अपनी आकार सीमा तक पहुँच गई।",
   "visualEncoderStopped": "Chrome ने वीडियो एन्कोडर रोक दिया।",
   "visualRecordingLocal": "{origin} लोकल रूप से रिकॉर्ड हो रहा है · अधिकतम {count} मिनट",
   "visualEnded": "रिकॉर्डिंग समाप्त हुई।",

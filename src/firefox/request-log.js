@@ -2,11 +2,9 @@ import { maxEntries } from '../core/activity-log.js';
 import { redactUrl, unavailableBody } from '../core/network-details.js';
 import { appliedRoute, canReplaceBody, responseHeaders as amendedHeaders } from '../core/network-routes.js';
 import { requestMetadata, trackRequest } from '../core/network-records.js';
-import { clip } from '../core/bounded-text.js';
 import { requestHeaders, responseHeaders, watchRequestDetails } from './network-details.js';
 
 // Data and tracking URLs can be very long. Their start identifies them.
-const maxUrlLength = 1000;
 // Firefox reports a load stopped by navigation, a stop or a page script as aborted.
 const abortedError = 'NS_BINDING_ABORTED';
 // Firefox resource types under the names the DevTools network panel and the Chrome build use.
@@ -75,10 +73,10 @@ function started(state, details) {
 function respond({ entry }, details) {
   if (Number.isInteger(details.statusCode)) entry.status = details.statusCode;
   const text = statusText(details.statusLine);
-  if (text) entry.statusText = clip(text, maxUrlLength);
+  if (text) entry.statusText = text;
   if (details.statusLine) requestMetadata(entry).httpVersion = details.statusLine.split(' ', 1)[0];
   const mimeType = contentType(details.responseHeaders);
-  if (mimeType) entry.mimeType = clip(mimeType, maxUrlLength);
+  if (mimeType) entry.mimeType = mimeType;
 }
 
 function finish(state, details) {
@@ -105,7 +103,7 @@ function failed(state, details) {
   const request = finish(state, details);
   if (!request) return;
   const error = String(details.error ?? 'failed');
-  request.entry.failed = error === abortedError ? 'canceled' : clip(error, maxUrlLength);
+  request.entry.failed = error === abortedError ? 'canceled' : error;
   const requestDetails = request.entry.details;
   if (requestDetails?.responseBody?.unavailable === 'pending')
     requestDetails.responseBody = unavailableBody('request failed');
