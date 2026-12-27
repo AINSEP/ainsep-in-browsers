@@ -1235,7 +1235,7 @@ function servePage(request, response) {
   response.end(`<!doctype html><html lang="en"><meta charset="utf-8">${body}</html>`);
 }
 
-export async function startFixture(runtime) {
+export async function startFixture(runtime, handler) {
   runtime.signal.throwIfAborted();
   const model = { handle: undefined };
   const documents = new Map(); // Paths and the bytes of PDF files that a scenario adds.
@@ -1243,6 +1243,8 @@ export async function startFixture(runtime) {
   const routes = { requests: 0 };
   const report = { ready: false };
   const server = createServer((request, response) => {
+    // A caller with its own page replaces every scenario route.
+    if (handler) return handler(request, response);
     if (serveNetworkFixture({ request, response }, routes)) return;
     if (request.url === '/reports') {
       return response

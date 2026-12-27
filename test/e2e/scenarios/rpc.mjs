@@ -46,7 +46,7 @@ export function createRpc(write, { signal, timeout }) {
   return { send, close, progress, receive: (id, answer) => settle(pending, id, answer) };
 }
 
-export async function openBrowserRpc(address, runtime) {
+export async function openBrowserRpc(address, runtime, onEvent) {
   runtime.signal.throwIfAborted();
   const socket = new WebSocket(address);
   runtime.defer(() => socket.close());
@@ -63,8 +63,10 @@ export async function openBrowserRpc(address, runtime) {
   socket.addEventListener('error', () => rpc.close('The browser debugging connection failed.'));
   socket.addEventListener('message', ({ data }) => {
     try {
-      const { id, result, error, message, method, params } = JSON.parse(data);
+      const event = JSON.parse(data);
+      const { id, result, error, message, method, params } = event;
       events.get(method)?.(params);
+      if (method) onEvent?.(event);
       rpc.receive(id, { result, error: message || error?.message || error });
     } catch (error) {
       rpc.close(`Invalid browser protocol message: ${error.message}`);
