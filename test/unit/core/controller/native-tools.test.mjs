@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { setImmediate } from 'node:timers/promises';
-import { childRef, controllerFixture, ref, origin, tabId } from './fixture.mjs';
+import { approvals, childRef, controllerFixture, ref, origin, tabId } from './fixture.mjs';
 
 const point = { x: 10, y: 15 };
 const bounds = { x: 0, y: 0, width: 100, height: 100 };
@@ -230,7 +230,13 @@ test('picture verification checks cancellation, expiry and picture replacement',
   const changes = [
     [(abort) => abort.abort(new Error('call cancelled')), /call cancelled/],
     [() => (state.now += 120_000), /screenshot is stale/],
-    [clearPicture, /screenshot is stale/],
+    [
+      () => {
+        state.now += 120_000;
+        clearPicture();
+      },
+      /screenshot is stale/,
+    ],
     [
       () => controller.frameChanged({ tabId, frameId: 0, documentId: 'another' }),
       /page or session changed|screenshot is stale/,
@@ -246,6 +252,34 @@ test('picture verification checks cancellation, expiry and picture replacement',
       'reject before dispatch when the picture is no longer valid',
     );
   }
+});
+
+test('a screenshot outlives its timer while a card waits or after a card extended it', async (t) => {
+  const capture = { screenshot: async () => masked };
+  const env = await controllerFixture(t, { capture, nativeInput: { pointer() {} } });
+  const { browser, call, controller, panel, state, timers } = env;
+  nativePage(browser);
+  const page = browser.runInPage;
+  browser.runInPage = async (tab, documentId, input) => {
+    if (input.kind === 'act' && !input.approved) throw new Error('approval-needed:["Pay",""]');
+    return input.kind === 'act' ? { dispatched: true } : page(tab, documentId, input);
+  };
+  await call('browser_snapshot');
+  await takePicture(env);
+  const fire = () => {
+    const [timer, expire] = [...timers].find(([{ delay }]) => delay >= 90_000);
+    timers.delete(timer);
+    expire();
+    return [...timers.keys()].map(({ delay }) => delay).filter((delay) => delay >= 90_000);
+  };
+  state.now = 30_000;
+  assert.deepEqual(fire(), [90_000], 'wait out the time a card added');
+  const clicked = assert.rejects(call('browser_click', { ref }), /declined/);
+  const [card] = await approvals(panel);
+  state.now = 500_000;
+  assert.deepEqual(fire(), [120_000], 'keep the screenshot that a waiting card may need');
+  controller.finishApproval(card.id, false);
+  await clicked;
 });
 
 test('a screenshot omits the pointer ID without pointer readiness and is withheld after cancellation', async (t) => {

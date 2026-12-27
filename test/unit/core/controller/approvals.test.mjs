@@ -231,3 +231,23 @@ test('time on a card does not age the screenshot it is about', async (t) => {
   await result;
   assert.equal(picture.expiresAt, 6000);
 });
+
+test('a field write that waits on a card is not treated as stalled', async (t) => {
+  const fillField = async (_tabId, _documentId, field) => {
+    if (!field.approved) throw new Error(approvalMarker + key);
+    return { dispatched: true, verified: true };
+  };
+  const { controller, call, panel, timers } = await controllerFixture(t, { browser: { fillField } });
+  const filled = call('browser_form_fill', { fields: [{ label: 'First', value: 'a' }] });
+  const [card] = await approvals(panel);
+  // The field bound is the only 10-second timer in this call.
+  const [timer, expire] = [...timers].find(([{ delay }]) => delay === 10_000);
+  timers.delete(timer);
+  expire();
+  assert.ok(
+    [...timers.keys()].some(({ delay }) => delay === 10_000),
+    'bound the write again instead of reporting it stalled',
+  );
+  controller.finishApproval(card.id, true);
+  assert.equal((await filled).complete, true);
+});

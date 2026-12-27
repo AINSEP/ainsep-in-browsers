@@ -54,3 +54,58 @@ test('native console event posters are tied to both the owner and the active bro
   emit({ sequence: 4 });
   assert.equal(messages.at(-1).sequence, 1);
 });
+
+test('native calls tell the companion while a card waits, only on the active channel', async () => {
+  let active = true;
+  let postFails = false;
+  let lost = 0;
+  let watch;
+  let watching = 0;
+  const messages = [];
+  const channel = {
+    post(message) {
+      if (postFails) throw new Error('closed');
+      messages.push(message);
+    },
+  };
+  const controller = {
+    connect() {},
+    disconnect() {},
+    watchApprovals(listener) {
+      watch = listener;
+      watching++;
+      return () => watching--;
+    },
+    async call() {
+      watch(true);
+      watch(false);
+      active = false;
+      watch(true);
+      active = true;
+      postFails = true;
+      watch(true);
+      postFails = false;
+      return {};
+    },
+  };
+  const sessions = createNativeSessions({
+    capabilities: capabilityProfile('chrome'),
+    controller,
+    isCurrent: () => active,
+    lost: () => {
+      lost++;
+    },
+  });
+  const owner = 'fixture-owner';
+  sessions.receive(channel, { type: 'session-start', owner });
+  await sessions.receive(channel, { type: 'call', id: 'card-call', owner, name: 'browser_list_tabs', args: {} });
+  assert.deepEqual(
+    messages.filter(({ type }) => type === 'approvals'),
+    [
+      { type: 'approvals', owner, waiting: true },
+      { type: 'approvals', owner, waiting: false },
+    ],
+  );
+  assert.equal(lost, 1, 'a failed post drops the channel');
+  assert.equal(watching, 0, 'the call stops watching when it ends');
+});
