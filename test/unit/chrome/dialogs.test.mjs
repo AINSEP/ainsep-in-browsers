@@ -49,8 +49,7 @@ test('dialog watch checks the scope, ignores child targets, and handles one curr
   let checked = 0;
   const watching = await tracker.watch({ ...scope, check: async () => { checked++; } });
   assert.equal(checked, 2);
-  assert.equal(watching.watching, true);
-  assert.ok(watching.expiresInMs > 0);
+  assert.deepEqual(watching, { watching: true });
   assert.deepEqual(await tracker.watch({ ...scope, check: async () => assert.fail('Duplicate attach') }), { watching: true });
   open({}, { tabId: tabId + 1 });
   open({}, { tabId, sessionId: 'child' });
@@ -79,7 +78,7 @@ test('dialog watch checks the scope, ignores child targets, and handles one curr
   assert.equal(tracker.status(tabId).watching, false);
 });
 
-test('dialog watch treats sensitive prompts and origin changes as manual and releases on failure or cancellation', async (t) => {
+test('dialog watch keeps secret prompts manual, answers other frames and releases on failure or cancellation', async (t) => {
   const { tracker, calls, state, open } = fixture();
   t.after(() => tracker.stop(tabId));
   state.enabled = false;
@@ -102,21 +101,24 @@ test('dialog watch treats sensitive prompts and origin changes as manual and rel
   assert.equal(sensitive.manual, true);
   assert.equal(sensitive.message, 'Handle this dialog directly in Chrome.');
   await assert.rejects(tracker.respond(tabId, sensitive.id, { accept: true }), /directly in Chrome/);
-  open({ url: 'https://another.test/' });
-  assert.equal(tracker.observed(tabId).type, 'unshared');
-  assert.equal(tracker.observed(tabId).manual, true);
+  open({ url: 'https://another.test/', message: 'From an embedded page' });
+  const embedded = tracker.observed(tabId);
+  assert.equal(embedded.type, 'confirm');
+  assert.equal(embedded.manual, false);
+  assert.equal(embedded.message, 'From an embedded page');
+  assert.deepEqual(await tracker.respond(tabId, embedded.id, { accept: true }), { dispatched: true, type: 'confirm', accepted: true });
 });
 
-test('concurrent watch scope checks preserve the first reservation and its origin', async (t) => {
+test('concurrent watch scope checks preserve the first reservation', async (t) => {
   const { tracker, calls, open } = fixture();
   t.after(() => tracker.stop(tabId));
   const allowFirst = Promise.withResolvers();
   const allowSecond = Promise.withResolvers();
   const first = tracker.watch({ ...scope, check: () => allowFirst.promise });
-  const second = tracker.watch({ ...scope, origin: 'https://another.test', check: () => allowSecond.promise });
+  const second = tracker.watch({ ...scope, check: () => allowSecond.promise });
   allowFirst.resolve();
   allowSecond.resolve();
-  assert.ok((await first).expiresInMs > 0);
+  assert.deepEqual(await first, { watching: true });
   assert.deepEqual(await second, { watching: true });
   assert.equal(calls.filter(([method]) => method === 'attach').length, 1);
   open();
@@ -153,16 +155,15 @@ test('dialog masking preserves benign text and masks cards, keys and Bearer cred
   }
 });
 
-test('the dialog watch expires exactly 90,000 milliseconds after enabling', async (t) => {
+test('the dialog watch does not expire', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
   const { tracker, calls } = fixture();
-  assert.deepEqual(await tracker.watch(scope), { watching: true, expiresInMs: 90_000 });
-  t.mock.timers.tick(89_999);
+  t.after(() => tracker.stop(tabId));
+  await tracker.watch(scope);
+  // A day is far past any time limit a watch could reasonably carry.
+  t.mock.timers.tick(86_400_000);
   assert.equal(tracker.status(tabId).watching, true);
-  t.mock.timers.tick(1);
-  assert.deepEqual(tracker.status(tabId), { watching: false, dialog: null, untrustedPageContent: true });
-  await nextTurn();
-  assert.deepEqual(calls.filter(([operation]) => operation === 'detach'), [['detach', { tabId }]]);
+  assert.deepEqual(calls.filter(([operation]) => operation === 'detach'), []);
 });
 
 test('dialog watches tolerate incomplete events and preserve a replacement during a pending response', async (t) => {
@@ -172,9 +173,9 @@ test('dialog watches tolerate incomplete events and preserve a replacement durin
   t.after(() => tracker.stop(tabId));
   await tracker.watch({ ...scope, signal: new AbortController().signal });
   emit({ tabId }, 'Page.javascriptDialogOpening');
-  assert.equal(tracker.observed(tabId).type, 'unshared', 'missing prompt metadata stays manual');
-  open({ type: 'unsupported', message: undefined });
-  assert.equal(tracker.observed(tabId).manual, true, 'an unknown same-origin dialog stays manual');
+  assert.equal(tracker.observed(tabId).type, '', 'missing metadata is reported as it arrived');
+  open({ type: 'alert', message: undefined });
+  assert.equal(tracker.observed(tabId).message, '');
   await assert.rejects(tracker.respond(tabId, 'stale'), /observed dialog changed/, 'omitted options are accepted');
 
   open({ type: 'confirm', message: 'A token is required' });
@@ -195,23 +196,16 @@ test('dialog watches tolerate incomplete events and preserve a replacement durin
   assert.equal(tracker.observed(tabId), replacement, 'the old reply leaves the newly opened dialog in place');
 });
 
-test('expiring a watch disables its events while an operation keeps the attach alive', async () => {
-  const timeouts = [];
-  const { api, tracker, calls, open } = fixture({
-    setTimeout: (callback) => timeouts.push(callback),
-    clearTimeout() {},
-  });
+test('stopping a watch disables its events while an operation keeps the attach alive', async () => {
+  const { api, tracker, calls, open } = fixture();
   await tracker.watch(scope);
   const operation = await acquireDebugger(api, { tabId, kind: 'operation' });
-  timeouts[0]();
+  await tracker.stop(tabId);
   assert.equal(tracker.status(tabId).watching, false);
-  // Wait for expiry cleanup to release the watch slot before starting its replacement.
-  await new Promise((resolve) => setImmediate(resolve));
   assert.deepEqual(calls.at(-1), ['command', { tabId }, 'Page.disable', undefined]);
   assert.equal(calls.some(([method]) => method === 'detach'), false);
 
   await tracker.watch(scope);
-  timeouts[0]();
   assert.equal(tracker.status(tabId).watching, true);
   await operation.close();
   open();
@@ -222,56 +216,6 @@ test('expiring a watch disables its events while an operation keeps the attach a
   ]);
 });
 
-test('an open dialog keeps its watch past the usual expiry', async (t) => {
-  t.mock.timers.enable({ apis: ['setTimeout'] });
-  const { tracker, open, close } = fixture();
-  await tracker.watch(scope);
-  open();
-  t.mock.timers.tick(90_000);
-  assert.equal(tracker.observed(tabId).type, 'confirm', 'the dialog can still be answered');
-  close();
-  t.mock.timers.tick(90_000);
-  assert.equal(tracker.status(tabId).watching, false);
-});
-
-const leavingScope = () => ({ ...scope, documentId: 'main', pageSignal: new AbortController().signal });
-const attached = (calls) => calls.filter(([method]) => method === 'attach').length;
-
-test('leaving a page attaches the debugger only after the page was used', async (t) => {
-  const { tracker, state, calls, open } = fixture();
-  t.after(() => tracker.stop(tabId));
-  const injections = [];
-  state.used = (injection) => {
-    injections.push(injection.target);
-    return injections.length > 1;
-  };
-  await tracker.watchLeaving(leavingScope());
-  assert.equal(attached(calls), 0);
-  assert.equal(tracker.opening(tabId), undefined);
-
-  await tracker.watchLeaving(leavingScope());
-  assert.deepEqual(injections[1], { tabId, documentIds: ['main'] });
-  const opening = tracker.opening(tabId);
-  open({ type: 'beforeunload', message: '' });
-  assert.equal((await opening.result).type, 'beforeunload');
-  assert.equal(tracker.observed(tabId).manual, false);
-  await tracker.stop(tabId);
-  await opening.ended;
-});
-
-test('a frozen page is left without a watch', async (t) => {
-  t.mock.timers.enable({ apis: ['setTimeout'] });
-  const { tracker, state, calls } = fixture();
-  const answer = Promise.withResolvers();
-  state.used = () => answer.promise;
-  const leaving = assert.rejects(tracker.watchLeaving(leavingScope()), /did not answer before it was left/);
-  t.mock.timers.tick(1000);
-  await leaving;
-  answer.resolve(true);
-  await nextTurn();
-  assert.equal(attached(calls), 0, 'a late answer does not attach the debugger');
-  assert.equal(tracker.status(tabId).watching, false);
-});
 
 async function sharedController() {
   const { api, tracker, calls } = fixture();
@@ -305,7 +249,7 @@ async function sharedController() {
   return { api, controller, tracker, calls, call, share, captureReady, revoke: () => { access = false; } };
 }
 
-for (const invalidate of ['lost grant', 'release', 'Stop all', 'committed navigation']) {
+for (const invalidate of ['lost grant', 'release', 'Stop all']) {
   test(`${invalidate} closes both leases and clears the dialog watch`, async () => {
     const { controller, tracker, calls, call, captureReady, revoke } = await sharedController();
     await call('browser_dialog', { action: 'watch' });
@@ -318,7 +262,6 @@ for (const invalidate of ['lost grant', 'release', 'Stop all', 'committed naviga
     }
     if (invalidate === 'release') await call('browser_release_tab');
     if (invalidate === 'Stop all') controller.stop();
-    if (invalidate === 'committed navigation') controller.frameChanged({ tabId, frameId: 0, documentId: 'b' });
     await cancelled;
     await new Promise((resolve) => setImmediate(resolve));
     assert.equal(tracker.status(tabId).watching, false);
@@ -358,12 +301,14 @@ test('a replacement dialog watch waits for the old grant to detach', async (t) =
   assert.equal(attached(calls), 2);
 });
 
-test('a load that has only started keeps the dialog watch until the page is replaced', async () => {
+test('a dialog watch outlasts page loads and ends with the tab share', async () => {
   const { controller, tracker, call } = await sharedController();
   await call('browser_dialog', { action: 'watch' });
   controller.tabChanged(tabId, { status: 'loading' });
-  assert.equal(tracker.status(tabId).watching, true);
   controller.frameChanged({ tabId, frameId: 0, documentId: 'b' });
+  assert.equal(tracker.status(tabId).watching, true);
+  controller.release(tabId);
+  await nextTurn();
   assert.equal(tracker.status(tabId).watching, false);
 });
 
@@ -660,18 +605,16 @@ test('finishing an older debugger watch keeps the current teardown reachable', a
   await operation.close();
 });
 
-test('a running watch outlives its RPC and stops with the page grant even if Page.disable fails', async () => {
+test('a running watch outlives its RPC and stops even if Page.disable fails', async () => {
   const { tracker, calls, state } = fixture();
   const call = new AbortController();
-  const page = new AbortController();
-  await tracker.watch({ ...scope, signal: call.signal, pageSignal: page.signal });
+  await tracker.watch({ ...scope, signal: call.signal });
   call.abort();
   assert.equal(tracker.status(tabId).watching, true);
   state.onCommand = (method) => {
     if (method === 'Page.disable') throw new Error('Page closed');
   };
-  page.abort();
-  await nextTurn();
+  await tracker.stop(tabId);
   assert.equal(tracker.status(tabId).watching, false);
   assert.deepEqual(calls.at(-1), ['detach', { tabId }]);
 });

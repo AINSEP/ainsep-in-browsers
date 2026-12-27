@@ -1,8 +1,6 @@
 import { acquireDebugger, bindDebuggerDetach } from './debugger-lease.js';
 import { userWasActive } from '../core/page/user-activation.js';
-import { webUrl } from '../core/urls.js';
 
-const lifetimeMs = 90_000;
 // A frozen page never answers, and leaving it must still work.
 const leavingCheckMs = 1000;
 const sensitive = /password|passcode|token|secret|api.key|credit.card|verification.code/i;
@@ -29,8 +27,6 @@ export function createDialogTracker(api, /** @type {DialogTrackerOptions} */ { o
     if (active.get(tabId) !== watch) return;
     active.delete(tabId);
     rememberClosing(closing, tabId, watch.lease);
-    clearTimer(watch.timer);
-    watch.unlinkPage?.();
     watch.listeners.clear();
     watch.end();
     onChange();
@@ -62,7 +58,7 @@ export function createDialogTracker(api, /** @type {DialogTrackerOptions} */ { o
 
   bindDebuggerDetach(api);
 
-  const watch = (scope) => watchDialog(api, { active, onChange, forget, stop, setTimer, newId }, scope);
+  const watch = (scope) => watchDialog(api, { active, onChange, forget, stop, newId }, scope);
 
   return {
     watch,
@@ -88,7 +84,7 @@ function rememberClosing(closing, tabId, lease) {
 function listenForDialogs(watch, { onChange, newId }) {
   watch.lease.listen((event, params) => {
     if (event === 'Page.javascriptDialogOpening') {
-      watch.dialog = observedDialog(params, watch.origin, newId);
+      watch.dialog = observedDialog(params, newId);
       for (const listener of watch.listeners) listener(watch.dialog);
       watch.listeners.clear();
       onChange();
@@ -100,20 +96,16 @@ function listenForDialogs(watch, { onChange, newId }) {
   });
 }
 
-function observedDialog(params, origin, newId) {
+// A dialog from any frame of the shared tab is answered alike. Only a prompt asking for a secret stays with the person.
+function observedDialog(params, newId) {
   const type = String(params?.type ?? '');
   const message = display(params?.message);
-  const allowed = webUrl(params?.url)?.origin === origin
-    && ['alert', 'confirm', 'prompt', 'beforeunload'].includes(type);
-  return dialogDetails(newId(), { type, message, allowed });
-}
-
-function dialogDetails(id, { type, message, allowed }) {
+  const secret = sensitive.test(message);
   return {
-    id,
-    type: allowed ? type : 'unshared',
-    message: allowed && !sensitive.test(message) ? message : 'Handle this dialog directly in Chrome.',
-    manual: !allowed || (type === 'prompt' && sensitive.test(message)),
+    id: newId(),
+    type,
+    message: secret ? 'Handle this dialog directly in Chrome.' : message,
+    manual: type === 'prompt' && secret,
   };
 }
 
@@ -160,8 +152,8 @@ async function wasUsed(api, { tabId, documentId }) {
   return entry.result;
 }
 
-async function watchDialog(api, tracker, { tabId, origin, check, signal, pageSignal }) {
-  const { active, onChange, forget, stop, setTimer } = tracker;
+async function watchDialog(api, tracker, { tabId, check, signal, pageSignal }) {
+  const { active, onChange, forget, stop } = tracker;
   if (active.has(tabId)) return { watching: true };
   await check();
   signal?.throwIfAborted();
@@ -171,32 +163,22 @@ async function watchDialog(api, tracker, { tabId, origin, check, signal, pageSig
   const onAbort = () => abort.abort(signal.reason);
   signal?.addEventListener('abort', onAbort, { once: true });
   const { promise: ended, resolve: end } = Promise.withResolvers();
-  const state = { origin, abort, ended, end, listeners: new Set() };
+  const state = { abort, ended, end, listeners: new Set() };
   active.set(tabId, state);
-  linkWatchToPage(state, pageSignal, () => stop(tabId, state));
   try {
     const lease = await acquireDebugger(api, {
       tabId, kind: 'watch', signal: abort.signal,
       onClose: () => forget(tabId, state),
     });
     await startWatch(state, { lease, check, tracker });
-    expireWatch(state, { setTimer, stop: () => stop(tabId, state) });
     onChange();
-    return { watching: true, expiresInMs: lifetimeMs };
+    return { watching: true };
   } catch (error) {
     await stop(tabId, state);
     throw error;
   } finally {
     signal?.removeEventListener('abort', onAbort);
   }
-}
-
-// The tab grant outlives the initiating RPC and ends when its document is released.
-function linkWatchToPage(state, signal, stop) {
-  if (!signal) return;
-  const end = () => { void stop(); };
-  signal.addEventListener('abort', end, { once: true });
-  state.unlinkPage = () => signal.removeEventListener('abort', end);
 }
 
 async function startWatch(state, { lease, check, tracker }) {
@@ -206,12 +188,4 @@ async function startWatch(state, { lease, check, tracker }) {
   listenForDialogs(state, tracker);
   await Promise.race([lease.acquireDomain('Page').ready, state.ended]);
   lease.check();
-}
-
-// Nothing can answer an open dialog once its watch ends, so the watch outlasts the dialog.
-function expireWatch(state, { setTimer, stop }) {
-  state.timer = setTimer(() => {
-    if (state.dialog) expireWatch(state, { setTimer, stop });
-    else void stop();
-  }, lifetimeMs);
 }

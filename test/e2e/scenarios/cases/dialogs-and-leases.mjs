@@ -142,7 +142,7 @@ async function run(scenario) {
   const session = { ...scenario, page };
   assert.deepEqual(
     await dialog(session, tabId, { action: 'watch' }),
-    { tabId, watching: true, expiresInMs: 90_000 },
+    { tabId, watching: true },
     'The dialog tracker did not acquire its watcher lease.',
   );
   await session.mcp.call('browser_tab', { tabId, action: 'focus' });

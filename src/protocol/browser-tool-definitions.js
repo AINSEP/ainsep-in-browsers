@@ -223,7 +223,7 @@ export const browserTools = {
   browser_dialog: {
     name: 'browser_dialog',
     description:
-      'Watch a shared tab for JavaScript alerts, confirms and prompts before triggering them. Check status, accept or dismiss the observed dialog.',
+      'Watch a shared tab for JavaScript alerts, confirms and prompts from any frame before triggering them. The watch lasts until stop or the tab is released. Check status, accept or dismiss the observed dialog. Prompts that ask for a secret stay with the user.',
     inputSchema: body(
       { tabId, action: choice('watch', 'status', 'accept', 'dismiss', 'stop'), text: { type: 'string' } },
       ['tabId', 'action'],

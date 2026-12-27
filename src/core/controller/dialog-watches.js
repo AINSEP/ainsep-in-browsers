@@ -1,33 +1,59 @@
-// A leave prompt can still appear during a provisional load. Both ways to start a watch
-// share the committed page's lifetime and serialize access to the adapter's tab slot.
-function startWatch(dialogs, scope, open) {
-  const { tabId, features, pageSignal, signal } = scope;
+// A leave prompt can still appear during a provisional load. Both ways to start a watch serialize access to the
+// adapter's tab slot, and a watch lasts as long as the tab share unless it was opened only for a leave prompt.
+function startWatch(dialogs, scope, { open, onOpen }) {
+  const { tabId, features, signal } = scope;
   let opened = false;
   return features
     .start('dialog-watch', {
       signal,
-      lifetime: pageSignal,
       reuse: () => dialogs.status(tabId).watching,
       async create(active) {
         opened = true;
+        const release = onOpen?.();
         const value = await open(active);
-        return { value, dispose: () => dialogs.stop(tabId) };
+        return {
+          value,
+          dispose: () => {
+            release?.();
+            return dialogs.stop(tabId);
+          },
+        };
       },
     })
     .then((value) => ({ value, opened }));
 }
 
+// Ends a leave prompt's watch with its page, until something asks to keep it.
+function endWithPage(temporary, { features, pageSignal }) {
+  const end = () => void features.disposer('dialog-watch')?.();
+  function keep() {
+    pageSignal.removeEventListener('abort', end);
+    temporary.delete(features);
+  }
+  pageSignal.addEventListener('abort', end, { once: true });
+  temporary.set(features, keep);
+  return keep;
+}
+
 export function bindDialogWatches(dialogs, tabs) {
+  // Watches opened only for a leave prompt, so stopping one never ends a watch the agent asked for.
+  const temporary = new WeakMap();
   return {
     ...dialogs,
     opening: (tabId) => dialogs.opening(tabId),
     async watch(scope) {
-      const { value, opened } = await startWatch(dialogs, scope, (signal) => dialogs.watch({ ...scope, signal }));
+      temporary.get(scope.features)?.();
+      const open = (signal) => dialogs.watch({ ...scope, pageSignal: undefined, signal });
+      const { value, opened } = await startWatch(dialogs, scope, { open });
       return opened ? value : { watching: true };
     },
     async watchLeaving(scope) {
-      await startWatch(dialogs, scope, (pageSignal) => dialogs.watchLeaving({ ...scope, pageSignal }));
-      return scope.features.disposer('dialog-watch');
+      const { features, pageSignal } = scope;
+      await startWatch(dialogs, scope, {
+        open: (signal) => dialogs.watchLeaving({ ...scope, pageSignal: AbortSignal.any([pageSignal, signal]) }),
+        onOpen: () => endWithPage(temporary, scope),
+      });
+      return temporary.has(features) ? features.disposer('dialog-watch') : undefined;
     },
     stop: (tabId) => disposer(tabId)?.(),
   };
