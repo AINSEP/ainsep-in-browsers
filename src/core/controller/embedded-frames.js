@@ -5,6 +5,7 @@ import { childTarget } from './scopes.js';
 
 // Chrome reports at most ten frames in a chain, so a page cannot keep the walk going.
 const frameDepth = 10;
+/** @typedef {{frameId: number, documentId?: string, origin?: string}} FrameTarget */
 const uncheckedFrame = 'Click inside an embedded frame that AINSEP could not check for a payment';
 
 async function indexInParent(browser, tabId, { documentId, origin }) {
@@ -36,7 +37,7 @@ async function descend(tree, parent, path) {
   return current;
 }
 
-async function probeInside({ browser, main }, { documentId, origin }, operation) {
+async function probeInside({ browser, main }, /** @type {FrameTarget} */ { documentId, origin }, operation) {
   try {
     return await browser.runInPage(main.tabId, documentId, { ...operation, origin });
   } catch (error) {
@@ -53,12 +54,12 @@ async function probeInside({ browser, main }, { documentId, origin }, operation)
 export async function inEmbeddedFrames(browser, main, { found, from = 0, operation }) {
   if (!found.frame) return found;
   const tree = { browser, main, frames: await browser.frames(main.tabId) };
-  /** @type {{frameId: number, documentId?: string, origin?: string}} */
+  /** @type {FrameTarget} */
   let parent = { frameId: from };
   let result = found;
   for (let depth = 0; result?.frame && depth < frameDepth; depth++) {
     const { path } = result.frame;
-    parent = path && (await descend(tree, parent, path));
+    parent = path ? await descend(tree, parent, path) : undefined;
     result = parent && (await probeInside(tree, parent, operation(result.frame)));
   }
   return result?.frame ? undefined : result;

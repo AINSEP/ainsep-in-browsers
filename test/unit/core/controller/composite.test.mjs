@@ -503,7 +503,7 @@ test('a batch retains each masked screenshot and forwards only the last preview'
 
 test('a batch leaves a very large last image available through its artifact', async () => {
   const name = 'browser_screenshot';
-  const image = { mimeType: 'image/png', data: 'A'.repeat(280_000) };
+  const image = { mimeType: 'image/png', data: 'A'.repeat(1_100_000) };
   const result = await runBatch(
     async () => ({ tabId, image, width: 10, height: 10 }),
     [{ name, arguments: { tabId } }],

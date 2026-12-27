@@ -231,7 +231,7 @@ test('a fresh tree read preserves snapshot refs and tree refs from other documen
   // A new root read revokes neither the earlier cursor nor previously issued element refs.
   await call('browser_read_page', { frameId: 0 });
   assert.equal((await call('browser_read_page', { cursor: firstRootRead.nextCursor })).url, root.url);
-  await assert.rejects(call('browser_read_page', { cursor: 'unknown:1' }), /read expired/);
+  await assert.rejects(call('browser_read_page', { cursor: `${id(99)}:1` }), /read expired/);
   assert.equal((await call('browser_read_page', { ref: snapshotRef })).url, root.url);
   assert.equal((await call('browser_read_page', { ref: frameRef })).url, local.url);
 });

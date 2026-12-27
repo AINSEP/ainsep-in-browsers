@@ -65,7 +65,13 @@ export default {
       to: {
         path: '^src/webext/',
         pathNot: [
-          sharedPorts, sharedBrowser, sharedDownloads, sharedCapture, sharedKeys, sharedHold, sharedPrivateTabs,
+          sharedPorts,
+          sharedBrowser,
+          sharedDownloads,
+          sharedCapture,
+          sharedKeys,
+          sharedHold,
+          sharedPrivateTabs,
         ],
       },
     },

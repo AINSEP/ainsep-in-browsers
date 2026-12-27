@@ -26,11 +26,45 @@ function firstPart(id, message) {
   return head(lower);
 }
 
+function claim({ delivered, latest }, { id, owner, windowId }) {
+  // A later part keeps the route of the first, which a reply may be using.
+  const route = delivered.get(id) ?? { id, owner, windowId };
+  delivered.set(id, route);
+  latest.set(owner, route);
+}
+
+// Adds one queued message to a reply, or its first part. Answers false when the reply is full.
+function deliver(routes, { id, entry, owner }, messages) {
+  const { queued } = routes;
+  const { owner: recipient, windowId, ...message } = entry;
+  if (recipient !== undefined && recipient !== owner) return true;
+  const whole = fitsInbox(id, [...messages, message]);
+  // A message that cannot share this reply waits for the next one.
+  if (!whole && messages.length) return false;
+  const sent = whole ? message : firstPart(id, message);
+  if (whole) queued.delete(id);
+  // The rest stays first in line, for the agent that received the start.
+  else queued.set(id, { ...entry, owner, text: message.text.slice(sent.text.length), part: sent.part + 1 });
+  claim(routes, { id, owner, windowId });
+  messages.push(sent);
+  return whole;
+}
+
+function takeMessages(routes, owner) {
+  const messages = [];
+  for (const [id, entry] of routes.queued) {
+    if (!deliver(routes, { id, entry, owner }, messages)) break;
+  }
+  return { messages };
+}
+
 function makeInbox({ setTimeout: setTimer = setTimeout, clearTimeout: clearTimer = clearTimeout }) {
   const queued = new Map();
   const delivered = new Map();
   const latest = new Map();
+  const routes = { queued, delivered, latest };
   const listeners = new Set();
+  const take = (owner) => takeMessages(routes, owner);
 
   function enqueue(message) {
     queued.set(message.id, queueable(message));
@@ -39,37 +73,6 @@ function makeInbox({ setTimeout: setTimer = setTimeout, clearTimeout: clearTimer
 
   function wake() {
     for (const listener of listeners) listener.finish();
-  }
-
-  // Adds one queued message to a reply, or its first part. Answers false when the reply is full.
-  function deliver({ id, entry, owner }, messages) {
-    const { owner: recipient, windowId, ...message } = entry;
-    if (recipient !== undefined && recipient !== owner) return true;
-    const whole = fitsInbox(id, [...messages, message]);
-    // A message that cannot share this reply waits for the next one.
-    if (!whole && messages.length) return false;
-    const sent = whole ? message : firstPart(id, message);
-    if (whole) queued.delete(id);
-    // The rest stays first in line, for the agent that received the start.
-    else queued.set(id, { ...entry, owner, text: message.text.slice(sent.text.length), part: sent.part + 1 });
-    claim({ id, owner, windowId });
-    messages.push(sent);
-    return whole;
-  }
-
-  function take(owner) {
-    const messages = [];
-    for (const [id, entry] of queued) {
-      if (!deliver({ id, entry, owner }, messages)) break;
-    }
-    return { messages };
-  }
-
-  function claim({ id, owner, windowId }) {
-    // A later part keeps the route of the first, which a reply may be using.
-    const route = delivered.get(id) ?? { id, owner, windowId };
-    delivered.set(id, route);
-    latest.set(owner, route);
   }
 
   async function poll(owner, waitMs, signal) {
@@ -86,7 +89,7 @@ function makeInbox({ setTimeout: setTimer = setTimeout, clearTimeout: clearTimer
     enqueue,
     poll,
     wake,
-    clear: (matches) => clearRoutes({ queued, delivered, latest }, matches),
+    clear: (matches) => clearRoutes(routes, matches),
     matching: (owner, id) => matchingRoute({ delivered, latest }, owner, id),
     retire: ({ id }) => delivered.delete(id),
   };

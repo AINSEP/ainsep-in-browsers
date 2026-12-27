@@ -100,10 +100,11 @@ function addPart(parts, part) {
 }
 
 function addCandidate(state, { candidates, promptFeedback }) {
-  const candidate = candidates?.[0];
-  state.role ??= candidate?.content?.role;
-  for (const part of candidate?.content?.parts ?? []) addPart(state.parts, part);
-  state.done ||= Boolean(candidate?.finishReason || promptFeedback?.blockReason);
+  const candidate = candidates?.[0] ?? {};
+  const content = candidate.content ?? {};
+  state.role ??= content.role;
+  for (const part of content.parts ?? []) addPart(state.parts, part);
+  state.done ||= Boolean(candidate.finishReason || promptFeedback?.blockReason);
 }
 
 function joinCandidates(parsed) {

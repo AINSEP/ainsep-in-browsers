@@ -72,11 +72,11 @@ test('native keys go to the frame that holds the control', async (t) => {
     await verify();
     return { dispatched: true };
   });
-  const { browser, call } = await controllerFixture(t, { nativeInput: { keyboard } });
+  const { browser, child, call } = await controllerFixture(t, { nativeInput: { keyboard } });
   nativePage(browser);
   await call('browser_snapshot');
   assert.equal((await call('browser_press', { key: 'Tab', ref: childRef, native: true })).action, 'press');
-  assert.equal(keyboard.mock.calls[0].arguments[0].frameId, 1);
+  assert.equal(keyboard.mock.calls[0].arguments[0].frameId, child.frameId);
 });
 
 test('a delivered native key is saved for replay, except one the page records as a click', async (t) => {
