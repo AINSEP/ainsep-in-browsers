@@ -279,7 +279,7 @@ test('focused keyboard guards check the document identified by the browser adapt
   const checks = [];
   const keys = async ({ verify }) => {
     assert.equal(await verify({ key: 'a', printable: true }, 4), 'local');
-    await assert.rejects(verify({ key: 'Enter' }, 5), /focused document changed/);
+    assert.equal(await verify({ key: 'Enter' }, 5), 'data');
     await assert.rejects(verify({ key: 'Enter' }, 6), /focused document changed/);
     await assert.rejects(verify({ key: 'Enter' }, 7), /focused document changed/);
     assert.equal(await verify({ key: 'b', printable: true }, 8), 'blank');
@@ -291,7 +291,7 @@ test('focused keyboard guards check the document identified by the browser adapt
   state.frames = [
     root,
     { ...child, frameId: 4, documentId: 'local', url: origin + '/frame' },
-    { ...child, frameId: 5, url: 'data:text/plain,fixture' },
+    { ...child, frameId: 5, documentId: 'data', url: 'data:text/plain,fixture' },
     { ...child, frameId: 6, documentId: undefined },
     { ...child, frameId: 8, documentId: 'blank', url: 'about:blank' },
   ];
@@ -303,6 +303,7 @@ test('focused keyboard guards check the document identified by the browser adapt
   assert.equal(result.dispatched, true);
   assert.deepEqual(checks, [
     ['local', origin],
+    ['data', 'null'],
     ['blank', 'null'],
   ]);
 });

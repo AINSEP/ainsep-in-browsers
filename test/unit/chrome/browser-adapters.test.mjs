@@ -10,13 +10,13 @@ const origin = 'https://fixture.test';
 const tabId = 7;
 const scope = { tabId, origin, documentId: 'doc' };
 
-test('site display and permission scope exclude credentials, extension stores and private URL components', () => {
+test('site display drops credentials and private URL components, and extension stores are refused', () => {
   const page = webUrl('https://fixture.test:1234/path?token=private#private');
   assert.equal(permissionOrigin(page), 'https://fixture.test/*');
   assert.equal(safeUrl(page.href), 'https://fixture.test:1234/path');
   assert.equal(safeUrl(`http://fixture.test/${'a'.repeat(400)}`).length, 300);
   for (const blocked of [
-    'not a URL', 'file:///tmp/fixture', 'https://user@fixture.test', 'https://:secret@fixture.test',
+    'not a URL', 'chrome://settings', 'about:config',
     'https://chromewebstore.google.com/detail/fixture', 'https://chrome.google.com/webstore/detail/fixture',
     'https://addons.mozilla.org/en-US/firefox/addon/fixture/',
   ]) {
@@ -24,6 +24,7 @@ test('site display and permission scope exclude credentials, extension stores an
     assert.equal(safeUrl(blocked), '', blocked);
   }
   assert.ok(webUrl('https://chrome.google.com/other'));
+  assert.equal(safeUrl('https://user:secret@fixture.test/'), 'https://fixture.test/');
 });
 
 test('Chrome adapter uses explicit window, tab and site targets', async () => {
@@ -517,7 +518,7 @@ test('PDF export streams bounded bytes into an offscreen blob and returns a loca
   assert.equal(downloads[0].url, 'blob:chrome-extension://fixture/temporary');
 });
 
-test('downloads fetch the exact URL across origins and enforce the byte bound', async () => {
+test('downloads fetch the exact URL across origins at any size', async () => {
   const { api, messages, downloads } = fakeExports();
   const url = 'https://another.test/report%20name.csv?scope=fixture';
   const requests = [];
@@ -526,16 +527,15 @@ test('downloads fetch the exact URL across origins and enforce the byte bound', 
     const response = new Response('one,two', { headers: address.endsWith('/large') ? { 'Content-Length': '9000000' } : {} });
     return Object.defineProperty(response, 'url', { value: address });
   } });
-  await assert.rejects(exporter.download({ ...scope, url: url + '#fragment' }), /no fragment/);
-  const result = await exporter.download({ ...scope, url });
+  const result = await exporter.download({ ...scope, url: url + '#fragment' });
   assert.deepEqual(result, { downloadId: 1, path: '/downloads/ainsep-report name.csv', filename: 'ainsep-report name.csv', bytes: 7 });
   assert.equal(requests[0].address, url);
   assert.equal(requests[0].init.method, 'GET');
   assert.equal(requests[0].init.redirect, 'error');
   assert.equal(transferredBytes(messages), 'one,two');
   assert.equal(downloads[0].url, 'blob:chrome-extension://fixture/temporary');
-  await assert.rejects(exporter.download({ ...scope, url: origin + '/large' }), /8 MiB/);
-  assert.equal(downloads.length, 1);
+  await exporter.download({ ...scope, url: origin + '/large' });
+  assert.equal(downloads.length, 2, 'a large declared size is downloaded');
 });
 
 test('Chrome rejects unavailable download capabilities and invalid offscreen replies', async () => {

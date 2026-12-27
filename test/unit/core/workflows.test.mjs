@@ -25,7 +25,18 @@ test('shortcut filters page through saved prompts and preserve prompt content fo
   await assert.rejects(invoke('edit', { shortcutId: 'check', name: 'x'.repeat(81) }), /check name/);
 });
 
-test('agent recording receipts report unsupported navigation and identify an interrupted recording to its owner', async () => {
+test('a recorded action replays on a start page with a query', async () => {
+  const item = { id: 'filtered', kind: 'recipe', name: 'Filtered', origin, path: '/start?filter=1', steps: [
+    { action: 'click', path: '/start?filter=1', role: 'button', label: 'Go' },
+  ] };
+  const { workflows, tabs, state, calls } = fixture({ [storageKey]: { items: [item] } });
+  tabs.get(7).url = first + '?filter=1';
+  state.elements = [{ role: 'button', label: 'Go', ref: 'ref' }];
+  await workflows.replay({ id: item.id, tabId: 7, panel });
+  assert.equal(calls.length, 2, 'read the page, then act on it');
+});
+
+test('agent recordings keep queries and identify an interrupted recording to its owner', async () => {
   const { workflows, tabs } = fixture();
   const invoke = (action, fields) => workflows.shortcut({ input: { action, ...fields }, owner: panel });
   const handle = await invoke('record_start', { tabId: 7 });
@@ -36,8 +47,7 @@ test('agent recording receipts report unsupported navigation and identify an int
   };
   await move(first + '?filter=example');
   const saved = await invoke('record_save', { recordingId: handle.recordingId, name: 'Fixture workflow' });
-  assert.equal(saved.unsupported.count, 1);
-  assert.match(saved.unsupported.reason, /query or fragment/);
+  assert.equal(saved.unsupported, undefined, 'a query is part of the address a workflow replays');
   await move(first);
   const next = await invoke('record_start', { tabId: 7 });
   await move('https://other.test/');
@@ -120,9 +130,6 @@ test('workflows bind recording to the current top document and persist only boun
   state.owner = undefined;
   await assert.rejects(workflows.start({ tabId: 7, panel }), /Share this tab/);
   state.owner = panel;
-  tabs.get(7).url = first + '?private=fixture';
-  await assert.rejects(workflows.start({ tabId: 7, panel }), /no query/);
-  tabs.get(7).url = first;
   await workflows.start({ tabId: 7, panel });
   await assert.rejects(workflows.start({ tabId: 7, panel }), /Finish the current workflow/);
   await assert.rejects(workflows.saveRecording(''), /name/);
@@ -132,7 +139,7 @@ test('workflows bind recording to the current top document and persist only boun
   const step = { id, action: 'type', role: 'textbox', label: 'Display name', text: 'A value entered in the fixture' };
   for (const wrong of [
     { ...sender, tab: { id: 8 } }, { ...sender, tab: undefined }, { ...sender, documentId: 'stale' },
-    { ...sender, frameId: 1 }, { ...sender, url: first + '#private' }, { ...sender, url: first + '?private=1' },
+    { ...sender, frameId: 1 },
     { ...sender, url: 'https://other.test/start' }, { ...sender, url: 'about:blank' },
   ]) workflows.receive(step, wrong);
   for (const change of [
@@ -515,15 +522,17 @@ test('workflow saves grow past the old caps and preserve the draft on quota erro
   const items = Array.from({ length: 24 }, (_, id) => ({ id }));
   const { workflows, stored, tabs, state } = fixture({ [storageKey]: { items } });
   const details = { tabId: 7, panel, name: 'Check', phrase: 'Match' };
-  for (const url of [first + '?private=1', first + '#private']) {
+  for (const url of [first + '?filter=1', first + '#section']) {
     tabs.get(7).url = url;
-    await assert.rejects(workflows.createCheck(details), /no query or fragment/, 'reject private saved check addresses');
+    await workflows.createCheck(details);
   }
+  assert.deepEqual(stored[storageKey].items.slice(-2).map(({ path }) => path), ['/start?filter=1', '/start#section'],
+    'a saved check reopens the same address');
   tabs.get(7).url = first;
   await assert.rejects(workflows.createCheck({ ...details, name: null }), /Enter a check name/, 'require a text title');
   await assert.rejects(workflows.createCheck({ ...details, phrase: 'x'.repeat(181) }), /Enter a phrase/, 'bound the phrase');
   await Promise.all([workflows.createCheck(details), workflows.createCheck(details)]);
-  assert.equal(stored[storageKey].items.length, 26);
+  assert.equal(stored[storageKey].items.length, 28);
   await workflows.start({ tabId: 7, panel });
   for (let index = 0; index < 21; index++) {
     workflows.record({ tabId: 7, origin, path: '/start', action: 'click' });
@@ -532,7 +541,7 @@ test('workflow saves grow past the old caps and preserve the draft on quota erro
   state.storageError = quota;
   await assert.rejects(workflows.createCheck(details), quota);
   await assert.rejects(workflows.saveRecording('Full'), quota);
-  assert.equal((await workflows.state()).items.length, 26);
+  assert.equal((await workflows.state()).items.length, 28);
   assert.equal((await workflows.state()).recording.count, 21);
   delete state.storageError;
   await workflows.saveRecording('Retried');
@@ -545,19 +554,21 @@ test('workflow saves grow past the old caps and preserve the draft on quota erro
   workflows.cancelRecording();
   await assert.rejects(saving, /Recording has already ended/, 'revalidate a queued save after cancellation');
   await workflows.remove(0);
-  assert.equal(stored[storageKey].items.length, 26, 'process later changes after a queued write fails');
+  assert.equal(stored[storageKey].items.length, 28, 'process later changes after a queued write fails');
 });
 
 test('replay rejects unsafe stored paths and stops when the current page cannot be verified', async () => {
   const step = { action: 'navigate', path: '/start' };
   const recipe = { id: 'recipe', kind: 'recipe', name: 'Recipe', origin, path: '/start' };
-  for (const path of [null, 'relative', '//other.test/', '/?query', '/#fragment', '/\\path']) {
+  for (const path of [null, 'relative', '//other.test/', '/\\path', '/\\path?query']) {
     const { workflows, calls } = fixture({ [storageKey]: { items: [{ ...recipe, steps: [{ ...step, path }] }] } });
     await assert.rejects(workflows.replay({ id: 'recipe', tabId: 7, panel }), /cannot be saved/, 'reject an unsafe path');
     assert.deepEqual(calls, [], 'avoid opening an unverified destination');
   }
   const action = { action: 'click', path: '/start', role: 'button', label: 'Go' };
-  const { workflows, calls, state, browser, tabs } = fixture({ [storageKey]: { items: [{ ...recipe, steps: [action] }] } });
+  const { workflows, calls, state, browser, tabs } = fixture(
+    { [storageKey]: { items: [{ ...recipe, steps: [action] }] } }, { setTimeout: (ready) => ready() },
+  );
   await workflows.start({ tabId: 7, panel });
   await assert.rejects(workflows.replay({ id: 'recipe', tabId: 7, panel }), /Finish the current workflow/,
     'block replay while a draft is active');
@@ -573,8 +584,8 @@ test('replay rejects unsafe stored paths and stops when the current page cannot 
     if (++reads === 2) tabs.get(id).url = first + '?private=1';
     return read(id);
   };
-  await assert.rejects(workflows.replay({ id: 'recipe', tabId: 7, panel }), /outside the recorded page/,
-    'reject a query added after checking the starting address');
+  await assert.rejects(workflows.replay({ id: 'recipe', tabId: 7, panel }), /did not finish loading/,
+    'wait for the recorded address when a query appears after checking the start');
   tabs.get(7).url = first;
   reads = 0;
   browser.tab = async (id) => {
@@ -712,9 +723,8 @@ test('saved prompts and recipes share durable workflow storage and enforce repla
   await assert.rejects(call('edit', { shortcutId: id, recipe }), /existing shortcut kind/);
   await assert.rejects(call('save', { name: ' ', prompt: 'text' }), /shortcut name/);
   await assert.rejects(call('edit', { shortcutId: id, prompt: ' ' }), /Enter a prompt/);
-  for (const url of ['javascript:alert(0)', first + '?query=1', first + '#fragment']) {
-    await assert.rejects(call('save', { name: 'Bad recipe', recipe: { ...recipe, url } }), /HTTP\(S\) start page/);
-  }
+  await assert.rejects(call('save', { name: 'Bad recipe', recipe: { ...recipe, url: 'javascript:alert(0)' } }),
+    /start page the browser allows/);
   await assert.rejects(workflows.schedule(id, 60), /workflow was removed/);
   assert.deepEqual(await call('delete', { shortcutId: id }), { deleted: true });
   await assert.rejects(call('edit', { shortcutId: id, name: 'Missing' }), /shortcut was removed/);

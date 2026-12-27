@@ -223,7 +223,7 @@ export const browserTools = {
   browser_dialog: {
     name: 'browser_dialog',
     description:
-      'Watch a shared tab for JavaScript alerts, confirms and prompts before triggering them. Check status, accept or dismiss the observed dialog.',
+      'Watch a shared tab for JavaScript alerts, confirms and prompts from any frame before triggering them. The watch lasts until stop or the tab is released. Check status, accept or dismiss the observed dialog. Prompts that ask for a secret stay with the user.',
     inputSchema: body(
       { tabId, action: choice('watch', 'status', 'accept', 'dismiss', 'stop'), text: { type: 'string' } },
       ['tabId', 'action'],
@@ -260,7 +260,7 @@ export const browserTools = {
   browser_download: {
     name: 'browser_download',
     description:
-      'Save a file from an exact URL using browser downloads. Use the final URL for a redirect. Returns the completed file’s absolute local path and byte count. Set startOnly to receive the downloadId after the browser starts saving, then use browser_wait download_complete.',
+      'Save a file from an exact URL using browser downloads. A #fragment is ignored. Use the final URL for a redirect. Returns the completed file’s absolute local path and byte count. Set startOnly to receive the downloadId after the browser starts saving, then use browser_wait download_complete.',
     inputSchema: body({ tabId, url, startOnly: { type: 'boolean' } }, ['tabId', 'url']),
     annotations: annotations(false),
   },

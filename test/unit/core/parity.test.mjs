@@ -320,9 +320,13 @@ test('extraction describes repeated records by an item selector and named, typed
   assert.deepEqual(extract(request).fields, [{ name: 'orders', kind: 'records', ...request }]);
   for (const field of [{ columns }, { item: '.order' }]) assert.throws(() => extract(field), /item selector and columns/);
   assert.throws(() => extract({ item: '.order', columns: [columns[0], columns[0]] }), /column names must be unique/);
-  for (const field of [{ item: '.order' }, { within: '#open' }, { columns }, { start: 0 }]) {
+  for (const field of [{ item: '.order' }, { within: '#open' }, { columns }]) {
     assert.throws(() => extract({ kind: 'text', ...field }), /only with records/);
   }
+  for (const kind of ['text', 'headings', 'links', 'table']) {
+    assert.deepEqual(extract({ kind, start: 3 }).fields, [{ name: 'orders', kind, start: 3 }]);
+  }
+  assert.throws(() => extract({ kind: 'title', start: 1 }), /A title has no later parts/);
   for (const invalid of [[], [{ selector: 'h3' }], [{ name: 'total', type: 'money' }]]) {
     assert.throws(() => extract({ item: '.order', columns: invalid }), /Invalid fields/);
   }

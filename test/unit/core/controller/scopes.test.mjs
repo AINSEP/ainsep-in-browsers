@@ -20,7 +20,12 @@ test('a tab share covers every active web frame and the blank frames their pages
   frames.push(inside(5, `${origin}/frame`), { ...inside(6, otherOrigin), documentLifecycle: 'cached' });
   frames.push(inside(7, 'data:text/plain,fixture'), { ...inside(8, otherOrigin), documentId: undefined });
   const [, ...targets] = frames.map((frame) => childTarget(frames, frame, main));
-  assert.deepEqual(targets.slice(5), [undefined, undefined, undefined], 'leave out inactive and non-web documents');
+  assert.deepEqual([targets[5], targets[7]], [undefined, undefined], 'leave out inactive documents');
+  assert.deepEqual(
+    [targets[6].site, targets[6].origin, targets[6].embedded],
+    ['data://', 'null', true],
+    'reach a data frame',
+  );
   assert.deepEqual(
     targets.slice(0, 5).map(({ url, site, origin: reported, embedded }) => [url, site, reported, embedded]),
     [

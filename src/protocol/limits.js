@@ -1,9 +1,10 @@
-// Bound assembled attachment data in memory because each transport chunk fits the frame but the file spans many chunks.
-export const maxAttachmentBytes = 6 * 1024 * 1024;
 // Give each operation time for browser replies while still recovering from a stalled companion.
 export const callWorkUnitMs = 110_000;
 // JavaScript timers above the signed 32-bit delay range can fire immediately. Schedule long waits in chunks.
 export const maxTimerDelayMs = 2 ** 31 - 1;
+// A very large PDF takes minutes to arrive and to read, on top of the ordinary call time.
+export const pdfFetchMs = 240_000;
+export const pdfReadMs = 360_000;
 // A held button must be released, and its result returned, before the call runs out of time.
 export const maxHoldMs = callWorkUnitMs - 20_000;
 // Keep a large snapshot or other individual result from crowding out the rest of the batch receipts.

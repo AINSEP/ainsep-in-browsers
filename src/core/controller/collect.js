@@ -27,10 +27,9 @@ export async function collectRecords({ run, now, check, signal }, { fields: [fie
   }
   const { records, stopped } = read;
   const { omissions } = await run({ kind: 'collect-stop' });
-  const cut = omissions.some(({ reason }) => reason === 'scan-limit');
   return {
     fields: { [field.name]: records },
-    omitted: cut ? [field.name] : [],
+    omitted: [],
     omissions: { [field.name]: omissions },
     scroll: { collected: records.length, stopped },
   };

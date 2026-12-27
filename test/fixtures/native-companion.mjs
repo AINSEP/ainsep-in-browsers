@@ -25,7 +25,6 @@ export function setup(
     set,
     open,
     post,
-    rejectSession = false,
     controller: controllerOverride,
     alarms = new Map(),
     alarmApi = alarmFixture(alarms),
@@ -94,7 +93,6 @@ export function setup(
       onChange: () => changes.push(native.status),
       controller: controllerOverride ?? {
         connect: (owner, label) => {
-          if (rejectSession) throw new Error('Too many sessions');
           sessions.set(owner, label);
         },
         disconnect(owner, { stopped = false } = {}) {

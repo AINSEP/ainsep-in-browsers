@@ -1,5 +1,6 @@
 import { manageLogpoints } from './logpoint-tools.js';
 import { presentEvaluation } from './evaluation-results.js';
+import { presentLog } from './generated-files.js';
 import { documentLifetime } from './native-tools.js';
 import { documentScope, grantScope, referenceScope } from './scopes.js';
 import { record } from './sessions.js';
@@ -11,7 +12,7 @@ function devtoolsPort({ devtools }) {
 
 export async function evaluate(context, owner, { input, signal }) {
   const devtools = devtoolsPort(context);
-  const { tabId, ref, expression } = input;
+  const { tabId, ref, expression, timeoutMs } = input;
   const target = ref ? await referenceScope(context, owner, input) : undefined;
   const main = target?.main ?? (await documentScope(context, owner, tabId));
   const scope = target?.scope ?? main;
@@ -20,7 +21,7 @@ export async function evaluate(context, owner, { input, signal }) {
   signal?.throwIfAborted();
   const result = target
     ? await evaluateReference(context, target, { ref, expression, signal: documentLifetime(main, signal) })
-    : await devtools.evaluate({ ...main, signal, expression, complete: true });
+    : await devtools.evaluate({ ...main, signal, expression, timeoutMs, complete: true });
   record(context, 'activityJavascript', { origin });
   return presentEvaluation(context, owner, { input, result, scope: { ...main, signal } });
 }
@@ -95,7 +96,8 @@ async function readConsoleEntries(context, owner, { input, signal }) {
   if (input.action || after !== undefined || source) Object.assign(query, { cursor: true, after, source });
   const activity = await devtools.readLog(tabId, query);
   scope.grantSignal.throwIfAborted();
-  return { tabId, ...activity, ...workers, untrustedPageContent: true };
+  const result = { tabId, ...activity, ...workers, untrustedPageContent: true };
+  return presentLog(context, owner, { result, filename: 'console' });
 }
 
 function workerCoverage(devtools, { tabId, source }) {

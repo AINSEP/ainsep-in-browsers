@@ -2,7 +2,12 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { encodedSize } from '../../../../src/core/bounded-text.js';
 import { manageArtifact } from '../../../../src/core/controller/artifacts.js';
-import { artifactSink, presentGenerated, storeGenerated } from '../../../../src/core/controller/generated-files.js';
+import {
+  artifactSink,
+  presentGenerated,
+  presentLog,
+  storeGenerated,
+} from '../../../../src/core/controller/generated-files.js';
 import { createArtifacts } from '../../../../src/core/file-export.js';
 import { maxCompoundReceiptBytes } from '../../../../src/protocol/limits.js';
 import { maxImageBytes } from '../../../../src/protocol/tools.js';
@@ -136,4 +141,17 @@ test('generated browser downloads have one readable image artifact with their br
   assert.equal(image.downloadId, downloadId);
   assert.deepEqual(image.image, { mimeType, data: Buffer.from(data).toString('base64') });
   assert.equal(context.artifacts.list(owner).length, 1);
+});
+
+test('a log reply with one oversized entry is stored whole and keeps its counts', () => {
+  const { context } = fixture();
+  const result = { tabId, entries: [{ text: 'x'.repeat(100_000) }], total: 1, truncated: false };
+  const received = presentLog(context, owner, { result, filename: 'console' });
+  assert.equal(received.omitted, true);
+  assert.equal(received.total, 1);
+  assert.equal(received.entries, undefined);
+  assert.equal(received.file.filename, 'console.json');
+  assert.equal(received.file.bytes, Buffer.byteLength(JSON.stringify(result)));
+  const small = { tabId, entries: [], total: 0, truncated: false };
+  assert.equal(presentLog(context, owner, { result: small, filename: 'console' }), small);
 });

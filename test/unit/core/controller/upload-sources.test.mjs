@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { maxAttachmentBytes } from '../../../../src/protocol/limits.js';
 import { childRef, controllerFixture, origin, otherOrigin, owner, ref, tabId } from './fixture.mjs';
 
 function uploadPage(browser) {
@@ -100,9 +99,9 @@ test('a path upload without the matching staged files fails before the page is t
   assert.deepEqual(operations, []);
 });
 
-test('uploaded artifact IDs share the aggregate attachment limit', async (t) => {
+test('uploaded artifact IDs have no combined size limit', async (t) => {
   const { upload, operations, controller, share } = await uploadFixture(t);
-  const half = Math.floor(maxAttachmentBytes / 2) + 1;
+  const half = 4 * 1024 * 1024;
   const file = (name) => ({
     name,
     mimeType: 'application/octet-stream',
@@ -115,8 +114,8 @@ test('uploaded artifact IDs share the aggregate attachment limit', async (t) => 
     ({ id }) => id,
   );
   assert.equal(ids.length, 2);
-  await assert.rejects(upload({ fileIds: ids }), { message: 'Attachments must total at most 6 MiB.' });
-  assert.deepEqual(operations, [], 'the oversized selection never reaches the page');
+  await upload({ fileIds: ids });
+  assert.equal(operations.at(-1).files.length, 2, 'both large files reach the page');
 });
 
 test('a screenshot of the shared viewport is attached', async (t) => {
@@ -131,9 +130,7 @@ test('a screenshot of the shared viewport is attached', async (t) => {
   const { upload, operations, state, root } = await uploadFixture(t, { capture });
   state.now = 1_234;
   assert.equal((await upload({ screenshot: true })).dispatched, true);
-  assert.deepEqual(captures, [
-    { tabId, origin, documentId: root.documentId, signal: undefined, imageBytes: maxAttachmentBytes },
-  ]);
+  assert.deepEqual(captures, [{ tabId, origin, documentId: root.documentId, signal: undefined, imageBytes: Infinity }]);
   assert.deepEqual(operations.at(-1).files, [{ name: 'screenshot-1234.jpg', mimeType: 'image/jpeg', data: 'AAAA' }]);
   mimeType = 'image/png';
   assert.deepEqual(await upload({ screenshot: true }), { tabId, action: 'upload', dispatched: true });
@@ -279,4 +276,21 @@ test('a screenshot upload needs a capture port', async (t) => {
     message: 'Screenshot uploads need tab capture, which this browser does not offer yet.',
   });
   assert.deepEqual(operations, []);
+});
+
+test('each upload step of a batch takes its own local files from the staged list', async (t) => {
+  const { controller, operations } = await uploadFixture(t);
+  const staged = [
+    { name: 'notes.txt', mimeType: 'text/plain', data: 'Zml4dHVyZQ==' },
+    { name: 'photo.png', mimeType: 'image/png', data: '' },
+  ];
+  const step = (path) => ({ name: 'browser_upload', arguments: { tabId, ref, paths: [path] } });
+  const steps = [step('/files/notes.txt'), step('/files/photo.png')];
+  const running = controller.call(owner, 'browser_batch', { args: { steps }, upload: staged });
+  assert.equal((await running).complete, true);
+  const sent = operations.filter(({ files }) => files?.[0].data !== undefined);
+  assert.deepEqual(
+    sent.map(({ files }) => files),
+    staged.map((file) => [file]),
+  );
 });

@@ -110,14 +110,13 @@ test('a keyboard failure closes the opening listener and keeps the original canc
   assert.equal(close.mock.callCount(), 1, 'always close the opening listener');
 });
 
-test('screenshot pointers reject wrong documents, stale timers and out-of-bounds edges', async (t) => {
+test('screenshot pointers reject wrong documents and out-of-bounds edges', async (t) => {
   const nativeInput = { pointer: () => assert.fail('Unexpected pointer dispatch') };
   const capture = { screenshot: async ({ region }) => ({ ...masked, region }) };
   const env = await controllerFixture(t, { nativeInput, capture });
-  const { call, root, state, timers } = env;
+  const { call, root, state } = env;
   const input = (screenshotId, chosen = point) => ({ screenshotId, gesture: 'click', point: chosen });
   const first = await takePicture(env, { region: { ...bounds, x: 2, y: 3 } });
-  const [[, firstExpiry]] = timers;
   for (const outside of [
     { x: 1, y: 15 },
     { x: 10, y: 2 },
@@ -131,7 +130,6 @@ test('screenshot pointers reject wrong documents, stale timers and out-of-bounds
     );
   }
   const latest = await takePicture(env);
-  firstExpiry();
   root.documentId = 'another-root';
   await assert.rejects(
     call('browser_pointer', input(latest.screenshotId)),
@@ -139,19 +137,11 @@ test('screenshot pointers reject wrong documents, stale timers and out-of-bounds
     'bind the photo to the captured document',
   );
   root.documentId = 'root';
-  state.now = 120_000;
+  state.now = 3_600_000;
   await assert.rejects(
-    call('browser_pointer', input(latest.screenshotId)),
-    /screenshot is stale/,
-    'check expiry even before the timer runs',
-  );
-  const [[timer, expire]] = timers;
-  expire();
-  assert.equal(timers.has(timer), false, 'clear the timer for the active picture');
-  await assert.rejects(
-    call('browser_pointer', input(latest.screenshotId)),
-    /screenshot is stale/,
-    'forget the expired picture',
+    call('browser_pointer', input(latest.screenshotId, { x: 5000, y: 15 })),
+    /inside the screenshot region/,
+    'keep the photo however old it is',
   );
 });
 
@@ -204,7 +194,7 @@ test('picture pointer rechecks element bounds and uses its motion probe during a
   assert.equal(pointer.mock.calls[0].arguments[0].cancelSignal, abort.signal, 'keep caller cancellation distinct');
 });
 
-test('picture verification checks cancellation, expiry and picture replacement', async (t) => {
+test('picture verification checks cancellation and page changes', async (t) => {
   let duringVerification = () => {};
   const capture = {
     async screenshot({ session, signal }) {
@@ -221,22 +211,10 @@ test('picture verification checks cancellation, expiry and picture replacement',
     assert.fail('Unexpected dispatch');
   };
   const env = await controllerFixture(t, { capture, nativeInput: { pointer } });
-  const { call, browser, controller, state, timers } = env;
+  const { call, browser, controller } = env;
   nativePage(browser);
-  const clearPicture = () => {
-    const [clear] = timers.values();
-    clear();
-  };
   const changes = [
     [(abort) => abort.abort(new Error('call cancelled')), /call cancelled/],
-    [() => (state.now += 120_000), /screenshot is stale/],
-    [
-      () => {
-        state.now += 120_000;
-        clearPicture();
-      },
-      /screenshot is stale/,
-    ],
     [
       () => controller.frameChanged({ tabId, frameId: 0, documentId: 'another' }),
       /page or session changed|screenshot is stale/,
@@ -254,31 +232,31 @@ test('picture verification checks cancellation, expiry and picture replacement',
   }
 });
 
-test('a screenshot outlives its timer while a card waits or after a card extended it', async (t) => {
-  const capture = { screenshot: async () => masked };
-  const env = await controllerFixture(t, { capture, nativeInput: { pointer() {} } });
-  const { browser, call, controller, panel, state, timers } = env;
+test('a screenshot that changed while its card waited is not clicked', async (t) => {
+  let data = 'masked';
+  const capture = { screenshot: async () => ({ ...masked, data }) };
+  const pointer = async ({ start, verifyPicture }) => {
+    await start();
+    await verifyPicture({ session: {}, captureImage: (run) => run() });
+    assert.fail('Unexpected dispatch');
+  };
+  const env = await controllerFixture(t, { capture, nativeInput: { pointer } });
+  const { browser, call, controller, panel, state } = env;
   nativePage(browser);
   const page = browser.runInPage;
   browser.runInPage = async (tab, documentId, input) => {
-    if (input.kind === 'act' && !input.approved) throw new Error('approval-needed:["Pay",""]');
-    return input.kind === 'act' ? { dispatched: true } : page(tab, documentId, input);
+    if (input.kind === 'picture-point' && !input.approved) throw new Error('approval-needed:["Pay",""]');
+    return page(tab, documentId, input);
   };
-  await call('browser_snapshot');
-  await takePicture(env);
-  const fire = () => {
-    const [timer, expire] = [...timers].find(([{ delay }]) => delay >= 90_000);
-    timers.delete(timer);
-    expire();
-    return [...timers.keys()].map(({ delay }) => delay).filter((delay) => delay >= 90_000);
-  };
-  state.now = 30_000;
-  assert.deepEqual(fire(), [90_000], 'wait out the time a card added');
-  const clicked = assert.rejects(call('browser_click', { ref }), /declined/);
+  const { screenshotId } = await takePicture(env);
+  const clicked = assert.rejects(
+    call('browser_pointer', { screenshotId, point, gesture: 'click' }),
+    /visible screenshot changed/,
+  );
   const [card] = await approvals(panel);
-  state.now = 500_000;
-  assert.deepEqual(fire(), [120_000], 'keep the screenshot that a waiting card may need');
-  controller.finishApproval(card.id, false);
+  state.now = 3_600_000;
+  data = 'changed';
+  controller.finishApproval(card.id, true);
   await clicked;
 });
 

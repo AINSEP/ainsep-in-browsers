@@ -281,7 +281,6 @@
     "one": "Imesimamishwa baada ya hatua {count}. {message}",
     "other": "Imesimamishwa baada ya hatua {count}. {message}"
   },
-  "attachmentLimit": "Chagua faili zisizozidi jumla ya {limit} MiB.",
   "attachmentReadFailed": "Faili haikuweza kusomwa.",
   "outlineRow": "{role} · {label}",
   "outlineDisabled": "{role} · {label} (imezimwa)",
@@ -295,7 +294,6 @@
   "maskedScreenshot": "Picha ya skrini iliyofichwa taarifa nyeti",
   "downloadScreenshot": "Pakua picha ya skrini",
   "visualReady": "Rekodi klipu iliyofichwa taarifa nyeti ya kichupo kilichoshirikiwa.",
-  "visualSizeLimit": "Klipu imefikia kikomo cha ukubwa.",
   "visualEncoderStopped": "Chrome ilisimamisha kisimbaji cha video.",
   "visualRecordingLocal": "Inarekodi {origin} kwenye kifaa · hadi dakika {count}",
   "visualEnded": "Kurekodi kumemalizika.",

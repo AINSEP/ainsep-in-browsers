@@ -8,13 +8,13 @@ import {
   artifactText,
   createArtifacts,
   createFileExports,
-  maxFileBytes,
   formatResults,
   requireUsableArtifact,
 } from '../../../src/core/file-export.js';
 
 const origin = 'https://fixture.test';
-const limit = 8 * 1024 * 1024;
+// Larger than the former export ceiling.
+const large = 9 * 1024 * 1024;
 const bytes = new Uint8Array([1, 2]);
 
 function fixture(t, options = {}) {
@@ -185,7 +185,6 @@ test('save rejects empty files and revokes prepared URLs on verification or down
   const scope = { origin };
   const format = { filename: 'fixture', mimeType: 'application/octet-stream' };
   await assert.rejects(env.exports.save(scope, { chunks: [], bytes: 0 }, format), /no bytes/, 'reject empty files');
-  await assert.rejects(env.exports.save(scope, { chunks: [], bytes: maxFileBytes + 1 }, format), /8 MiB/);
   assert.equal(env.verify.mock.callCount(), 0, 'reject invalid sizes before touching the browser');
   for (const failure of ['verification', 'download']) {
     const attempt = fixture(t);
@@ -208,16 +207,10 @@ test('save rejects empty files and revokes prepared URLs on verification or down
 });
 
 test('download checks the exact destination before fetch and sanitizes names from accepted URLs', async (t) => {
-  const invalid = [
-    'bad URL',
-    'ftp://fixture.test/',
-    origin + '/a#b',
-    'https://user@fixture.test/',
-    'https://:password@fixture.test/',
-  ];
+  const invalid = ['bad URL', 'chrome://settings', 'javascript:void 0'];
   const rejected = fixture(t);
   for (const url of invalid) {
-    await assert.rejects(rejected.exports.download({ origin, url }), /exact HTTP\(S\) URL/, `reject ${url}`);
+    await assert.rejects(rejected.exports.download({ origin, url }), /browser allows/, `reject ${url}`);
   }
   assert.equal(rejected.fetcher.mock.callCount(), 0, 'make no request to a rejected destination');
   const filenames = [
@@ -296,18 +289,38 @@ test('download preserves cancellation and rejects failed or redirected responses
   assert.equal(cancel.mock.callCount(), 2, 'discard available response bodies despite cancel errors');
 });
 
-test('download enforces size limits and releases readers on read errors or cancellation', async (t) => {
+test('a download of any size is saved, and one that stops arriving is abandoned', async (t) => {
+  const url = origin + '/file';
+  const sized = fixture(t, { response: reply(url, { length: large, chunks: [new Uint8Array(large)] }) });
+  await sized.exports.download({ origin, url });
+  assert.equal(sized.prepareUrl.mock.calls[0].arguments[1], large);
+  assert.equal(sized.timers.size, 0, 'no stall timer outlives the download');
+
+  const stalled = fixture(t, {
+    response: reply(url, {
+      async read() {
+        const [stall] = stalled.timers.values();
+        assert.equal(stall.delay, 30_000);
+        stall.callback();
+        return { value: bytes };
+      },
+    }),
+  });
+  await assert.rejects(stalled.exports.download({ origin, url }), { name: 'TimeoutError' });
+  assert.equal(stalled.downloads.save.mock.callCount(), 0);
+  assert.equal(stalled.timers.size, 0);
+});
+
+test('download releases readers on read errors or cancellation', async (t) => {
   const url = origin + '/file';
   const cancel = t.mock.fn(async () => {
     throw new Error('reader already stopped');
   });
-  const oversized = fixture(t, { response: reply(url, { length: limit + 1, cancel }) });
-  await assert.rejects(oversized.exports.download({ origin, url }), /8 MiB/, 'reject excessive Content-Length');
   const noBody = fixture(t, { response: { ...reply(url), body: null } });
   await assert.rejects(noBody.exports.download({ origin, url }), /no downloadable file/, 'reject a missing body');
   const invalid = fixture(t, { response: reply(url, { chunks: ['invalid'], cancel }) });
   await assert.rejects(invalid.exports.download({ origin, url }), /invalid file data/, 'reject a non-byte chunk');
-  assert.throws(() => appendFileBytes([], bytes, limit), /8 MiB/, 'enforce the aggregate streaming limit');
+  assert.equal(appendFileBytes([], bytes, large), large + bytes.length, 'streamed bytes only add up');
 
   for (const done of [true, false]) {
     const abort = new AbortController();
@@ -326,7 +339,7 @@ test('download enforces size limits and releases readers on read errors or cance
     );
     assert.equal(env.downloads.save.mock.callCount(), 0, 'never save after cancellation');
   }
-  assert.equal(cancel.mock.callCount(), 4, 'cancel the oversized body and all three readers');
+  assert.equal(cancel.mock.callCount(), 3, 'cancel all three readers');
 });
 
 test('file exports use the default fetch and timers when options are omitted', async (t) => {

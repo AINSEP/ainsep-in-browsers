@@ -116,8 +116,8 @@ test('the offscreen WebM encoder closes tracks and propagates encoder errors', a
   await command('start', { input: { format: 'webm', clicks: true, pointer: true } });
   await command('add', { frame });
   const recorderState = recorder();
-  recorderState.ondataavailable({ data: { size: 12 * 1024 * 1024 } });
-  await assert.rejects(command('add', { frame }), /size limit/);
+  recorderState.ondataavailable({ data: { size: 13 * 1024 * 1024 } });
+  await command('add', { frame });
   recorderState.state = 'inactive';
   recorderState.onerror();
   await assert.rejects(command('discard'), /WebM encoder stopped/);

@@ -53,7 +53,7 @@ export function createGifEncoder(width, height) {
 
   return {
     add(pixels, delay = 100) {
-      if (frames >= 120 || pixels.length !== width * height * 4) return;
+      if (pixels.length !== width * height * 4) return;
       const duration = Math.max(1, Math.min(500, Math.round(delay)));
       parts.push(Uint8Array.of(33, 249, 4, 4, ...word(duration), 0, 0));
       parts.push(Uint8Array.of(44, 0, 0, 0, 0, ...size, 0, 8), ...blocks(pixels));

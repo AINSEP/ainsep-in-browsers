@@ -96,8 +96,9 @@ function isCalendarDate(date) {
 
 function checkRecords({ kind, item, within, columns, start }) {
   if (kind !== 'records') {
-    if ([item, within, columns, start].some((value) => value !== undefined))
-      throw new Error('Use item, within, columns and start only with records.');
+    if ([item, within, columns].some((value) => value !== undefined))
+      throw new Error('Use item, within and columns only with records.');
+    if (kind === 'title' && start !== undefined) throw new Error('A title has no later parts. Leave out start.');
     return;
   }
   if (!item || !columns) throw new Error('Records need an item selector and columns.');
@@ -284,10 +285,15 @@ export const toolChecks = {
     if (color && highlight !== 'show') throw new Error('Use color only when showing a highlight.');
   },
   browser_hover: requireElementTarget,
+  browser_snapshot(input) {
+    if (input.cursor && Object.hasOwn(input, 'includeText'))
+      throw new Error('Continue a snapshot with only its cursor.');
+  },
   browser_find(input) {
     const modes = [input.query, input.pattern, input.selector].filter((value) => value !== undefined);
     if (modes.length !== 1) throw new Error('Choose one query, pattern or CSS selector.');
     if (input.ref && input.selector) throw new Error('Use ref only to scope a query or pattern.');
+    if (input.selector && input.offset) throw new Error('Use offset only with a query or pattern.');
     if (input.ref && Object.hasOwn(input, 'frameId')) throw new Error('Choose an element or a frame to search.');
     if (input.pattern) validateSearchPattern(input.pattern);
   },

@@ -82,6 +82,17 @@ test('a tool waits on a card without a time limit, and Approve performs the acti
   assert.deepEqual((await panel()).approvals, []);
 });
 
+test('a batch step that raises a card waits for the answer, then the batch goes on', async (t) => {
+  const { controller, call, panel, keys, state } = await keyboardFixture(t);
+  const step = { name: 'browser_keyboard', arguments: { tabId, keys: 'Enter' } };
+  const running = call('browser_batch', { steps: [step] });
+  const [card] = await approvals(panel);
+  state.now = 3_600_000;
+  controller.finishApproval(card.id, true);
+  assert.equal((await running).complete, true);
+  assert.equal(keys.mock.callCount(), 1);
+});
+
 test('the test-side helper answers every card a test raises', async (t) => {
   const { controller, call, keys } = await keyboardFixture(t);
   t.after(approveAll(controller));
@@ -216,20 +227,6 @@ test('a card waits although its alert fails, and cancellation is scoped', async 
   await cardId(context);
   cancelTabApprovals(context, tabId);
   await second;
-});
-
-test('time on a card does not age the screenshot it is about', async (t) => {
-  const context = scopeContext(t, { browser: { runInPage: guardedPage().run } });
-  let now = 0;
-  context.now = () => now;
-  const picture = { expiresAt: 1000 };
-  context.tabs.set(tabId, { picture });
-  const result = inspect(context);
-  const id = await cardId(context);
-  now = 5000;
-  finishApproval(context, id, true);
-  await result;
-  assert.equal(picture.expiresAt, 6000);
 });
 
 test('a field write that waits on a card is not treated as stalled', async (t) => {

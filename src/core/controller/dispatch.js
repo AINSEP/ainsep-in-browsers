@@ -27,7 +27,8 @@ import { openPages, readOpenedPage } from './open-pages.js';
 import { listOpenTabs, takeOpenTab, takeSessionTabs } from './open-tabs.js';
 import { popupAction } from './popups.js';
 import { typeAndEnter } from './type-and-enter.js';
-import { extract, find, pageMetrics, readElement, snapshot, verify, waitForPage } from './reads.js';
+import { extract, find, pageMetrics, readElement, verify, waitForPage } from './reads.js';
+import { snapshot } from './snapshot.js';
 import { assertNoObservedDialog } from './scopes.js';
 import { resolveSelector } from './selectors.js';
 import { getShared, handoff, listAttachments, release, requestTab, setTaskPaused, waitForTask } from './sessions.js';
@@ -355,13 +356,17 @@ function dispatchWatched(context, owner, request) {
   return withActionChanges(context, owner, { request, run: () => dispatchTabTool(context, owner, request) });
 }
 
-async function runBatchCall(context, owner, { input, signal, checkpoint }) {
+async function runBatchCall(context, owner, { input, signal, checkpoint, upload, afterReply, emitDeveloper }) {
   const holds = new Set();
+  const stepFiles = batchFiles(upload);
   const run = (name, args, signal) =>
     call(context, owner, {
       name,
       args: batchArguments(name, args),
       signal,
+      upload: stepFiles(name, args),
+      afterReply,
+      emitDeveloper,
       onPointerHold: (dispose) => holds.add(dispose),
     });
   let complete = false;
@@ -378,6 +383,12 @@ async function runBatchCall(context, owner, { input, signal, checkpoint }) {
   } finally {
     if (!complete) await Promise.allSettled([...holds].map((dispose) => dispose()));
   }
+}
+
+// The companion sends the files of every upload step together, in step order.
+function batchFiles(upload = []) {
+  const files = [...upload];
+  return (name, args) => (name === 'browser_upload' && args.paths ? files.splice(0, args.paths.length) : undefined);
 }
 
 function batchArguments(name, args) {

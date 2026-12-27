@@ -56,6 +56,7 @@ test('the messages adapter delivers scoped tools and separates approved images f
   const requests = [];
   const observations = [];
   const used = [];
+  let lookups = 0;
   const history = await runAssistant(input({
     config: { provider: 'anthropic', model: 'fixture', key: 'fixture-key', effort: 'high' },
     onText: (text) => observations.push(text), onTool: (name) => used.push(name),
@@ -65,10 +66,15 @@ test('the messages adapter delivers scoped tools and separates approved images f
       return { width: 9, height: 7, image: screenshot };
     },
     async fetcher(url, init) {
-      assert.equal(url.href, providerDefaults.anthropic);
       assert.equal(init.headers['x-api-key'], 'fixture-key');
       assert.equal(init.credentials, 'omit');
       assert.equal(init.redirect, 'error');
+      if (!init.method) {
+        lookups++;
+        assert.equal(url.href, 'https://api.anthropic.com/v1/models/fixture');
+        return response({ max_tokens: 128_000 });
+      }
+      assert.equal(url.href, providerDefaults.anthropic);
       requests.push(JSON.parse(init.body));
       if (requests.length === 1) return response({ content: [
         { type: 'text', text: 'Reading the fixture.' },
@@ -79,11 +85,14 @@ test('the messages adapter delivers scoped tools and separates approved images f
     },
   }));
   assert.deepEqual(requests[0].output_config, { effort: 'high' });
+  assert.deepEqual(requests.map((body) => body.max_tokens), [128_000, 128_000], 'ask for the model maximum');
+  assert.equal(lookups, 1, 'look the model up once for the whole run');
   const tools = requests[0].tools;
   assert.ok(tools.every((tool) => typeof tool.input_schema === 'object'));
   const names = new Set(tools.map(({ name }) => name));
   assert.equal(names.size, tools.length, 'advertise each tool once');
   for (const name of mcpOnlyTools) assert.equal(names.has(name), false, name);
+  for (const name of ['browser_request_tab', 'browser_release_tab']) assert.equal(names.has(name), true, name);
   assert.deepEqual(tools, expectedModelTools('chrome', 'input_schema'));
   const results = requests[1].messages.at(-1).content;
   assert.deepEqual(results[0], {
@@ -246,7 +255,11 @@ test('the compatible model endpoint reports request failures without reading the
 test('Anthropic replies without content finish with an empty assistant message', async () => {
   const transcript = await runAssistant(input({
     config: { provider: 'anthropic', model: 'fixture', key: 'fixture-placeholder' },
-    fetcher: () => response({}),
+    // The lookup reports no ceiling, so the reply request carries the fallback one.
+    fetcher: (_url, { body }) => {
+      if (body) assert.equal(JSON.parse(body).max_tokens, 64_000);
+      return response({});
+    },
     onText: () => assert.fail('An empty message produced visible content'),
   }));
   assert.deepEqual(transcript.at(-1), { role: 'assistant', content: [] });
@@ -358,4 +371,20 @@ test('an active response can outlast the previous absolute deadline', async (t) 
     fetcher: fetch,
   }));
   assert.equal(history.at(-1).content, 'Finished');
+});
+
+test('the output ceiling falls back when an endpoint reports none or has no model list', async () => {
+  const lookups = [() => response({}), () => new Response('', { status: 404 })];
+  for (const lookup of lookups) {
+    const ceilings = [];
+    await runAssistant(input({
+      config: { provider: 'anthropic', model: 'fixture', key: 'fixture-key' },
+      async fetcher(_url, init) {
+        if (!init.method) return lookup();
+        ceilings.push(JSON.parse(init.body).max_tokens);
+        return response({ content: [{ type: 'text', text: 'Done' }] });
+      },
+    }));
+    assert.deepEqual(ceilings, [64_000]);
+  }
 });

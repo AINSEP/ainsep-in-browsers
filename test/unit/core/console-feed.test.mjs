@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createActivity, maxEntries, readActivity } from '../../../src/core/activity-log.js';
+import { createActivity, maxEntries, maxLogReplyBytes, readActivity } from '../../../src/core/activity-log.js';
 import { createConsoleFeed, safeConsoleText } from '../../../src/core/console-feed.js';
 
 test('console subscriptions wait for object copies and share their ordered cursor with retained entries', async () => {
@@ -127,4 +127,21 @@ test('console cursor source filters include worker events only when requested an
     read('all').entries.map(({ sequence }) => sequence),
     [1, 2, 3],
   );
+});
+
+test('live events cut a very long message and address that a read still returns whole', () => {
+  const activity = createActivity(0);
+  const feed = createConsoleFeed(activity.console, () => 'generation');
+  const events = [];
+  feed.subscribe({ emit: (event) => events.push(event) });
+  const text = 'x'.repeat(maxLogReplyBytes + 1);
+  const url = `https://fixture.test/${'a'.repeat(maxLogReplyBytes)}`;
+  feed.append({ level: 'info', text: 'older', origin: '' });
+  feed.append({ level: 'info', text, url, origin: '' });
+  const live = events[1].entry;
+  assert.ok(live.text.endsWith('…') && live.text.length < text.length);
+  assert.ok(live.url.endsWith('…') && live.url.length < url.length);
+  const { entries, truncated } = readActivity(activity, { origin: '', kind: 'console' });
+  assert.deepEqual(entries, [{ level: 'info', text, url }]);
+  assert.equal(truncated, true);
 });

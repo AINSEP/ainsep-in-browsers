@@ -46,4 +46,12 @@ test('alerts focus the requested window and fall back to its sidebar tab when a 
   assert.deepEqual(api.tabs.update.mock.calls[0].arguments, [12, { active: true }]);
   await openAlertSidebar(api, { open });
   assert.equal(api.windows.getLastFocused.mock.callCount(), 2);
+
+  api.windows.create = t.mock.fn(async () => {});
+  api.tabs.query.mock.mockImplementation(async () => []);
+  api.tabs.create.mock.mockImplementation(async () => {
+    throw new Error('Extension pages cannot open in a private window');
+  });
+  await openAlertSidebar(api, { windowId: 42, open });
+  assert.deepEqual(api.windows.create.mock.calls[0].arguments, [{ url }]);
 });

@@ -281,7 +281,6 @@
     "one": "Stopped after {count} step. {message}",
     "other": "Stopped after {count} steps. {message}"
   },
-  "attachmentLimit": "Choose files totaling no more than {limit} MiB.",
   "attachmentReadFailed": "The file could not be read.",
   "outlineRow": "{role} · {label}",
   "outlineDisabled": "{role} · {label} (disabled)",
@@ -295,7 +294,6 @@
   "maskedScreenshot": "Masked screenshot",
   "downloadScreenshot": "Download screenshot",
   "visualReady": "Record a masked clip of the shared tab.",
-  "visualSizeLimit": "Clip reached its size limit.",
   "visualEncoderStopped": "Chrome stopped the video encoder.",
   "visualRecordingLocal": "Recording {origin} locally · up to {count} minutes",
   "visualEnded": "Recording ended.",

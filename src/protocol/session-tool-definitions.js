@@ -191,7 +191,7 @@ export const sessionTools = {
   browser_handoff: {
     name: 'browser_handoff',
     description:
-      'Pause browser tools on a shared tab so the user can handle login, verification or another manual step directly. After request, use wait to resume in the same tab when the user clicks Continue or the sign-in or verification page clears after navigation. Take a fresh snapshot. Use pause_task or resume_task without a tabId to control the whole session. When a task is finished, use done with a short message to tell the user. A desktop alert shows it and each request if the user enabled alerts. With a tabId, clicking the alert opens that tab.',
+      'Pause browser tools on a shared tab so the user can fill a masked password, card or one-time code field, or take another step only they can. Sign-in buttons and sign-in submits need no handoff. After request, use wait to resume in the same tab when the user clicks Continue or the sign-in or verification page clears after navigation. Take a fresh snapshot. Use pause_task or resume_task without a tabId to control the whole session. When a task is finished, use done with a short message to tell the user. A desktop alert shows it and each request if the user enabled alerts. With a tabId, clicking the alert opens that tab.',
     inputSchema: body(
       {
         tabId,
@@ -207,7 +207,7 @@ export const sessionTools = {
   browser_batch: {
     name: 'browser_batch',
     description:
-      'Run supported calls in order, with a receipt for each attempted step. Mouse input, form tools, text and accessibility reads, and screenshots can be included. Each screenshot has a retrievable image artifact and the last preview is shown when it fits. If a step result is too large to include, its summary contains a file receipt in result.file. Read it with browser_artifact using its fileId. Set continueOnError to continue after a failed step.',
+      'Run tool calls in order, with a receipt for each attempted step. Any tool except browser_batch and the browser selection tools can be a step. Each screenshot has a retrievable image artifact and the last preview is shown when it fits. If a step result is too large to include, its summary contains a file receipt in result.file. Read it with browser_artifact using its fileId. Set continueOnError to continue after a failed step.',
     inputSchema: body(
       {
         continueOnError: { type: 'boolean' },

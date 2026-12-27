@@ -65,14 +65,10 @@ function ask(context, { owner, tabId, origin, description, signal }) {
 
 async function requireApproval(context, { key, ...request }) {
   const [label, destination] = JSON.parse(key);
-  const started = context.now();
   if (!(await ask(context, { ...request, description: label || destination }))) {
     request.signal?.throwIfAborted();
     throw Object.assign(new Error(declinedMessage), { name: 'PageOperationError' });
   }
-  // Time on the card does not age the screenshot that a pointer action is about.
-  const picture = context.tabs.get(request.tabId)?.picture;
-  if (picture) picture.expiresAt += context.now() - started;
 }
 
 const approvalKey = (error, approved) => {
@@ -99,10 +95,8 @@ function approvingBrowser(context, request) {
     }
   };
   return Object.assign(Object.create(browser), {
-    runInPage: (tabId, documentId, operation) =>
-      run(operation, (next) => browser.runInPage(tabId, documentId, next)),
-    fillField: (tabId, documentId, operation) =>
-      run(operation, (next) => browser.fillField(tabId, documentId, next)),
+    runInPage: (tabId, documentId, operation) => run(operation, (next) => browser.runInPage(tabId, documentId, next)),
+    fillField: (tabId, documentId, operation) => run(operation, (next) => browser.fillField(tabId, documentId, next)),
   });
 }
 

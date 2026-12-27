@@ -1,6 +1,7 @@
 import { bindAgentRecording } from './agent-recording.js';
 
-export const maxClipDuration = 120_000;
+// Four hours. The timer only ends a forgotten recording before its frames fill the browser's memory.
+export const maxClipDuration = 14_400_000;
 const maxNavigationWait = 8_000;
 
 /**

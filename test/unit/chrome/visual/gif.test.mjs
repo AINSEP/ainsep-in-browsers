@@ -59,12 +59,12 @@ test('GIF encodes the fixed palette, repeated LZW clears, and bounded timing', a
   assert.equal(data[second.next], trailer);
 });
 
-test('GIF output stops at 120 frames', async () => {
+test('GIF output keeps every frame of a long clip', async () => {
   const encoder = createGifEncoder(1, 1);
   for (let index = 0; index < 120; index++) encoder.add(Uint8Array.of(0, 255, 0, 255));
-  const atLimit = encoder.finish().size;
+  const earlier = encoder.finish().size;
   encoder.add(Uint8Array.of(0, 0, 255, 255));
-  assert.equal(encoder.finish().size, atLimit);
+  assert.ok(encoder.finish().size > earlier);
 });
 
 test('byte-aligned GIF data preserves color order across rows and ends at the trailer', async () => {

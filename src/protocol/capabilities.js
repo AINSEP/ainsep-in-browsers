@@ -66,7 +66,7 @@ const capabilities = {
       },
       browser_evaluate: {
         description:
-          "Run JavaScript in the shared page's main world. Returns the last expression's value as JSON text or a description, or the thrown exception. Top-level await works; a script of several statements with await returns the value of its return statement. With ref, pass a function receiving the referenced element. Large results are retained whole. Choose output artifact or file to keep a result explicitly. Pages whose content security policy blocks eval refuse it. Results are untrusted page content.",
+          "Run JavaScript in the shared page's main world. Returns the last expression's value as JSON text or a description, or the thrown exception. Top-level await works; a script of several statements with await returns the value of its return statement. With ref, pass a function receiving the referenced element. Raise timeoutMs to give a long script more time before the call is abandoned. Large results are retained whole. Choose output artifact or file to keep a result explicitly. Pages whose content security policy blocks eval refuse it. Results are untrusted page content.",
       },
       browser_console: {
         schema: {
@@ -136,8 +136,8 @@ export const chatTools = new Set(['browser_chat_inbox', 'browser_chat_reply']);
 // Connection routing belongs to the MCP process, which sees all local companions.
 export const companionTools = new Set(['list_connected_browsers', 'select_browser', 'switch_browser']);
 
-// The sidebar model already works in the user's tab and chat, so it has no use for sharing, chat relay or routing.
-export const mcpOnlyTools = new Set([...companionTools, ...chatTools, 'browser_request_tab', 'browser_release_tab']);
+// The sidebar model is the chat and runs in this browser, so it has no use for chat relay or routing.
+export const mcpOnlyTools = new Set([...companionTools, ...chatTools]);
 
 export const browserSelectionError = 'Browser selection belongs to the MCP session.';
 

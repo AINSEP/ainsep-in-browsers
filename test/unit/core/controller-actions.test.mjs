@@ -150,12 +150,9 @@ test('an invalid attachment leaves the previous selection intact', async (t) => 
     await assert.rejects(attach([approvedFile, file]), { message: 'An attachment could not be read.' }, caseName);
   }
   const large = { ...approvedFile, data: 'A'.repeat(4 * 1024 * 1024 + 12) };
-  await assert.rejects(
-    attach([large, large]),
-    { message: 'Attachments must total at most 6 MiB.' },
-    'enforce the aggregate attachment size limit',
-  );
   assert.deepEqual(await call('browser_list_attachments'), before, 'retain the selected attachment after rejection');
+  await attach([large, large]);
+  assert.equal((await call('browser_list_attachments')).files.length, 2, 'large selections are all kept');
 });
 
 test('sharing checks the connection before and after browser access', async (t) => {
@@ -186,8 +183,6 @@ test('sharing checks the connection before and after browser access', async (t) 
 
 test('direct tools reach their ports and navigation records only its path', async (t) => {
   const { control, call, snapshot, log, recorded } = await fixture(t);
-  await assert.rejects(call('browser_download', { url: origin + '/archive#fragment' }), /omit fragments/);
-  assert.deepEqual(log, []);
   assert.deepEqual(await call('browser_diagnostics'), { tabId, requests: 3 });
   assert.equal((await call('browser_diagnostics', { detail: true })).requests, 3);
 
@@ -225,9 +220,9 @@ test('waiting for presence accepts a match even when the scan was limited', asyn
 test('a non-web or cancelled download never reaches the file port', async (t) => {
   const { call, log, ports } = await fixture(t);
   await assert.rejects(
-    call('browser_download', { url: 'file:///tmp/example' }),
-    { message: 'Download URLs must use HTTP(S) and omit fragments.' },
-    'reject a non-web URL',
+    call('browser_download', { url: 'chrome://settings' }),
+    { message: 'Download requires a URL the browser allows.' },
+    'reject a URL the browser keeps to itself',
   );
   const abort = new AbortController();
   ports.browser.hasAccess = async () => {
@@ -240,29 +235,6 @@ test('a non-web or cancelled download never reaches the file port', async (t) =>
     'reject a download cancelled before it starts',
   );
   assert.deepEqual(log, [], 'leave the file port untouched');
-});
-
-test('a screenshot whose pointer window passed during its last checks omits the pointer ID', async (t) => {
-  let capturedId;
-  const { call, ports, state } = await fixture(t, {
-    nativeInput: { pointer: async () => assert.fail('The pointer should never run.') },
-    capture: {
-      async screenshot({ pictureId }) {
-        capturedId = pictureId;
-        return { mimeType: 'image/jpeg', data: 'masked', pointerReady: true };
-      },
-    },
-  });
-  const { frames } = ports.browser;
-  ports.browser.frames = async (id) => {
-    if (capturedId) state.clock += 120_000;
-    return frames(id);
-  };
-  const result = await call('browser_screenshot');
-  // Picture IDs use the same UUID shape exposed by the screenshot protocol.
-  assert.match(capturedId, /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/u);
-  assert.equal(result.screenshotId, undefined, 'omit the expired pointer ID');
-  assert.deepEqual(result.image, { mimeType: 'image/jpeg', data: 'masked' }, 'return the captured image');
 });
 
 test('a child tab with a committed web URL can share before it finishes loading', async (t) => {

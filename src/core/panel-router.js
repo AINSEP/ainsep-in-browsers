@@ -2,7 +2,10 @@ import { runningCounts, stopAgent, stopAgents } from './agent-stop.js';
 import { saveCompanionProfile } from './native-profile.js';
 import { withBrowserDeadline } from './browser-deadline.js';
 import { deferReplyEffect } from './reply-effect.js';
+import { createUploadStaging } from './native-uploads.js';
 import { webUrl } from './urls.js';
+
+const sidebarUpload = 'sidebar';
 
 // Each store has its own deadline and fallback, so one that stalls cannot hold back the rest of the sidebar.
 function readStores(url, { browser, notifications, workflows, native, deadline, taskHistory, modelKeys }) {
@@ -85,8 +88,11 @@ const commands = {
   share: async (request, { controller, panel }) => {
     await controller.share({ ...request, panel, owner: request.owner || panel });
   },
-  attachments: async ({ tabId, origin, files }, { controller }) => {
-    await controller.attachFiles(tabId, origin, files);
+  'attachment-part': ({ part }, { uploads }) => {
+    uploads.receive({ ...part, owner: sidebarUpload });
+  },
+  attachments: async ({ tabId, origin, files, upload }, { controller, uploads }) => {
+    await controller.attachFiles(tabId, origin, files ?? uploads.take(upload, sidebarUpload));
   },
   'workflow-record': async ({ tabId }, { workflows, panel }) => {
     await workflows.start({ tabId, panel });
@@ -237,7 +243,9 @@ export function bindPanelConnections(events, services) {
       port.disconnect();
       return;
     }
-    const context = { ...services, panelOwners, deadline, panel, calls, signal: abort.signal };
+    // Each connection stages its own large attachment pieces, so they are dropped when the sidebar closes.
+    const uploads = createUploadStaging();
+    const context = { ...services, panelOwners, deadline, panel, calls, uploads, signal: abort.signal };
     registerOwner(panelOwners, panel);
     panels.add(port);
     port.onClose(() => {

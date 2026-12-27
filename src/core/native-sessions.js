@@ -56,8 +56,7 @@ export function createNativeSessions({ capabilities, controller, isCurrent, lost
     return true;
   }
 
-  const start = (channel, message, owner) =>
-    startSession(channel, message, { owner, controller, owners, number: ++sessionNumber });
+  const start = (message, owner) => startSession(message, { owner, controller, owners, number: ++sessionNumber });
   const receive = (channel, message) =>
     receiveSessionMessage(channel, message, {
       capabilities,
@@ -84,7 +83,7 @@ export function createNativeSessions({ capabilities, controller, isCurrent, lost
 function receiveSessionMessage(channel, message, context) {
   const { start, owners, end, calls, uploads, transitions } = context;
   const owner = `agent:${message.owner}`;
-  if (message.type === 'session-start') return start(channel, message, owner);
+  if (message.type === 'session-start') return start(message, owner);
   if (!owners.has(owner)) return;
   uploads.receive(message);
   if (message.type === 'session-end') end(owner);
@@ -119,14 +118,10 @@ function postSessionStop(channel, owner, channelLost) {
   }
 }
 
-function startSession(channel, { owner: id, label }, { owner, controller, owners, number }) {
-  try {
-    const generic = `MCP session ${number}`;
-    controller.connect(owner, (typeof label === 'string' && label.trim()) || generic);
-    owners.add(owner);
-  } catch {
-    channel.post({ type: 'session-rejected', owner: id });
-  }
+function startSession({ label }, { owner, controller, owners, number }) {
+  const generic = `MCP session ${number}`;
+  controller.connect(owner, (typeof label === 'string' && label.trim()) || generic);
+  owners.add(owner);
 }
 
 function acknowledge(transitions, { id, owner }) {
@@ -171,6 +166,11 @@ function developerPoster(channel, { owner: nativeOwner }, { owner, owners, isCur
   };
 }
 
+function subscribesConsole(name, args) {
+  if (name === 'browser_batch') return args.steps.some((step) => subscribesConsole(step.name, step.arguments));
+  return name === 'browser_console' && args.action === 'subscribe';
+}
+
 async function runCall(channel, message, context) {
   const { owner, isCurrent, uploads, calls, controller, capabilities, channelLost, transitions } = context;
   const call = new AbortController();
@@ -184,10 +184,9 @@ async function runCall(channel, message, context) {
   try {
     const upload = uploads.take(message.id, message.owner);
     const args = capabilities.validateCall(message.name, message.args);
-    const emitDeveloper =
-      message.name === 'browser_console' && args.action === 'subscribe'
-        ? developerPoster(channel, message, context)
-        : undefined;
+    const emitDeveloper = subscribesConsole(message.name, args)
+      ? developerPoster(channel, message, context)
+      : undefined;
     const options = { args, signal, checkpoint, upload, afterReply, ...(emitDeveloper && { emitDeveloper }) };
     reply = { result: await controller.call(owner, message.name, options) };
   } catch (error) {

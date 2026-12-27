@@ -96,7 +96,7 @@ test('a page that fails is reported on its own and the others are still read', a
   const access = browser.hasAccess;
   browser.hasAccess = async (url) => url.hostname !== 'denied.test' && access(url);
   const [stuck, denied, good] = [`${site}/stuck`, 'https://denied.test/', `${site}/good`];
-  const { complete, entries } = await open({ urls: [stuck, 'file:///fixture', denied, good], read: 'text' });
+  const { complete, entries } = await open({ urls: [stuck, 'chrome://settings', denied, good], read: 'text' });
   assert.equal(complete, false);
   assert.deepEqual(entries[0], {
     page: 1,
@@ -113,7 +113,7 @@ test('a page that fails is reported on its own and the others are still read', a
     url: '',
     opened: false,
     shared: false,
-    error: 'Open an HTTP(S) web page.',
+    error: 'Open a page the browser allows.',
   });
   assert.equal(entries[2].url, denied);
   assert.equal(entries[2].opened, true);

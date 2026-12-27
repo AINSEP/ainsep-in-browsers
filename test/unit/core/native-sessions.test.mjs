@@ -109,3 +109,29 @@ test('native calls tell the companion while a card waits, only on the active cha
   assert.equal(lost, 1, 'a failed post drops the channel');
   assert.equal(watching, 0, 'the call stops watching when it ends');
 });
+
+test('a console subscription inside a batch gets an event poster', async () => {
+  const messages = [];
+  const emitters = [];
+  const controller = {
+    connect() {},
+    disconnect() {},
+    async call(_owner, _name, options) {
+      emitters.push(options.emitDeveloper);
+      return { complete: true };
+    },
+  };
+  const channel = { post: (message) => messages.push(message) };
+  const sessions = createNativeSessions({
+    capabilities: capabilityProfile('chrome'),
+    controller,
+    isCurrent: () => true,
+    lost: () => assert.fail('the channel stays open'),
+  });
+  const owner = 'fixture-owner';
+  sessions.receive(channel, { type: 'session-start', owner });
+  const steps = [{ name: 'browser_console', arguments: { tabId: 7, action: 'subscribe' } }];
+  await sessions.receive(channel, { type: 'call', id: 'batch-call', owner, name: 'browser_batch', args: { steps } });
+  emitters[0]({ tabId: 7, sequence: 1 });
+  assert.deepEqual(messages.at(-1), { type: 'developer-event', tabId: 7, sequence: 1, owner });
+});

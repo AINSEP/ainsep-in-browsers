@@ -269,7 +269,6 @@
   "workflowStoppedSteps": {
     "other": "在 {count} 個步驟後停止。{message}"
   },
-  "attachmentLimit": "請選擇總大小不超過 {limit} MiB 的檔案。",
   "attachmentReadFailed": "無法讀取檔案。",
   "outlineRow": "{role} · {label}",
   "outlineDisabled": "{role} · {label}（已停用）",
@@ -282,7 +281,6 @@
   "maskedScreenshot": "遮罩截圖",
   "downloadScreenshot": "下載截圖",
   "visualReady": "錄製共用分頁的遮罩片段。",
-  "visualSizeLimit": "片段已達大小上限。",
   "visualEncoderStopped": "Chrome 已停止影片編碼器。",
   "visualRecordingLocal": "正在本機錄製 {origin} · 最長 {count} 分鐘",
   "visualEnded": "錄製已結束。",

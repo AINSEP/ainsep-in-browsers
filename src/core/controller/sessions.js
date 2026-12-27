@@ -1,4 +1,3 @@
-import { maxAttachmentBytes } from '../../protocol/limits.js';
 import { BrowserToolError, toolFailures } from '../../protocol/errors.js';
 import { alertHandoff } from '../alerts.js';
 import { webUrl } from '../urls.js';
@@ -9,8 +8,6 @@ import { noticeClickNavigation } from './click-navigation.js';
 import { cancelOwnerApprovals, cancelTabApprovals } from './approvals.js';
 import { createTabFeatures, pointerHoldDisposer } from './tab-features.js';
 import { endSession } from './session-keys.js';
-
-const maxSessions = 24;
 
 const siteInActivitySentence = new Set([
   'activityTabShared',
@@ -34,9 +31,7 @@ export function record(context, key, details = {}) {
   onChange();
 }
 
-export function clearPicture(context, state) {
-  const { clearTimer } = context;
-  clearTimer(state?.picture?.timer);
+export function clearPicture(state) {
   if (state) state.picture = undefined;
 }
 
@@ -51,7 +46,7 @@ export function release(context, tabId, { announce = false } = {}) {
   state.pageAbort.abort(new TabReleasedError());
   state.network?.stop();
   state.handoffWait?.resolve(false);
-  clearPicture(context, state);
+  clearPicture(state);
   onInvalidated(tabId, 'released');
   cancelTabApprovals(context, tabId);
   if (announce) record(context, 'activityTabReleased', { origin: state.origin });
@@ -96,7 +91,6 @@ export function disconnect(context, owner, { stopped = false } = {}) {
 
 export function connect(context, owner, label) {
   const { clients, onChange } = context;
-  if (clients.size >= maxSessions && !clients.has(owner)) throw new Error('Ainsep has too many connected sessions.');
   clients.set(owner, label);
   if (owner.startsWith('agent:') && !context.groupSessions.has(owner)) {
     context.groupSessions.set(owner, { ordinal: ++context.nextGroupOrdinal, name: '' });
@@ -394,7 +388,7 @@ export function tabChanged(context, tabId, change) {
   }
   invalidateDocument(state);
   state.refs = new Map();
-  clearPicture(context, state);
+  clearPicture(state);
   onInvalidated(tabId, 'navigating');
   cancelTabApprovals(context, tabId);
   onChange();
@@ -411,7 +405,7 @@ export function frameChanged(context, { tabId, frameId, documentId, url }) {
     invalidateDocument(state);
     state.pageAbort.abort(new Error('The page changed.'));
     state.pageAbort = new AbortController();
-    clearPicture(context, state);
+    clearPicture(state);
     void syncAgentGlow(context, tabId);
   }
   if (
@@ -443,13 +437,10 @@ export async function attachFiles(context, tabId, { origin, files }) {
 }
 
 function stageAttachments(files) {
-  let length = 0;
   return files.map((file) => {
     assertValidAttachment(file);
     // Each base64 quartet encodes three bytes, minus one byte for each padding character.
     const bytes = (file.data.length / 4) * 3 - Number(file.data.endsWith('=')) - Number(file.data.endsWith('=='));
-    length += bytes;
-    if (length > maxAttachmentBytes) throw new Error('Attachments must total at most 6 MiB.');
     return { name: file.name, mimeType: file.mimeType, data: file.data, bytes };
   });
 }
@@ -501,7 +492,7 @@ export async function handoff(context, owner, { tabId, action, reason, instructi
   if (state.handoff) return { tabId, status: 'waiting_for_user' };
   const stopHold = pointerHoldDisposer(state);
   if (interrupt) invalidateDocument(state);
-  clearPicture(context, state);
+  clearPicture(state);
   state.refs = new Map();
   state.handoff = { id: newId(), tabId, origin: url.origin, label: clients.get(owner), reason, instructions };
   state.handoffWait = Promise.withResolvers();

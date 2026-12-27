@@ -1,4 +1,3 @@
-import { waitingForPerson } from './approvals.js';
 import { staleRefError } from '../../protocol/errors.js';
 import { activatesControl } from './click-navigation.js';
 import { clickOutcome, watchActivation } from './click-downloads.js';
@@ -10,7 +9,6 @@ import { screenshotChanges } from './screenshot-changes.js';
 import { captureSettings, retainScreenshot, screenshotRepresentation } from './screenshot-files.js';
 import { clearPicture, getShared, record } from './sessions.js';
 
-const screenshotLifetimeMs = 120_000;
 const stalePictureMessage = 'That screenshot is stale or belongs to another tab. Take a new screenshot.';
 
 export function documentLifetime({ documentSignal }, signal) {
@@ -70,13 +68,13 @@ export async function dispatchNativeKeys({ dialogs, nativeInput }, options) {
 export async function screenshot(context, owner, { input, signal }) {
   const { tabId, imageBytes, region, ref, fullPage, selectorFrame } = input;
   const settings = captureSettings(input);
-  const { tabs, nativeInput, now, newId } = context;
+  const { tabs, nativeInput, newId } = context;
   const scope = await documentScope(context, owner, tabId);
   const { origin, documentId, check } = scope;
   signal = documentLifetime(scope, signal);
   const state = tabs.get(tabId);
   const target = await screenshotTarget(context, owner, { scope, ref, region, selectorFrame });
-  clearPicture(context, state);
+  clearPicture(state);
   const pictureId = nativeInput?.pointer && !fullPage && !selectorFrame ? newId() : undefined;
   const image = await captureWithoutGlow(context, {
     tabId,
@@ -91,7 +89,6 @@ export async function screenshot(context, owner, { input, signal }) {
     fullPage,
   });
   await target.check?.();
-  const expiresAt = now() + screenshotLifetimeMs;
   await check();
   signal.throwIfAborted();
   const comparison = await screenshotChanges(context, state, { image, input, scope, owner });
@@ -99,12 +96,11 @@ export async function screenshot(context, owner, { input, signal }) {
   await check();
   signal?.throwIfAborted();
   if (comparison.baseline) state.captureBaseline = comparison.baseline;
-  const screenshotId = usableScreenshotId(image, { pictureId, expiresAt }, now);
+  const screenshotId = image.pointerReady ? pictureId : undefined;
   if (screenshotId)
-    rememberPicture(context, state, {
-      tabId,
+    rememberPicture(state, {
       image,
-      details: { id: screenshotId, documentId, expiresAt, imageBytes, region, elementRef: ref, settings },
+      details: { id: screenshotId, documentId, imageBytes, region, elementRef: ref, settings },
     });
   record(context, 'activityScreenshot', { origin });
   return screenshotReceipt(tabId, image, { fullPage, screenshotId, file, comparison });
@@ -161,10 +157,6 @@ function assertScreenshotReference(state, ref, documentId) {
     throw new Error('Take a fresh snapshot and choose a main-page element for the screenshot.');
 }
 
-function usableScreenshotId(image, { pictureId, expiresAt }, now) {
-  return image.pointerReady && pictureId && now() < expiresAt ? pictureId : undefined;
-}
-
 function screenshotReceipt(tabId, image, { fullPage, screenshotId, file, comparison }) {
   return {
     tabId,
@@ -180,22 +172,8 @@ function screenshotReceipt(tabId, image, { fullPage, screenshotId, file, compari
   };
 }
 
-function rememberPicture(context, state, { tabId, details, image }) {
-  const { setTimer, now } = context;
-  const picture = { ...details, data: image.data, bounds: image.region ?? { x: 0, y: 0, ...image.viewport } };
-  const expireIn = (delay) => {
-    picture.timer = setTimer(expire, delay);
-    picture.timer.unref?.();
-  };
-  // Time on an approval card extends expiresAt, so a waiting or extended screenshot stays.
-  const expire = () => {
-    if (state.picture !== picture) return;
-    if (waitingForPerson(context, tabId)) expireIn(screenshotLifetimeMs);
-    else if (now() < picture.expiresAt) expireIn(picture.expiresAt - now());
-    else clearPicture(context, state);
-  };
-  expireIn(picture.expiresAt - now());
-  state.picture = picture;
+function rememberPicture(state, { details, image }) {
+  state.picture = { ...details, data: image.data, bounds: image.region ?? { x: 0, y: 0, ...image.viewport } };
 }
 
 function pictureHit(browser, { tabId, documentId, origin }, pictureId) {
@@ -216,20 +194,17 @@ export async function pointAtPicture(
   owner,
   { input: { tabId, screenshotId, gesture, point, end, modifiers }, signal },
 ) {
-  const { nativeInput, tabs, now, browser, dialogs } = context;
+  const { nativeInput, tabs, browser, dialogs } = context;
   if (!nativeInput?.pointer) throw new Error('Screenshot pointer actions are unavailable in this browser.');
   const scope = await documentScope(context, owner, tabId);
   const cancelSignal = cancellation(signal);
   signal = documentLifetime(scope, signal);
   const state = tabs.get(tabId);
   const picture = state.picture;
-  assertPictureCurrent(picture, { screenshotId, documentId: scope.documentId }, now);
+  assertPictureCurrent(picture, { screenshotId, documentId: scope.documentId });
   const { bounds } = picture;
   assertPointsInside([point, end].filter(Boolean), bounds);
-  async function check() {
-    await scope.check();
-    if (state.picture !== picture || now() >= picture.expiresAt) throw new Error(stalePictureMessage);
-  }
+  const { check } = scope;
   const control = { tabId, action: gesture, origin: scope.origin };
   const activation = watchPointerActivation(context, control, { modifiers, signal: cancelSignal });
   try {
@@ -247,7 +222,7 @@ export async function pointAtPicture(
     record(context, 'activityScreenshotPointer', { origin: scope.origin });
     return { tabId, ...receipt };
   } finally {
-    if (state.picture === picture) clearPicture(context, state);
+    if (state.picture === picture) clearPicture(state);
   }
 }
 
@@ -257,8 +232,8 @@ function pictureTargets(browser, scope, { screenshotId, point, end }) {
   return { start, end: end && (() => hit(end, point, 'end')), checkMotion: end && start };
 }
 
-function assertPictureCurrent(picture, { screenshotId, documentId }, now) {
-  if (picture?.id !== screenshotId || picture.documentId !== documentId || now() >= picture.expiresAt) {
+function assertPictureCurrent(picture, { screenshotId, documentId }) {
+  if (picture?.id !== screenshotId || picture.documentId !== documentId) {
     throw new Error(stalePictureMessage);
   }
 }
@@ -431,5 +406,5 @@ async function downloadForTab({ files, tabs }, scope, { signal, url, startOnly, 
 }
 
 function assertDownloadUrl(file) {
-  if (!file || file.hash) throw new Error('Download URLs must use HTTP(S) and omit fragments.');
+  if (!file) throw new Error('Download requires a URL the browser allows.');
 }
