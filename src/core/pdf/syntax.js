@@ -17,7 +17,7 @@ const patterns = {
 const escapes = { n: '\n', r: '\r', t: '\t', b: '\b', f: '\f' };
 
 // A damaged file can open brackets without end. Real files nest only a few levels.
-const deepest = 50;
+const deepest = 500;
 
 /** A reader is the source, the position of the next value and the number of open brackets around it. */
 export const createReader = (source, at = 0) => ({ source, at, depth: 0 });

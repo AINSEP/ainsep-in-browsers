@@ -489,7 +489,7 @@ test('workflow lookup retries incomplete documents and clears failed recordings'
   browser.tab = tabFor;
   tabs.get(7).status = 'loading';
   await assert.rejects(workflows.start({ tabId: 7, panel }), /did not finish loading/, 'bound the loading attempts');
-  assert.equal(delayed.length, 43, 'wait exactly 40 additional attempts');
+  assert.equal(delayed.length, 139, 'wait exactly 136 additional attempts');
   assert.equal((await workflows.state()).recording, undefined, 'drop the draft after a failed load');
 
   tabs.get(7).status = 'complete';

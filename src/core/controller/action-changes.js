@@ -17,8 +17,8 @@ const watchedTools = new Set([
   'browser_type',
   'browser_upload',
 ]);
-// A page with many adverts can hold dozens of frames, and an action without a reference rarely changes more than a few.
-const maxDocuments = 8;
+// A page with many adverts can hold dozens of frames. They are all asked at once, so more of them cost little time.
+const maxDocuments = 64;
 // The report is an extra. A busy page may take longer to answer, and the action's own receipt should not wait for that.
 const answerMs = 2000;
 // The same limits as one document's report, so that several frames together stay as short.

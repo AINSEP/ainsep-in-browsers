@@ -14,7 +14,6 @@ const keyCodes = {
   Backspace: 8, Tab: 9, Enter: 13, Escape: 27, Space: 32, PageUp: 33, PageDown: 34, End: 35,
   Home: 36, ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40, Delete: 46,
 };
-const shiftKeys = ['Tab', 'Home', 'End', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'];
 
 function keyEvent(code, virtualKey, /** @type {{key: string, shift?: boolean, text?: string, release?: boolean}} */ { shift = false, key, text, release = false }) {
   return { type: release ? 'keyUp' : text ? 'keyDown' : 'rawKeyDown',
@@ -94,7 +93,7 @@ async function dispatchKeyPress({ send, sendApproved, signal, guard, prepare, ve
 }
 
 async function keyboard(api, { tabId, signal, check, prepare, verify, key, shift = false, opening }) {
-  if (!Object.hasOwn(keyCodes, key) || (shift && !shiftKeys.includes(key))) throw new Error('Choose a supported native key.');
+  if (!Object.hasOwn(keyCodes, key)) throw new Error('Choose a supported native key.');
   const virtualKey = keyCodes[key];
   const keyName = key === 'Space' ? ' ' : key;
   const text = key === 'Space' ? ' ' : key === 'Enter' ? '\r' : undefined;

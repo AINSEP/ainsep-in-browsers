@@ -132,7 +132,7 @@ test('a page that never finishes loading is used as it is after the wait', async
   });
   const { value } = await settle('browser_snapshot');
   assert.match(value.pageReloaded, reloaded);
-  assert.equal(state.now, 10_000);
+  assert.equal(state.now, 30_000);
 });
 
 test('waking stops with the call or with the share', async (t) => {

@@ -16,7 +16,7 @@ export function manageArtifact(context, owner, { input, signal }) {
   const { artifacts } = context;
   if (input.action === 'list') return { artifacts: artifacts.list(owner) };
   if (input.action === 'compare') return compareArtifacts(context, owner, { input, signal });
-  return readArtifact(ownedArtifact(artifacts, owner, input.fileId), input);
+  return readArtifact(context, ownedArtifact(artifacts, owner, input.fileId), input);
 }
 
 function ownedArtifact(artifacts, owner, id) {
@@ -27,19 +27,28 @@ function ownedArtifact(artifacts, owner, id) {
   return requireUsableArtifact(entry, id);
 }
 
-function readArtifact(entry, { format = 'text', offset, maxChars }) {
+function readArtifact(context, entry, { format = 'text', offset, maxChars }) {
   const details = { ...artifactDetails(entry), format, untrustedPageContent: true };
   if (format === 'text' && entry.source === 'generated' && entry.mimeType.startsWith('image/')) {
-    return { ...details, ...readImage(entry, { offset, maxChars }) };
+    return readImage(context, entry, { details, offset, maxChars });
   }
   return { ...details, ...textPage(formatResults(artifactText(entry), format), { offset, maxChars }) };
 }
 
-function readImage(entry, { offset, maxChars }) {
+function readImage({ capture }, entry, { details, offset, maxChars }) {
   const { mimeType, data } = artifactFile(entry);
-  if (data.length <= maxImageBytes) return { image: { mimeType, data } };
+  if (data.length <= maxImageBytes) return { ...details, image: { mimeType, data } };
+  // A caller that asks for a part of the file gets its exact bytes. Otherwise it gets a picture that fits.
+  if (offset === undefined && maxChars === undefined && capture?.fitFile) return scaledImage(capture, entry, details);
   const { text: imageData, ...page } = textPage(data, { offset, maxChars });
-  return { encoding: 'base64', ...page, imageData };
+  return { ...details, encoding: 'base64', ...page, imageData };
+}
+
+async function scaledImage(capture, entry, details) {
+  const file = { bytes: artifactBytes(entry), mimeType: entry.mimeType };
+  const { mimeType, data, width, height } = await capture.fitFile(file, maxImageBytes);
+  const observed = 'The picture was scaled down to fit. Pass offset 0 to read the original file as base64.';
+  return { ...details, scaled: true, width, height, observed, image: { mimeType, data } };
 }
 
 function comparableScreenshot(entry) {

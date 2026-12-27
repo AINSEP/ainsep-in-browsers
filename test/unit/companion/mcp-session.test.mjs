@@ -486,11 +486,11 @@ test('a checkpoint arriving at the deadline is included in the single partial re
   assertTerminal(session, true);
 });
 
-test('a batch keeps all eight maximum-size receipts through the companion deadline', async (t) => {
+test('a batch keeps eight receipts that use all of its room through the companion deadline', async (t) => {
   const count = 8;
   const { host, checkpoint, result, clock } = await timedCall(t, 'browser_batch', { args: { steps: Array(count).fill(clickStep) } });
-  const receipt = { text: '🌲'.repeat(272) + 'x' };
-  assert.equal(Buffer.byteLength(JSON.stringify(receipt)), 1100);
+  const receipt = { text: '🌲'.repeat(10_237) + 'x' };
+  assert.equal(Buffer.byteLength(JSON.stringify(receipt)), 40 * 1024);
   const entries = Array(count).fill({ name: clickStep.name, result: receipt });
   for (const [index, entry] of entries.entries()) {
     const message = checkpoint([entry], { progress: index + 1 });
@@ -542,7 +542,7 @@ test('a timed-out typed form keeps each validated field outcome', async (t) => {
   host.reply(checkpoint([first, second]));
   for (const invalid of [
     { ...third, field: 4 },
-    { ...third, error: 'x'.repeat(1200) },
+    { ...third, error: 'x'.repeat(200_000) },
     { ...third, error: false },
     { ...third, value: 'unexpected' },
     { field: 3, dispatched: 1, error: 'bad dispatch' },

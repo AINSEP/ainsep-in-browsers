@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { globals } from '../../fixtures/panel-dom.mjs';
-import { compareScreenshotFiles, compareScreenshotView } from '../../../src/webext/image-diff.js';
+import { compareScreenshotFiles, compareScreenshotView, fitImageFile } from '../../../src/webext/image-diff.js';
 
 function graphics(t) {
   const outlines = [];
@@ -89,4 +89,14 @@ test('a substituted difference encoder is rejected before returning a PNG receip
     compareScreenshotFiles({ baseline: file, actual: file, ignore: [], diffImage: true }),
     /did not encode the PNG/u,
   );
+});
+
+test('a saved picture is decoded and encoded again within the reply budget', async (t) => {
+  const { close } = graphics(t);
+  const bytes = Uint8Array.from([0, 0, 0, 255, 255, 0, 0, 255]);
+  const picture = await fitImageFile({ bytes, mimeType: 'image/png' }, 4000);
+  assert.equal(picture.mimeType, 'image/png');
+  assert.deepEqual([picture.width, picture.height], [2, 1]);
+  assert.deepEqual(Buffer.from(picture.data, 'base64'), Buffer.from(bytes));
+  assert.equal(close.mock.callCount(), 1);
 });

@@ -150,8 +150,8 @@ test('a later click on the same tab takes equal evidence only for downloads star
 
 test('a long-lived share retains only the most recent click watches', async (t) => {
   const { context, state, wait } = fixture(t);
-  for (let click = 0; click < 64; click++) createDownloadObservation(context, { tabId, origin, destination });
-  assert.equal(state.downloadWatches.size, 64);
+  for (let click = 0; click <= 1_000; click++) createDownloadObservation(context, { tabId, origin, destination });
+  assert.equal(state.downloadWatches.size, 1_000);
   await assert.rejects(wait(), /watchId from a click/i);
 });
 

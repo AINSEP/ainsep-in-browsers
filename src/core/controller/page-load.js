@@ -1,5 +1,7 @@
 // Long enough for a slow page. A page that never finishes loading is used as it is after this.
-const loadWindowMs = 10_000;
+const loadWindowMs = 30_000;
+// A navigation within a page keeps its document. After this, the old document counts as the new page.
+const sameDocumentMs = 1_000;
 // Several lookups per second notice the load quickly without flooding the tabs API.
 const loadPollMs = 125;
 
@@ -21,6 +23,33 @@ export async function untilLoaded(context, tabId, /** @type {LoadWait} */ { stat
     const current = state.loadsStarted === loadsBefore ? undefined : await loadedDocument(context, tabId);
     if (current && current === previous) return;
     previous = current;
+    await new Promise((resolve) => setTimer(resolve, loadPollMs));
+    signal?.throwIfAborted();
+  }
+}
+
+/**
+ * Notes the page in a tab before a navigation. The returned function waits until the page that follows has loaded. A
+ * tab that goes away meanwhile ends the wait, and the next call on it reports why.
+ */
+export async function beforeNavigation(context, tabId, signal) {
+  const state = context.tabs.get(tabId);
+  if (!state) return undefined;
+  const from = await loadedDocument(context, tabId).catch(() => undefined);
+  return async () => {
+    try {
+      await untilLeft(context, tabId, { from, signal });
+      await untilLoaded(context, tabId, { state, signal });
+    } catch {
+      // The navigation was sent, so its receipt stands.
+    }
+  };
+}
+
+async function untilLeft(context, tabId, { from, signal }) {
+  const { now, setTimer } = context;
+  const until = now() + sameDocumentMs;
+  while (now() < until && (await loadedDocument(context, tabId)) === from) {
     await new Promise((resolve) => setTimer(resolve, loadPollMs));
     signal?.throwIfAborted();
   }

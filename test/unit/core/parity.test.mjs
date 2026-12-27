@@ -193,7 +193,7 @@ test('trusted key input inspects and rechecks the focused snapshot reference', a
 
 test('new tool schemas reject unsupported coordinate, keyboard and form combinations', () => {
   assert.throws(() => validateCall('browser_press', { tabId, ref: refA, key: 'Tab' }), /requires native/);
-  assert.throws(() => validateCall('browser_press', { tabId, ref: refA, key: 'Enter', native: true, shift: true }), /Shift is available/);
+  assert.doesNotThrow(() => validateCall('browser_press', { tabId, ref: refA, key: 'Enter', native: true, shift: true }));
   assert.throws(() => validateCall('browser_pointer', { tabId, screenshotId: refA.slice(0, 36),
     gesture: 'drag', point: { x: 1, y: 2 } }), /destination/);
   assert.throws(() => validateCall('browser_fill_form', { tabId, fields: [{ kind: 'text', ref: refA, label: 'wrong' }] }), /matching its kind/);

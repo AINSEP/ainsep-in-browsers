@@ -4,7 +4,7 @@ import { renderMarkdown } from '../markdown.js';
 import { observationTargets } from './scopes.js';
 
 // One frame that is stalled or still loading must not hold up the rest of the page.
-const frameReadMs = 3000;
+const frameReadMs = 30_000;
 // The same page size as the plain text reader.
 const defaultChars = 20_000;
 

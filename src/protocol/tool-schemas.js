@@ -90,8 +90,7 @@ export const keys = [
   'PageUp',
   'PageDown',
 ];
-// Make each text page useful because every read gathers and normalizes the full visible text again.
-export const pageTextChars = { type: 'integer', minimum: 1000 };
+export const pageTextChars = { type: 'integer', minimum: 1 };
 export const pageTextOffset = { type: 'integer', minimum: 0 };
 export const screenshotRegion = body({ x: regionOrigin, y: regionOrigin, width: regionSize, height: regionSize }, [
   'x',
