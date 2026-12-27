@@ -15,7 +15,7 @@ export async function uploadFiles(context, owner, { state, toolCall }) {
   if (input.fileIds) return attachedFiles({ state, artifacts: context.artifacts, owner }, input.fileIds);
   if (input.paths) return companionFiles(upload, input.paths);
   const file = await screenshotFile(context, owner, toolCall);
-  return { files: [file], preview: `data:${file.mimeType};base64,${file.data}` };
+  return { files: [file] };
 }
 
 function attachedFiles({ state, artifacts, owner }, fileIds) {
@@ -47,7 +47,7 @@ function currentFile({ state, artifacts, owner }, id) {
 }
 
 /**
- * Clicks the approved visible control and lets Chrome name the file chooser's input. The page operation then
+ * Clicks the visible control and lets Chrome name the file chooser's input. The page operation then
  * validates that input with the same attachment rules as a direct upload and fires its input and change events.
  */
 export async function chooserUpload(context, owner, { tabId, ref, entry, target, files, signal }) {

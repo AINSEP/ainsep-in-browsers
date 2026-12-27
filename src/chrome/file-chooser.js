@@ -99,7 +99,7 @@ async function fillFirstChooser(session, chooser, { frames, childFrame, setFiles
     const opened = await chooser.next();
     session.check();
     if (!opened) throw new Error(notOpened);
-    // showOpenFilePicker reports a chooser without an input, and other frames are not the approved target.
+    // showOpenFilePicker reports a chooser without an input, and other frames are not the target.
     if (!opened.backendNodeId || !frames.has(opened.frameId)) continue;
     const { backendNodeId } = opened;
     const receipt = await fillChooserInput(session, { root, backendNodeId, childFrame, setFiles });

@@ -94,7 +94,7 @@ export function createStartedDownloadWatch(downloads, tools) {
 }
 
 /**
- * Collects the downloads that a page starts from one approved action.
+ * Collects the downloads that a page starts from one action.
  *
  * @param {(scope: {origin: string, destination?: string}, collect: (id: number, shared: boolean) => void) => () => void} subscribe
  * @param {{origin: string, destination?: string, signal?: AbortSignal}} scope
