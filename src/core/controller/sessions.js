@@ -474,6 +474,7 @@ function assertValidAttachment(file) {
 
 function hasValidAttachmentName(file) {
   const name = file?.name;
+  // A name with a path separator would read as a location rather than a file name.
   if (typeof name !== 'string' || !name || name.length > maxAttachmentLabel || /[\\/]/.test(name)) return false;
   for (let index = 0; index < name.length; index++) {
     if (name.charCodeAt(index) <= 0x1f) return false;

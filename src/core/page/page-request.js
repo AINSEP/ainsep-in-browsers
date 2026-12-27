@@ -65,6 +65,7 @@ export async function fetchDocumentRequest({ id, url, format, method, headers = 
 export function readDocumentBody({ id, offset }) {
   const body = globalThis[Symbol.for('ainsep-page-requests')]?.get(id)?.body;
   if (body === undefined) return { error: 'The document operation ended before its body was read.' };
+  // One piece stays well within the 64 MiB that the browser can return from an injected script.
   let end = offset + 16 * 1024 * 1024;
   // A split surrogate pair would not survive the transfer, so keep both halves in one piece.
   const last = body.charCodeAt(end - 1);

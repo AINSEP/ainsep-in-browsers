@@ -7,6 +7,7 @@ import { pdfReadMs } from '../../protocol/limits.js';
 export const pdfLimits = {
   fileBytes: 500_000_000,
   pages: 100_000,
+  // Unpacked content is several times the size of the file that holds it.
   contentBytes: 4_000_000_000,
   milliseconds: pdfReadMs,
 };
