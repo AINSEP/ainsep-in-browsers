@@ -1,3 +1,4 @@
+import { efforts } from './efforts.js';
 import { defaultInboxWaitMs } from './limits.js';
 import {
   tabId,
@@ -52,6 +53,8 @@ export const sessionTools = {
       'set_main_tab to switch the sidebar main tab between agents and chat, ' +
       'set_language and set_appearance to set the sidebar language and appearance, ' +
       'set_alerts to turn desktop alerts on or off, ' +
+      'set_model with model, effort or both to change the model of a saved sidebar key from its next message (get lists ' +
+      'the keys; keyId defaults to the one in use, and effort default restores the provider’s own level), ' +
       'follow with enabled to toggle Follow for yourself or the connected agent identified by agentId. Use follow when the user asks to follow or stop following an agent. ' +
       'set_group_name with name to name the current session’s activity groups, or an empty name to restore automatic naming. ' +
       'stop_agent to stop one connected agent by agentId, ' +
@@ -66,6 +69,7 @@ export const sessionTools = {
           'set_language',
           'set_appearance',
           'set_alerts',
+          'set_model',
           'follow',
           'set_group_name',
           'stop_agent',
@@ -83,6 +87,9 @@ export const sessionTools = {
         appearance: choice('system', 'light', 'dark'),
         enabled: { type: 'boolean' },
         name: { type: 'string' },
+        keyId: id,
+        model: { type: 'string', minLength: 1 },
+        effort: choice('default', ...efforts),
         // Agent IDs are non-empty identifiers.
         agentId: { type: 'string', minLength: 1 },
       },
