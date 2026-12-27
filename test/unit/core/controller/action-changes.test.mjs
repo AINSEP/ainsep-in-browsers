@@ -42,7 +42,7 @@ async function reportingFixture(
     frameGeometry: async (_id, _document, { kind }) => (kind === 'parent-index' ? { index: 0 } : { x: 1, y: 1 }),
     ...ports.browser,
   };
-  const fixture = await controllerFixture(t, { ...ports, browser }, { reviewActions: false, reportChanges: true });
+  const fixture = await controllerFixture(t, { ...ports, browser }, { reportChanges: true });
   await fixture.call('browser_snapshot');
   const type = (args) => fixture.call('browser_type', { ref, text: 'Desk', ...args });
   return { ...fixture, watched, type };

@@ -8,7 +8,7 @@ const popupUrl = 'https://popup.test/report';
 const popup = { id: popupTabId, url: popupUrl + '?private=1#secret', windowId: 2 };
 
 async function popupFixture(t) {
-  const { browser, controller, call, panel, tab } = await controllerFixture(t, {}, { reviewActions: false });
+  const { browser, controller, call, panel, tab } = await controllerFixture(t, {});
   const pages = new Map([
     [tabId, tab],
     [popupTabId, popup],
@@ -28,7 +28,7 @@ async function popupFixture(t) {
 }
 
 test('discover only targets from the shared opener and close only the adopted tab', async (t) => {
-  const { browser, pages, call, panel, list, adopt, report } = await popupFixture(t);
+  const { browser, pages, call, list, adopt, report } = await popupFixture(t);
   const unrelated = { ...popup, id: popupTabId + 1 };
   pages.set(unrelated.id, unrelated);
   report(unrelated.id, popupTabId);
@@ -43,7 +43,6 @@ test('discover only targets from the shared opener and close only the adopted ta
   assert.deepEqual(await adopt(), receipt);
   assert.deepEqual(await adopt(), receipt);
   assert.deepEqual((await list()).popups, [{ ...receipt, windowId: 2 }]);
-  assert.deepEqual(panel().approvals, []);
   assert.deepEqual(await call('browser_tab', { tabId: popupTabId, action: 'close' }), {
     tabId: popupTabId,
     disposed: true,

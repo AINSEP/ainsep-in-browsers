@@ -10,13 +10,13 @@ async function clipboardFixture(t, text) {
       held.text = value;
     }),
   };
-  const { controller, panel } = await controllerFixture(t, { clipboard });
+  const { controller } = await controllerFixture(t, { clipboard });
   const use = (args) => controller.call(owner, 'browser_clipboard', { args });
-  return { held, clipboard, panel, use };
+  return { held, clipboard, use };
 }
 
-test('the clipboard is read without a tab or an approval, and long text continues from its offset', async (t) => {
-  const { held, panel, use } = await clipboardFixture(t, 'x'.repeat(1500));
+test('the clipboard is read without a tab, and long text continues from its offset', async (t) => {
+  const { held, use } = await clipboardFixture(t, 'x'.repeat(1500));
   const read = await use({ action: 'read', maxChars: 1000 });
   assert.deepEqual(read, {
     offset: 0,
@@ -34,7 +34,6 @@ test('the clipboard is read without a tab or an approval, and long text continue
     totalChars: 0,
     untrustedPageContent: true,
   });
-  assert.equal(panel().approvals.length, 0);
 });
 
 test('a clipboard write reports whether the text can be read back', async (t) => {

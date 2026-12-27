@@ -8,7 +8,7 @@ const content = (text, page = {}) => ({ title: 'Fixture', source: 'main', tokens
 
 test('Markdown page text joins the main content and the embedded frames', async (t) => {
   const reads = [];
-  const { root, child, call, panel } = await controllerFixture(t, {
+  const { root, child, call } = await controllerFixture(t, {
     browser: {
       async runInPage(id, documentId, operation) {
         reads.push({ id, documentId, operation });
@@ -36,7 +36,6 @@ test('Markdown page text joins the main content and the embedded frames', async 
       operation: { kind: 'read-content', origin: otherOrigin, embedded: true },
     },
   ]);
-  assert.deepEqual(panel().approvals, [], 'a read asks for no approval');
 });
 
 test('long Markdown continues from the next offset, and a frame without text adds nothing', async (t) => {

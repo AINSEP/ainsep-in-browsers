@@ -24,7 +24,7 @@ function uploadPage(browser) {
 }
 
 test('selected attachments become session artifacts that can be read and uploaded by ID', async (t) => {
-  const { controller, browser, call } = await controllerFixture(t, {}, { reviewActions: false });
+  const { controller, browser, call } = await controllerFixture(t, {});
   const operations = uploadPage(browser);
   await call('browser_snapshot');
   await controller.attachFiles(tabId, origin, [attachedFile]);
@@ -82,7 +82,7 @@ test('completed downloads are listed and readable as text, CSV or Markdown', asy
       };
     },
   };
-  const { controller, call } = await controllerFixture(t, { files }, { reviewActions: false });
+  const { controller, call } = await controllerFixture(t, { files });
   const receipt = await call('browser_download', { url: origin + '/report' });
   const artifact = (args) => controller.call(owner, 'browser_artifact', { args });
   const { artifacts } = await artifact({ action: 'list' });
@@ -114,7 +114,7 @@ test('artifact reads bound the encoded reply and continue from nextOffset', asyn
     mimeType: 'application/octet-stream',
     data: Buffer.from(text, 'utf8').toString('base64'),
   };
-  const { controller } = await controllerFixture(t, {}, { reviewActions: false });
+  const { controller } = await controllerFixture(t, {});
   await controller.attachFiles(tabId, origin, [file]);
   const [details] = (await controller.call(owner, 'browser_artifact', { args: { action: 'list' } })).artifacts;
   const read = (args) =>
@@ -134,7 +134,7 @@ test('extraction results become artifacts that export as CSV or Markdown', async
     omitted: [],
     omissions: { links: [{ reason: 'hidden', count: 1 }] },
   };
-  const { controller, browser } = await controllerFixture(t, {}, { reviewActions: false });
+  const { controller, browser } = await controllerFixture(t, {});
   const original = browser.runInPage;
   browser.runInPage = async (id, documentId, operation) =>
     operation.kind === 'extract' ? results : original(id, documentId, operation);
@@ -189,7 +189,7 @@ test('artifact reads report unfinished, cancelled, uncertain and failed exports 
       return { downloadId: 3, started: true, fileId };
     },
   };
-  const { controller, call } = await controllerFixture(t, { files }, { reviewActions: false });
+  const { controller, call } = await controllerFixture(t, { files });
   const artifact = (args) => controller.call(owner, 'browser_artifact', { args });
   const started = await call('browser_download', { url: origin + '/slow', startOnly: true });
   const { artifacts } = await artifact({ action: 'list' });
@@ -227,7 +227,7 @@ test('a completion receipt without path, filename or download ID keeps the start
       return { saved: true, status: 'saved', fileId };
     },
   };
-  const { controller, call } = await controllerFixture(t, { files }, { reviewActions: false });
+  const { controller, call } = await controllerFixture(t, { files });
   const receipt = await call('browser_pdf');
   const { artifacts } = await controller.call(owner, 'browser_artifact', { args: { action: 'list' } });
   assert.equal(artifacts[0].id, receipt.fileId);
@@ -249,7 +249,7 @@ test('replacing a selection or releasing its tab drops attachment artifacts', as
       return { downloadId: 4, filename: 'saved.txt', bytes: 5, fileId };
     },
   };
-  const { controller, call, share } = await controllerFixture(t, { files }, { reviewActions: false });
+  const { controller, call, share } = await controllerFixture(t, { files });
   const ids = async () =>
     (await controller.call(owner, 'browser_artifact', { args: { action: 'list' } })).artifacts.map(({ id }) => id);
   await controller.attachFiles(tabId, origin, [attachedFile]);
@@ -294,11 +294,7 @@ test('masked screenshot files are comparable with their original masks and can s
     scope.artifact.completed(fileId, { ...file, filename, mimeType });
     return { fileId, filename, complete: true };
   });
-  const { controller, call } = await controllerFixture(
-    t,
-    { capture, files: { saveGenerated } },
-    { reviewActions: false },
-  );
+  const { controller, call } = await controllerFixture(t, { capture, files: { saveGenerated } });
   const args = { format: 'png', scale: 'device' };
   const first = await call('browser_screenshot', { ...args, output: 'artifact' });
   const second = await call('browser_screenshot', { ...args, output: 'file', saveAs: 'after.png' });
@@ -340,19 +336,15 @@ test('ending the artifact session during a difference export cancels saving', as
     screenshot: async () => ({ ...image, retained }),
     compareFiles: async () => ({ comparable: true, diff: { bytes: retained.bytes, preview: image } }),
   };
-  const { controller, call } = await controllerFixture(
-    t,
-    {
-      capture,
-      files: {
-        saveGenerated: async (scope) => {
-          controller.disconnect(owner);
-          await scope.check();
-        },
+  const { controller, call } = await controllerFixture(t, {
+    capture,
+    files: {
+      saveGenerated: async (scope) => {
+        controller.disconnect(owner);
+        await scope.check();
       },
     },
-    { reviewActions: false },
-  );
+  });
   const options = { format: 'png', output: 'artifact' };
   const baseline = await call('browser_screenshot', options);
   const actual = await call('browser_screenshot', options);

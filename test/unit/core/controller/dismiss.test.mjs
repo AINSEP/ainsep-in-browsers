@@ -5,7 +5,7 @@ import { dismissPhrases } from '../../../../src/core/dismiss-phrases.js';
 import { controllerFixture, childRef, ref } from './fixture.mjs';
 
 async function dismissal(t, { choices, receipt, gone = true } = {}) {
-  const fixture = await controllerFixture(t, {}, { reviewActions: false });
+  const fixture = await controllerFixture(t, {});
   const { browser } = fixture;
   const original = browser.runInPage;
   browser.frameGeometry = async (_tabId, _documentId, options) => options.point ?? { index: 0 };

@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { setImmediate } from 'node:timers/promises';
 import { test } from 'node:test';
 import { createController } from '../../../src/core/controller/index.js';
 import { validateCall } from '../../../src/protocol/tools.js';
@@ -43,20 +42,11 @@ async function setup({ beforeRun = () => {}, capture, pointer, keyboard, actResu
     capture: { screenshot: capture },
     nativeInput: { pointer, keyboard },
   };
-  const controller = createController(ports, { reviewActions: true });
+  const controller = createController(ports);
   controller.connect(owner, 'Test MCP client');
   controller.connect('other', 'Other client');
   await controller.share({ tabId, origin, owner, panel: owner });
-  const pending = () => controller.stateFor(owner, tab).approvals;
-  async function approval() {
-    for (let attempt = 0; attempt < 30; attempt++) {
-      const [review] = pending();
-      if (review) return review;
-      await setImmediate();
-    }
-    assert.fail('Expected an approval.');
-  }
-  return { controller, operations, tab, pending, approval, call: (name, args, signal) => controller.call(owner, name, { args: { tabId, ...args }, signal }) };
+  return { controller, operations, tab, call: (name, args, signal) => controller.call(owner, name, { args: { tabId, ...args }, signal }) };
 }
 
 test('a manual handoff pauses the owner tab and only a user resume clears it', async () => {
@@ -85,12 +75,12 @@ test('a manual handoff pauses the owner tab and only a user resume clears it', a
   assert.equal((await controller.resumeHandoff(second.id, tabId)).status, 'ready');
 });
 
-test('screenshot pointer requires a reviewed recheck and consumes the picture', async () => {
+test('screenshot pointer rechecks the image before input and consumes the picture', async () => {
   let captures = 0;
   const captureSessions = [];
   let sent = 0;
   let changed = false;
-  const { controller, approval, call } = await setup({
+  const { call } = await setup({
     async capture({ pictureId, session, region }) {
       captures++;
       captureSessions.push(Boolean(session));
@@ -98,64 +88,52 @@ test('screenshot pointer requires a reviewed recheck and consumes the picture', 
       return { width: 60, height: 60, viewport: { width: 300, height: 200 }, region,
         mimeType: 'image/jpeg', data: changed ? 'changed' : 'original', pointerReady: Boolean(pictureId) };
     },
-    async pointer({ start, end, approve, check }) {
+    async pointer({ start, end, verifyPicture, check }) {
       await check();
-      await approve({ start: await start(), end: await end(), session: { send() {} }, captureImage: (run) => run() });
+      await start();
+      await end();
+      await verifyPicture({ session: { send() {} }, captureImage: (run) => run() });
       await check();
       await start();
       sent++;
       return { dispatched: true };
     },
   });
-  async function screenshot() {
-    const image = call('browser_screenshot', { region: { x: 10, y: 20, width: 100, height: 100 } });
-    controller.finishApproval((await approval()).id, true);
-    return (await image).screenshotId;
-  }
+  const screenshot = async () =>
+    (await call('browser_screenshot', { region: { x: 10, y: 20, width: 100, height: 100 } })).screenshotId;
   const screenshotId = await screenshot();
   const gesture = { screenshotId, gesture: 'drag', point: { x: 25, y: 35 }, end: { x: 65, y: 70 } };
-  await assert.rejects(call('browser_pointer', { ...gesture, point: { x: 0, y: 0 } }), /inside the approved screenshot/);
-  const action = call('browser_pointer', gesture);
-  const review = await approval();
-  assert.match(review.description, /Drag button “Updates” at \(25, 35\) onto button “Updates” at \(65, 70\)/);
-  assert.deepEqual(review.points, [{ x: 0.15, y: 0.15 }, { x: 0.55, y: 0.5 }]);
-  assert.equal(review.preview, 'data:image/jpeg;base64,original');
-  assert.equal(sent, 0);
-  controller.finishApproval(review.id, true);
-  assert.equal((await action).dispatched, true);
+  await assert.rejects(call('browser_pointer', { ...gesture, point: { x: 0, y: 0 } }), /inside the screenshot region/);
+  assert.equal((await call('browser_pointer', gesture)).dispatched, true);
   assert.equal(sent, 1);
-  assert.equal(captures, 3);
-  assert.deepEqual(captureSessions, [false, true, true], 'the preview capture is followed by two session rechecks');
+  assert.equal(captures, 2);
+  assert.deepEqual(captureSessions, [false, true], 'the screenshot capture is followed by one session recheck');
   await assert.rejects(call('browser_pointer', gesture), /screenshot is stale/);
 
-  const invalidated = call('browser_pointer', { ...gesture, screenshotId: await screenshot() });
-  const secondReview = await approval();
+  const next = await screenshot();
   changed = true;
-  controller.finishApproval(secondReview.id, true);
-  await assert.rejects(invalidated, /visible screenshot changed/);
+  await assert.rejects(call('browser_pointer', { ...gesture, screenshotId: next }), /visible screenshot changed/);
   assert.equal(sent, 1);
 });
 
-test('form fields are preflighted together before any input is approved', async () => {
+test('form fields are preflighted together before any input is sent', async () => {
   let reject = true;
-  const { controller, operations, approval, pending, call } = await setup({
+  let secondInspections = 0;
+  const { controller, operations, call } = await setup({
     beforeRun({ kind, ref }) {
-      if (reject && kind === 'inspect' && ref === refB) throw new Error('Sensitive form field.');
+      if (kind !== 'inspect' || ref !== refB) return;
+      if (reject) throw new Error('Sensitive form field.');
+      // The preflight passes, then the field changes before its own action.
+      if (++secondInspections === 2) throw new Error('The field changed.');
     },
   });
   const fields = [{ kind: 'text', ref: refA, text: 'First' }, { kind: 'text', ref: refB, text: 'Second' }];
   await call('browser_snapshot');
   await assert.rejects(call('browser_fill_form', { fields }), /Sensitive form field/);
-  assert.equal(pending().length, 0);
   assert.equal(operations.filter(({ kind }) => kind === 'act').length, 0);
   reject = false;
   const checkpoints = [];
-  const form = controller.call(owner, 'browser_fill_form', { args: { tabId, fields }, checkpoint: (progress, entry) => checkpoints.push([progress, entry]) });
-  controller.finishApproval((await approval()).id, true);
-  const secondReview = await approval();
-  assert.deepEqual(checkpoints, [[1, { field: 1, dispatched: true, observed: 'Observed change.' }]]);
-  controller.finishApproval(secondReview.id, false);
-  const result = await form;
+  const result = await controller.call(owner, 'browser_fill_form', { args: { tabId, fields }, checkpoint: (progress, entry) => checkpoints.push([progress, entry]) });
   assert.equal(result.complete, false);
   assert.equal(result.failedField, 2);
   assert.equal(result.entries[0].field, 1);
@@ -172,13 +150,11 @@ for (const [result, complete] of [
   [{ dispatched: 'unknown' }, false],
 ]) {
   test(`form checkpoints the sanitized receipt for ${JSON.stringify(result)}`, async () => {
-    const { controller, approval, call } = await setup({ actResult: () => result });
+    const { controller, call } = await setup({ actResult: () => result });
     await call('browser_snapshot');
     const fields = [{ kind: 'check', ref: refA, checked: true }];
     const checkpoints = [];
-    const form = controller.call(owner, 'browser_fill_form', { args: { tabId, fields }, checkpoint: (progress, entry) => checkpoints.push([progress, entry]) });
-    controller.finishApproval((await approval()).id, true);
-    const outcome = await form;
+    const outcome = await controller.call(owner, 'browser_fill_form', { args: { tabId, fields }, checkpoint: (progress, entry) => checkpoints.push([progress, entry]) });
     assert.equal(outcome.complete, complete);
     assert.equal(outcome.status, complete ? undefined : 'inspect_before_continuing');
     assert.deepEqual(checkpoints, [[1, { field: 1, dispatched: result.dispatched, observed: undefined,
@@ -197,9 +173,9 @@ test('ref checks return match state without echoing values and text absence pres
   assert.deepEqual(await call('browser_page_metrics'), { tabId, readyState: 'complete', resourceTypes: { script: 2 } });
 });
 
-test('trusted key input inspects, approves, and rechecks the focused snapshot reference', async () => {
+test('trusted key input inspects and rechecks the focused snapshot reference', async () => {
   let keyboardCalls = 0;
-  const { controller, operations, approval, call } = await setup({
+  const { operations, call } = await setup({
     async keyboard({ prepare, verify, key, shift }) {
       assert.equal(key, 'Tab');
       assert.equal(shift, true);
@@ -210,16 +186,12 @@ test('trusted key input inspects, approves, and rechecks the focused snapshot re
     },
   });
   await call('browser_snapshot');
-  const press = call('browser_press', { ref: refA, native: true, shift: true, key: 'Tab' });
-  const review = await approval();
-  assert.match(review.description, /Shift\+Tab/);
-  assert.equal(keyboardCalls, 0);
-  controller.finishApproval(review.id, true);
-  assert.equal((await press).dispatched, true);
+  assert.equal((await call('browser_press', { ref: refA, native: true, shift: true, key: 'Tab' })).dispatched, true);
+  assert.equal(keyboardCalls, 1);
   assert.deepEqual(operations.map(({ kind }) => kind), ['snapshot', 'change-start', 'inspect', 'key-focus', 'key-verify']);
 });
 
-test('new tool schemas reject unreviewed coordinate, keyboard and form combinations', () => {
+test('new tool schemas reject unsupported coordinate, keyboard and form combinations', () => {
   assert.throws(() => validateCall('browser_press', { tabId, ref: refA, key: 'Tab' }), /requires native/);
   assert.throws(() => validateCall('browser_press', { tabId, ref: refA, key: 'Enter', native: true, shift: true }), /Shift is available/);
   assert.throws(() => validateCall('browser_pointer', { tabId, screenshotId: refA.slice(0, 36),
@@ -230,7 +202,7 @@ test('new tool schemas reject unreviewed coordinate, keyboard and form combinati
 
 test('extraction and element screenshots reject stale or ambiguous capture scopes', async () => {
   let selected;
-  const { controller, approval, call, operations } = await setup({
+  const { call, operations } = await setup({
     async capture({ elementRef }) {
       selected = elementRef;
       return { width: 60, height: 60, viewport: { width: 300, height: 200 }, mimeType: 'image/jpeg',
@@ -246,25 +218,23 @@ test('extraction and element screenshots reject stale or ambiguous capture scope
   assert.deepEqual(extracted,
     { tabId, fields: { topic: 'Settings' }, omitted: [], fileId: extracted.fileId, untrustedPageContent: true });
   assert.equal(operations.at(-1).ref, refA);
-  const screenshot = call('browser_screenshot', { ref: refA });
-  const review = await approval();
-  assert.match(review.description, /masked screenshot of button “Options”/);
+  assert.equal((await call('browser_screenshot', { ref: refA })).target.label, 'Options');
   assert.equal(selected, refA);
-  controller.finishApproval(review.id, true);
-  assert.equal((await screenshot).target.label, 'Options');
   await assert.rejects(call('browser_extract', { ...extraction, frameId: 0 }), /Choose an element or a frame/);
   await assert.rejects(call('browser_screenshot', { ref: refA, region: { x: 0, y: 0, width: 9, height: 9 } }),
     /Choose an element or a viewport region/);
 });
 
-test('a full-page screenshot requires approval on its shared document and yields no pointer identifier', async () => {
-  const { controller, approval, call, tab } = await setup({
+test('a full-page screenshot stays on its shared document and yields no pointer identifier', async () => {
+  let navigate = false;
+  const { call, tab } = await setup({
     pointer: async () => assert.fail('Full-page capture cannot supply pointer coordinates.'),
     async capture({ fullPage, pictureId, documentId, origin: captureOrigin }) {
       assert.equal(fullPage, true);
       assert.equal(pictureId, undefined);
       assert.equal(documentId, 'current-document');
       assert.equal(captureOrigin, origin);
+      if (navigate) tab.url = origin + '/another-page';
       return { mimeType: 'image/jpeg', data: 'masked', regionsMasked: 1, width: 150, height: 500,
         viewport: { width: 300, height: 210 }, documentSize: { width: 300, height: 1000 }, pointerReady: true };
     },
@@ -272,26 +242,14 @@ test('a full-page screenshot requires approval on its shared document and yields
   await assert.rejects(call('browser_screenshot', { fullPage: true, ref: refA }), /cannot use a ref or region/);
   await assert.rejects(call('browser_screenshot', { fullPage: true, region: { x: 0, y: 0, width: 9, height: 9 } }), /cannot use a ref or region/);
   const args = { fullPage: true };
-  const denied = assert.rejects(call('browser_screenshot', args), /declined or cancelled/);
-  const review = await approval();
-  assert.match(review.description, /masked full-page screenshot/);
-  assert.equal(review.preview, 'data:image/jpeg;base64,masked');
-  controller.finishApproval(review.id, false);
-  await denied;
-
-  const allowed = call('browser_screenshot', args);
-  controller.finishApproval((await approval()).id, true);
-  const screenshot = await allowed;
+  const screenshot = await call('browser_screenshot', args);
   assert.deepEqual(screenshot.image, { mimeType: 'image/jpeg', data: 'masked' });
   assert.deepEqual(screenshot.documentSize, { width: 300, height: 1000 });
   assert.equal(screenshot.fullPage, true);
   assert.equal(Object.hasOwn(screenshot, 'screenshotId'), false);
 
-  const navigated = assert.rejects(call('browser_screenshot', args), /page or session changed/);
-  const stale = await approval();
-  tab.url = origin + '/another-page';
-  controller.finishApproval(stale.id, true);
-  await navigated;
+  navigate = true;
+  await assert.rejects(call('browser_screenshot', args), /page or session changed/);
 });
 
 test('wait and verify accept a single observation target and reject mixed scopes', () => {

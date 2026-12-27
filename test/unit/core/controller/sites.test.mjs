@@ -51,7 +51,7 @@ async function nextPoll(timers, beforePoll = () => {}) {
   assert.fail('The tab was not polled again.');
 }
 
-test('browser_open shares new sites without a review and preserves pending manual share requests', async (t) => {
+test('browser_open shares new sites at once and preserves pending manual share requests', async (t) => {
   const { controller, browser, panel } = await controllerFixture(t);
   const { opened, grouped, pages } = openedTabs(browser);
   controller.connect('agent:fixture', 'Agent');
@@ -73,7 +73,6 @@ test('browser_open shares new sites without a review and preserves pending manua
   const other = await open(controller, { as: 'agent:fixture', url: 'https://other.test/report?private=1' });
   assert.equal(other.shared, true);
   assert.equal(other.url, 'https://other.test/report', 'omit private URL parts from the receipt');
-  assert.deepEqual(panel().approvals, []);
   assert.deepEqual(opened, [site + '/start', 'https://other.test/report?private=1']);
   assert.deepEqual(
     (await controller.call('agent:fixture', 'browser_list_tabs')).tabs.map(({ tabId: id }) => id),
@@ -164,7 +163,7 @@ test('browser_open reports the opened tab when lookup, access, or the load windo
 });
 
 test('browser_open does not commit after Stop, disconnect, or cancellation', async (t) => {
-  const { controller, browser, panel } = await controllerFixture(t);
+  const { controller, browser } = await controllerFixture(t);
   const { pages } = openedTabs(browser);
   const access = browser.hasAccess;
   for (const interrupt of ['stop', 'disconnect', 'abort']) {
@@ -194,15 +193,14 @@ test('browser_open does not commit after Stop, disconnect, or cancellation', asy
       interrupt,
     );
   }
-  assert.deepEqual(panel().approvals, []);
 });
 
 test('navigation keeps the tab shared across origins, clears refs, and skips cross-origin recording', async (t) => {
   const entries = [];
-  const { controller, browser, tab, root, call, panel } = await controllerFixture(
+  const { controller, browser, tab, root, call } = await controllerFixture(
     t,
     {},
-    { reviewActions: false, onOperation: (entry) => entries.push(entry) },
+    { onOperation: (entry) => entries.push(entry) },
   );
   const destination = site + '/landing';
   browser.navigate = async (id, url) => {
@@ -217,11 +215,10 @@ test('navigation keeps the tab shared across origins, clears refs, and skips cro
   await assert.rejects(call('browser_element', { ref }), /Stale/);
   assert.equal((await call('browser_snapshot')).frames[0].title, 'root');
   assert.deepEqual(entries, []);
-  assert.deepEqual(panel().approvals, []);
 });
 
 test('browser_tab open shares a child at its committed origin, then focuses and closes it directly', async (t) => {
-  const { controller, browser, call, panel } = await controllerFixture(t, {}, { reviewActions: false });
+  const { controller, browser, call } = await controllerFixture(t, {});
   const child = { id: tabId + 1, url: site + '/child', status: 'loading', windowId: 1 };
   const read = browser.tab;
   browser.tab = async (id) => (id === child.id ? child : read(id));
@@ -244,7 +241,6 @@ test('browser_tab open shares a child at its committed origin, then focuses and 
   assert.deepEqual(browser.focusTab.mock.calls[0].arguments, [child.id]);
   assert.deepEqual(browser.closeTab.mock.calls[0].arguments, [child.id]);
   assert.equal((await controller.call(owner, 'browser_list_tabs')).tabs.length, 1);
-  assert.deepEqual(panel().approvals, []);
 });
 
 test('a redirect between the two share lookups retries with the new origin', async (t) => {

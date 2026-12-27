@@ -447,7 +447,7 @@ test('full-page capture scales the PNG request for DPR and discards an unexpecte
   assert.deepEqual(operations[1].bounds, [106, 1096, 74, 118]);
 });
 
-test('a change in Chrome CSS geometry after capture reaches neither rendering nor approval', async (t) => {
+test('a change in Chrome CSS geometry after capture reaches neither rendering nor the session', async (t) => {
   const { operations } = fakeGraphics(t, { width: 100, height: 240 });
   let rawCaptured = false;
   const phases = [];
@@ -459,7 +459,6 @@ test('a change in Chrome CSS geometry after capture reaches neither rendering no
     ? { ...fullLayout, cssVisualViewport: { ...fullLayout.cssVisualViewport, pageY: 46 } } : fullLayout);
   const tab = { id: scope.tabId, url: scope.origin + '/fixture' };
   const owner = 'mcp:fixture';
-  const approvals = [];
   const controller = createController({
     browser: {
       tab: async () => tab,
@@ -467,12 +466,7 @@ test('a change in Chrome CSS geometry after capture reaches neither rendering no
       frames: async () => [{ frameId: 0, documentLifecycle: 'active', documentId: scope.documentId, url: tab.url }],
     },
     capture: { screenshot: (target) => captureTab(api, target) },
-  }, { reviewActions: true, onChange: () => {
-    for (const review of controller.stateFor(owner, tab).approvals) {
-      approvals.push(review);
-      queueMicrotask(() => controller.finishApproval(review.id, false));
-    }
-  } });
+  });
   controller.connect(owner, 'Fixture client');
   await controller.share({ tabId: scope.tabId, origin: scope.origin, owner, panel: owner });
 
@@ -480,7 +474,6 @@ test('a change in Chrome CSS geometry after capture reaches neither rendering no
   assert.deepEqual(calls.map(({ method }) => method), ['Page.getLayoutMetrics', 'Page.captureScreenshot', 'Page.getLayoutMetrics']);
   assert.deepEqual(phases, ['position', 'start', 'cancel']);
   assert.deepEqual(operations, []);
-  assert.deepEqual(approvals, []);
 });
 
 test('cancelling a full-page capture discards raw bytes and releases capture state', async (t) => {

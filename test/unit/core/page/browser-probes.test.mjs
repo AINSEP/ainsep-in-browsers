@@ -396,7 +396,7 @@ test('whitespace padding and zero-width characters do not hide a manual caption'
   }
 });
 
-test('a caption changed during approval blocks DOM, embedded and native clicks without changing the read ref', async (t) => {
+test('a caption changed after inspection blocks DOM, embedded and native clicks without changing the read ref', async (t) => {
   const button = actionButton('Review order', ['View details']);
   const operate = pageFixture(t, [button]);
   const ref = snapshotRefs(operate)['Review order'];
@@ -1276,7 +1276,7 @@ test('pointer verification checks the original hit before translating through a 
   assert.match(point().error, /transformed frame/, 'a shifted visual viewport blocks the native pointer');
 });
 
-test('approved checkbox actions recheck the local point before dispatching', (t) => {
+test('checkbox actions recheck the local point before dispatching', (t) => {
   const input = new PageInput('checkbox', { 'aria-label': 'Include notes' });
   const operate = inputPage(t, [input], input);
   let clicks = 0;
@@ -1286,14 +1286,14 @@ test('approved checkbox actions recheck the local point before dispatching', (t)
   assert.match(operate('act', { ...request, signature, requireLocalPoint: { x: 1, y: 5 } }).error,
     /moved after its position was verified/, 'a stale local point prevents the click');
   assert.match(operate('act', { ...request, signature, requireLocalPoint: { x: 5, y: NaN } }).error,
-    /moved after its position was verified/, 'non-finite coordinates do not qualify as an approved point');
+    /moved after its position was verified/, 'non-finite coordinates do not qualify as a verified point');
   assert.equal(clicks, 0, 'the local point guards run before side effects');
   assert.deepEqual(operate('act', { ...request, signature, requireLocalPoint: { x: 5, y: 5 } }), {
     dispatched: true, checked: true, observed: 'The control reports the requested state.',
-  }, 'an approved point clicks and reports the live state');
+  }, 'a verified point clicks and reports the live state');
   const current = operate('snapshot', { snapshotId: 'checked-now', maxElements: 1 }).elements[0].ref;
-  const approved = operate('inspect', { ...request, ref: current }).signature;
-  assert.deepEqual(operate('act', { ...request, ref: current, signature: approved }), {
+  const inspected = operate('inspect', { ...request, ref: current }).signature;
+  assert.deepEqual(operate('act', { ...request, ref: current, signature: inspected }), {
     dispatched: false, checked: true, observed: 'The control already has the requested state.',
   }, 'an already checked box needs no dispatch');
   assert.equal(clicks, 1, 'the box was clicked only to change its state');
@@ -1523,7 +1523,7 @@ test('scroll probes revalidate the label and fall back to the document scroller'
   const ref = snapshotRefs(operate).Details;
   const request = { ref, direction: 'left', pixels: 20 };
   assert.deepEqual(operate('scroll-inspect', request), { label: 'near “Details”' }, 'scoped inspection labels the original target');
-  assert.match(operate('scroll', { ...request, label: 'old label' }).error, /approval was pending/, 'rejects the stale approved label');
+  assert.match(operate('scroll', { ...request, label: 'old label' }).error, /The scroll target changed/, 'rejects the stale label');
   assert.deepEqual(operate('scroll', { ...request, label: 'near “Details”' }), {
     dispatched: true, deltaX: -20, deltaY: 0, remaining: 30,
   }, 'finds and moves the nearest horizontal scroller');

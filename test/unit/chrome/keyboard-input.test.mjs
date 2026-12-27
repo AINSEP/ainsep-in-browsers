@@ -45,7 +45,7 @@ test('a modifier chord presses the modifier around the key and releases it in or
   const receipt = await keys({ keys: 'ctrl+a Backspace', check: async () => checks++ });
   assert.deepEqual(receipt, {
     dispatched: true,
-    observed: 'Chrome received the approved 2 key presses. Check the page for its result.',
+    observed: 'Chrome received the 2 key presses. Check the page for its result.',
   });
   assert.equal(checks, 3, 'check the document before input and before each press');
   assert.deepEqual(events.at(0), { attach: 7 });
@@ -145,10 +145,10 @@ test('printable keys type their text, with Shift selecting the shifted character
 test('a repeated sequence presses every key on each pass', async () => {
   const { events, keys } = fixture();
   const receipt = await keys({ keys: 'Tab', repeat: 3 });
-  assert.match(receipt.observed, /approved 3 key presses/);
+  assert.match(receipt.observed, /received 3 key presses/);
   assert.equal(keyEvents(events).length, 6);
   const single = fixture();
-  assert.match((await single.keys({ keys: 'ArrowDown' })).observed, /approved key press\./);
+  assert.match((await single.keys({ keys: 'ArrowDown' })).observed, /received the key press\./);
 });
 
 for (const token of ['ctrl+Foo', 'hyper+a', 'ctrl+', '+a', 'constructor']) {

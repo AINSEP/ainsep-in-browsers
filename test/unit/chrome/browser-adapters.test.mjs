@@ -589,7 +589,7 @@ test('concurrent downloads share offscreen creation and later reuse an open docu
   const created = messages.filter((message) => message.operation === 'start');
   assert.deepEqual(created.map((message) => message.id), ['1', '2', '3'], 'each blob has an independent ID');
   assert.equal(transferredBytes(messages, created[0].id), data, 'base64 encoding retains bytes across chunk boundaries');
-  assert.equal(downloads.length, 3, 'all three approved files were saved');
+  assert.equal(downloads.length, 3, 'all three files were saved');
 });
 
 test('PDF export accepts mixed stream encodings and keeps a save error when revocation fails', async (t) => {

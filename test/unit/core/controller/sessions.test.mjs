@@ -42,7 +42,7 @@ test('session limits reserve space only for new clients', async (t) => {
   );
 });
 
-test('sharing interrupted by Stop preserves the paused state and refuses the old approval', async (t) => {
+test('sharing interrupted by Stop preserves the paused state and refuses the pending share', async (t) => {
   const { controller, browser, panel, share } = await controllerFixture(t);
   const read = browser.hasAccess;
   browser.hasAccess = async (url) => {
@@ -155,13 +155,10 @@ test('a complete provisional about:blank preserves the share until the real page
 
 test('browser_navigate can leave a shared tab that stays blank', async (t) => {
   const navigate = t.mock.fn(async () => {});
-  const { tab, call, approve } = await controllerFixture(t, { browser: { navigate } });
+  const { tab, call } = await controllerFixture(t, { browser: { navigate } });
   Object.assign(tab, { url: 'about:blank', status: 'complete' });
   const url = origin + '/next';
-  const opening = call('browser_navigate', { url });
-  const review = await Promise.race([approve(), opening]);
-  assert.equal(review.origin, origin);
-  assert.equal((await opening).dispatched, true);
+  assert.equal((await call('browser_navigate', { url })).dispatched, true);
   assert.deepEqual(navigate.mock.calls[0].arguments, [tabId, url]);
 });
 
@@ -252,27 +249,30 @@ test('attachment access is blocked during handoff and empty picture cleanup is s
 });
 
 test('handoff cannot start during a pending tool, and attachments require an array of files', async (t) => {
-  const { controller, browser, call, approve } = await controllerFixture(t);
+  const { controller, browser, call, finishReceipt } = await controllerFixture(t);
   await assert.rejects(
     controller.attachFiles(tabId, origin, {}),
     /Provide a list of attachments/,
     'require an actual file selection array',
   );
   const original = browser.runInPage;
+  const inspection = Promise.withResolvers();
   browser.runInPage = (id, document, input) => {
-    if (input.kind === 'inspect') return { role: 'button', label: 'Fixture' };
+    if (input.kind === 'inspect') return inspection.promise;
+    if (input.kind === 'act') return { dispatched: true };
     return original(id, document, input);
   };
   await call('browser_snapshot');
-  const pending = assert.rejects(call('browser_click', { ref }), /declined/, 'decline the staged action');
+  const pending = call('browser_click', { ref });
   await setImmediate();
   await assert.rejects(
     call('browser_handoff', { action: 'request', reason: 'manual' }),
     /Finish the current tool call/,
-    'keep the tool slot exclusive until its approval finishes',
+    'keep the tool slot exclusive until the call finishes',
   );
-  await approve(false);
-  await pending;
+  inspection.resolve({ role: 'button', label: 'Fixture' });
+  await finishReceipt();
+  assert.equal((await pending).dispatched, true);
 });
 
 test('pause and resume gate all new work for an owner and survive repeated control calls', async (t) => {

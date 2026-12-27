@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { setImmediate, setTimeout as delay } from 'node:timers/promises';
 import { createController } from '../../../src/core/controller/index.js';
 
 test('a shared tab covers its cross-origin frames until their documents change', async () => {
@@ -50,7 +49,7 @@ test('a shared tab covers its cross-origin frames until their documents change',
   await assert.rejects(controller.call('tab-owner', 'browser_snapshot', { args: { tabId: 7 } }), /not shared/);
 });
 
-test('an approved embedded click still needs a verified path through its parent', async () => {
+test('an embedded click still needs a verified path through its parent', async () => {
   const host = 'https://host.test';
   const peer = 'https://peer.test';
   const active = { id: 7, url: host + '/' };
@@ -92,31 +91,15 @@ test('an approved embedded click still needs a verified path through its parent'
         return { x: point.x + 10, y: point.y + 40 };
       },
     },
-  }, { reviewActions: true });
+  });
   controller.connect('sidebar', 'Sidebar');
   await controller.share({ tabId: 7, origin: host, panel: 'sidebar', owner: 'sidebar' });
   const snapshot = await controller.call('sidebar', 'browser_snapshot', { args: { tabId: 7 } });
   const ref = snapshot.frames[1].elements[0].ref;
 
-  async function approve() {
-    for (let attempt = 0; attempt < 100; attempt++) {
-      const [review] = controller.stateFor('sidebar', active).approvals;
-      if (review) {
-        assert.equal(review.origin, peer);
-        controller.finishApproval(review.id, true);
-        return;
-      }
-      await delay(5);
-    }
-    assert.fail('The action did not request approval.');
-  }
-  const allowed = controller.call('sidebar', 'browser_click', { args: { tabId: 7, ref } });
-  await approve();
-  assert.equal((await allowed).dispatched, true);
+  assert.equal((await controller.call('sidebar', 'browser_click', { args: { tabId: 7, ref } })).dispatched, true);
   covered = true;
-  const rejected = assert.rejects(controller.call('sidebar', 'browser_click', { args: { tabId: 7, ref } }), /frame is covered/);
-  await approve();
-  await rejected;
+  await assert.rejects(controller.call('sidebar', 'browser_click', { args: { tabId: 7, ref } }), /frame is covered/);
   assert.equal(clicks, 1);
 });
 
@@ -139,20 +122,12 @@ async function embeddedFixture(t, nativeInput) {
   };
   // Page reads settle in microtasks, so an immediate callback expires only the reads that never answer.
   const timers = { setTimeout: globalThis.setImmediate, clearTimeout: globalThis.clearImmediate };
-  const controller = createController({ browser, nativeInput }, { reviewActions: true, ...timers });
+  const controller = createController({ browser, nativeInput }, timers);
   t.after(() => controller.stop());
   controller.connect(owner, 'Fixture sidebar');
   await controller.share({ tabId: tab.id, origin: new URL(tab.url).origin, owner, panel: owner });
   const call = (name, args = {}) => controller.call(owner, name, { args: { tabId: tab.id, ...args } });
-  async function approval() {
-    for (let attempt = 0; attempt < 50; attempt++) {
-      const [review] = controller.stateFor(owner, tab).approvals;
-      if (review) return review;
-      await setImmediate();
-    }
-    assert.fail('The embedded action did not request approval.');
-  }
-  return { controller, browser, root, leaves, call, approval, tab };
+  return { controller, browser, root, leaves, call, tab };
 }
 
 test('snapshot skips failed embedded reads and propagates a main-document failure', async (t) => {
@@ -230,10 +205,10 @@ test('verify resolves both embedded text scopes and embedded references', async 
   );
 });
 
-test('an approved drag maps an embedded destination after probing both refs', async (t) => {
+test('a drag maps an embedded destination after probing both refs', async (t) => {
   const local = { x: 8, y: 12 };
   const mapped = { x: 108, y: 112 };
-  const { controller, browser, leaves, call, approval } = await embeddedFixture(t, {
+  const { browser, leaves, call } = await embeddedFixture(t, {
     async pointer({ check, start, end, gesture }) {
       assert.equal(gesture, undefined, 'send the drag through the two-point path');
       await check();
@@ -247,7 +222,7 @@ test('an approved drag maps an embedded destination after probing both refs', as
     if (operation.kind === 'snapshot')
       return { title: documentId, elements: [{ ref: operation.snapshotId + ':1' }] };
     if (operation.kind === 'pointer-inspect') return { label: documentId, signature: documentId };
-    assert.equal(operation.kind, 'pointer-point', 'resolve the approved pointer target');
+    assert.equal(operation.kind, 'pointer-point', 'resolve the inspected pointer target');
     assert.equal(operation.signature, documentId, 'recheck the inspected target');
     assert.equal(operation.frameLocal, documentId === child.documentId, 'request frame-local coordinates when embedded');
     return local;
@@ -263,11 +238,7 @@ test('an approved drag maps an embedded destination after probing both refs', as
   await assert.rejects(
     call('browser_drag', { ref: source, targetRef: destination.replace(/:1$/, ':2') }),
     { message: 'Stale or unknown element reference. Take a fresh snapshot.' },
-    'reject a stale destination before requesting approval',
+    'reject a stale destination before dispatching',
   );
-  const drag = call('browser_drag', { ref: source, targetRef: destination });
-  const review = await approval();
-  assert.equal(review.description, 'Drag “root” onto “leaf-0” on https://peer.test', 'show the embedded origin in review');
-  controller.finishApproval(review.id, true);
-  assert.equal((await drag).dispatched, true, 'dispatch the reviewed drag');
+  assert.equal((await call('browser_drag', { ref: source, targetRef: destination })).dispatched, true);
 });

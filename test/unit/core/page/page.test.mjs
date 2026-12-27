@@ -773,7 +773,7 @@ test('local pointer hit testing descends open roots and stops on missing, repeat
   assert.match(
     hover({ signature: 'stale' }).error,
     /target changed/,
-    'rejects a point whose approval signature is stale',
+    'rejects a point whose inspected signature is stale',
   );
   assert.match(hover({ ref: 'missing' }).error, /no longer available/, 'rejects a point with an unavailable reference');
   // jsdom does no layout, so place the host beyond the fixture viewport to exercise offscreen rejection.
@@ -825,7 +825,7 @@ test('pointer inspection refuses closed roots, private controls, and labels that
   );
 });
 
-test('native key verification checks the approved signature and viewport before focusing', (t) => {
+test('native key verification checks the inspected signature and viewport before focusing', (t) => {
   const { document, get, run, snapshot } = domPage(
     t,
     '<input id="outside" aria-label="Outside"><form><button type="reset">Reset</button><input id="inside"></form>',
@@ -847,7 +847,7 @@ test('native key verification checks the approved signature and viewport before 
   assert.deepEqual(
     run('key-focus', { ...request, signature: 'stale' }),
     { error: 'The key target changed. Take a fresh snapshot.' },
-    'a stale approval cannot focus the target',
+    'a stale inspection cannot focus the target',
   );
   // jsdom lacks elementFromPoint, so report a hit on the wrong input to exercise the focus guard.
   document.elementFromPoint = () => get('inside');
@@ -859,7 +859,7 @@ test('native key verification checks the approved signature and viewport before 
   assert.notEqual(document.activeElement, get('outside'), 'failed key verification leaves focus untouched');
 });
 
-test('approved click actions check live signatures and report observed page changes', (t) => {
+test('click actions check live signatures and report observed page changes', (t) => {
   const { document, get, run, snapshot } = domPage(t, '<button id="details">Details</button><div id="cover"></div>');
   const button = get('details');
   const [{ ref }] = snapshot().elements;
@@ -872,8 +872,8 @@ test('approved click actions check live signatures and report observed page chan
   });
   assert.deepEqual(
     run('act', { ...request, signature: 'stale' }),
-    { error: 'The target changed while approval was pending. Take a fresh snapshot.' },
-    'rejects an action that no longer matches its approval',
+    { error: 'The target changed. Take a fresh snapshot.' },
+    'rejects an action that no longer matches its inspection',
   );
   // jsdom lacks elementFromPoint, so supply hits for both the covered and exposed button.
   document.elementFromPoint = () => get('cover');
@@ -975,9 +975,9 @@ test('typing uses native input and textarea setters and reports page changes aft
   // jsdom lacks elementFromPoint, so report the current field as the hit before typing.
   document.elementFromPoint = () => field;
   const typeInput = { ref: input.ref, action: 'type', text: 'After' };
-  const inputApproval = run('inspect', typeInput);
+  const inputInspection = run('inspect', typeInput);
   assert.deepEqual(
-    run('act', { ...typeInput, signature: inputApproval.signature }),
+    run('act', { ...typeInput, signature: inputInspection.signature }),
     { dispatched: true, verified: false, observed: 'No matching field value was observed.' },
     'detects an input listener replacing the requested value',
   );
@@ -985,9 +985,9 @@ test('typing uses native input and textarea setters and reports page changes aft
 
   document.elementFromPoint = () => area;
   const typeArea = { ref: textarea.ref, action: 'type', text: 'Textarea update' };
-  const areaApproval = run('inspect', typeArea);
+  const areaInspection = run('inspect', typeArea);
   assert.deepEqual(
-    run('act', { ...typeArea, signature: areaApproval.signature }),
+    run('act', { ...typeArea, signature: areaInspection.signature }),
     { dispatched: true, verified: true, observed: 'The field reflects the requested value.' },
     'writes a textarea through its native value setter',
   );
@@ -995,7 +995,7 @@ test('typing uses native input and textarea setters and reports page changes aft
   field.addEventListener('focus', () => field.setAttribute('aria-label', 'Changed field'));
   document.elementFromPoint = () => field;
   assert.deepEqual(
-    run('act', { ...typeInput, signature: inputApproval.signature }),
+    run('act', { ...typeInput, signature: inputInspection.signature }),
     { error: 'Focus moved or the field changed before input.' },
     'refuses to type if a focus handler changes the field identity',
   );
@@ -1015,7 +1015,7 @@ test('checkbox and select actions report if the requested state did not persist'
   // jsdom lacks elementFromPoint, so report the control being checked or selected as the hit.
   document.elementFromPoint = () => control;
   const check = { ref: checkbox.ref, action: 'check', checked: true };
-  const approved = run('inspect', check);
+  const inspected = run('inspect', check);
   control.addEventListener(
     'click',
     (event) => {
@@ -1025,7 +1025,7 @@ test('checkbox and select actions report if the requested state did not persist'
     { once: true },
   );
   assert.deepEqual(
-    run('act', { ...check, signature: approved.signature }),
+    run('act', { ...check, signature: inspected.signature }),
     { dispatched: true, checked: null, observed: 'The click ran. Check the page before trying another change.' },
     'cannot verify the checked state of a control removed during the click',
   );
@@ -1243,7 +1243,7 @@ test('SVG activation can remove a labelled target and resolves animated link des
   assert.equal(link.isConnected, false);
 });
 
-test('opening a combobox during focus preserves typing approval', (t) => {
+test('opening a combobox during focus preserves the typing signature', (t) => {
   const { get, document, run, snapshot } = domPage(t, '<input id="search" aria-expanded="false">');
   const input = get('search');
   input.onfocus = () => input.setAttribute('aria-expanded', 'true');

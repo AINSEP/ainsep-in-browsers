@@ -108,7 +108,7 @@ test('the click receipt supplies a share watch to the browser_wait dispatcher', 
     onStartedDownload: () => () => {},
     findStartedDownloads: async () => [{ id: 3, referrer: origin + '/page', filename: 'late.txt', state: 'complete' }],
   };
-  const fixture = await controllerFixture(t, { files }, { reviewActions: false });
+  const fixture = await controllerFixture(t, { files });
   const run = fixture.browser.runInPage;
   fixture.browser.runInPage = async (id, documentId, op) => {
     if (op.kind === 'inspect') return { role: 'button', label: 'Download', signature: 'same' };

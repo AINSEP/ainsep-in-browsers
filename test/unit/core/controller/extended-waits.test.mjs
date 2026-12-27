@@ -80,7 +80,7 @@ test('download waits track exact IDs on the owning tab and report completion, ti
     download: t.mock.fn(async () => ({ downloadId: id, started: true })),
     readDownload: t.mock.fn(async () => downloadState),
   };
-  const env = await controllerFixture(t, { files }, { reviewActions: false });
+  const env = await controllerFixture(t, { files });
   const { call } = env;
   const until = 'download_complete';
   const wait = (downloadId = id, timeoutMs) =>

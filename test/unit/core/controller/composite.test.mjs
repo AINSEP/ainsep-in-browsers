@@ -45,13 +45,13 @@ test('batch returns ordered successful receipts without optional hooks and stops
 });
 
 test('form preflight rejects unknown refs and uses the granted document for embedded selection', async (t) => {
-  const { browser, state, call, approve, child } = await controllerFixture(t);
+  const { browser, state, call, child } = await controllerFixture(t);
   await call('browser_snapshot');
   const unknown = ref.replace(':1', ':2');
   await assert.rejects(
     call('browser_fill_form', { fields: [{ ref: unknown, kind: 'text', text: 'Fixture' }] }),
     /Stale or unknown form reference/,
-    'reject an unknown field before requesting approval',
+    'reject an unknown field before any page write',
   );
   const operations = [];
   browser.runInPage = async (_id, documentId, input) => {
@@ -64,8 +64,6 @@ test('form preflight rejects unknown refs and uses the granted document for embe
     input.kind === 'parent-index' ? { index: 0 } : { x: 10, y: 20 };
   const fields = [{ ref: childRef, kind: 'select', label: 'Basic' }];
   const form = call('browser_fill_form', { fields }, new AbortController().signal);
-  const review = await approve();
-  assert.equal(review.origin, otherOrigin, 'review the field under its embedded origin');
   assert.deepEqual(
     await form,
     {
@@ -78,7 +76,7 @@ test('form preflight rejects unknown refs and uses the granted document for embe
   assert.deepEqual(
     operations.map(({ kind }) => kind),
     ['inspect', 'inspect', 'pointer-point', 'act'],
-    'preflight before normal action review and dispatch',
+    'preflight before the normal action inspection and dispatch',
   );
   assert.deepEqual(
     operations.map(({ documentId, origin, ref }) => [documentId, origin, ref]),
@@ -88,14 +86,13 @@ test('form preflight rejects unknown refs and uses the granted document for embe
       [child.documentId, otherOrigin, childRef],
       [child.documentId, otherOrigin, childRef],
     ],
-    'bind each probe to the approved embedded reference and origin',
+    'bind each probe to the granted embedded reference and origin',
   );
   assert.equal(operations.at(-1).label, 'Basic', 'send the approved option to the page');
   assert.equal(state.reads.length, 2, 'only the two successful snapshot reads preceded selection');
   operations.length = 0;
   const labels = ['Basic', 'Plus'];
   const several = call('browser_fill_form', { fields: [{ ref: childRef, kind: 'select', labels }] });
-  await approve();
   assert.equal((await several).complete, true);
   assert.deepEqual(
     operations.map((operation) => operation.labels),
@@ -474,11 +471,7 @@ test('batch dispatch retains screenshot steps at their requested scale and honor
     return { regionsMasked: 0, mimeType: 'image/png', data: 'BQ==', width: 2, height: 2, retained };
   };
   const saveGenerated = t.mock.fn(async () => ({ complete: true, fileId: 'saved' }));
-  const { controller } = await controllerFixture(
-    t,
-    { capture: { screenshot }, files: { saveGenerated } },
-    { reviewActions: false },
-  );
+  const { controller } = await controllerFixture(t, { capture: { screenshot }, files: { saveGenerated } });
   const step = (output) => ({
     name: 'browser_screenshot',
     arguments: { tabId, format: 'png', scale: 'css', ...(output && { output }) },
@@ -495,11 +488,7 @@ test('a stopped batch cancels its own press and leaves a prior standalone hold a
   const close = t.mock.fn(async () => {});
   const beginPointer = async () => ({ receipt: { dispatched: true }, close });
   const pointer = t.mock.fn();
-  const { controller, call } = await controllerFixture(
-    t,
-    { nativeInput: { beginPointer, pointer } },
-    { reviewActions: false },
-  );
+  const { controller, call } = await controllerFixture(t, { nativeInput: { beginPointer, pointer } });
   const step = (action) => ({
     name: 'browser_mouse',
     arguments: { tabId, action, ...(action !== 'release' && { point: { x: 1, y: 2 } }) },

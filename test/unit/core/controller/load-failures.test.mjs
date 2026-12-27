@@ -11,20 +11,16 @@ const failure = {
 };
 
 async function failedPage(t, ports = {}) {
-  const env = await controllerFixture(
-    t,
-    {
-      ...ports,
-      browser: {
-        runInPage: async () => {
-          throw new Error(refused);
-        },
-        navigate: t.mock.fn(async () => {}),
-        reload: t.mock.fn(async () => {}),
+  const env = await controllerFixture(t, {
+    ...ports,
+    browser: {
+      runInPage: async () => {
+        throw new Error(refused);
       },
+      navigate: t.mock.fn(async () => {}),
+      reload: t.mock.fn(async () => {}),
     },
-    { reviewActions: false },
-  );
+  });
   const documentId = env.root.documentId;
   env.controller.pageLoadFailed({ tabId, documentId, reason: 'net::ERR_NAME_NOT_RESOLVED' });
   return env;

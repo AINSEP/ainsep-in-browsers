@@ -115,12 +115,12 @@ test('a held click ends with a receipt when its document goes away', async () =>
   assert.equal((await gone.input.pointer({ ...hold, holdMs: 1 })).observed, left.observed);
 });
 
-test('a pointer without a gesture hovers and a destination drags after approval and motion checks', async () => {
+test('a pointer without a gesture hovers and a destination drags after picture and motion checks', async () => {
   const { input, calls } = fixture();
   await input.pointer({ tabId, check, start: point(1, 2) });
   assert.equal(calls[0].operation.action, 'hover');
 
-  const approvals = [];
+  const checks = [];
   let motion = 0;
   const signal = new AbortController().signal;
   await input.pointer({
@@ -130,11 +130,9 @@ test('a pointer without a gesture hovers and a destination drags after approval 
     start: point(3, 4),
     end: point(30, 40),
     checkMotion: async () => motion++,
-    approve: async ({ start, end, captureImage }) => {
-      approvals.push({ start, end, image: await captureImage(async () => 'image') });
-    },
+    verifyPicture: async ({ captureImage }) => checks.push(await captureImage(async () => 'image')),
   });
-  assert.deepEqual(approvals, [{ start: { x: 3, y: 4 }, end: { x: 30, y: 40 }, image: 'image' }]);
+  assert.deepEqual(checks, ['image']);
   assert.equal(motion, 1);
   assert.deepEqual(calls[1].operation, {
     kind: 'pointer',
@@ -148,9 +146,9 @@ test('a pointer without a gesture hovers and a destination drags after approval 
     check,
     start: point(5, 6),
     gesture: 'right',
-    approve: async ({ end }) => approvals.push(end),
+    verifyPicture: async () => checks.push('single'),
   });
-  assert.equal(approvals.at(-1), undefined, 'a single-point gesture approves without a destination');
+  assert.deepEqual(checks, ['image', 'single'], 'a single-point gesture checks the picture without a destination');
   assert.equal(calls[2].operation.action, 'right');
 });
 

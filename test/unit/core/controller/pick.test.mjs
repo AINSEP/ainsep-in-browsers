@@ -27,7 +27,7 @@ const shown = { text: '', chosen: true, open: false, around: '' };
 async function pickerFixture(t, { reads, dialogs, ...answers }) {
   const changes = [];
   const onOperation = (change) => changes.push(change);
-  const fixture = await controllerFixture(t, { dialogs }, { reviewActions: false, onOperation });
+  const fixture = await controllerFixture(t, { dialogs }, { onOperation });
   const { browser, call } = fixture;
   const steps = [];
   const views = [...reads];

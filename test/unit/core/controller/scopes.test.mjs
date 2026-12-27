@@ -34,7 +34,7 @@ test('a tab share covers every active web frame and the blank frames their pages
 });
 
 test('an agent reads and acts in a blank frame under the site that wrote it', async (t) => {
-  const { browser, child, state, call, approve } = await controllerFixture(t);
+  const { browser, child, state, call } = await controllerFixture(t);
   child.url = 'about:srcdoc';
   const geometry = [];
   const permissions = [];
@@ -57,9 +57,7 @@ test('an agent reads and acts in a blank frame under the site that wrote it', as
     frames.map(({ url }) => url),
     [`${origin}/start`, 'about:srcdoc'],
   );
-  const typed = call('browser_type', { ref: childRef, text: 'Fixture' });
-  assert.equal((await approve()).origin, origin, 'the review names the site');
-  assert.equal((await typed).dispatched, true);
+  assert.equal((await call('browser_type', { ref: childRef, text: 'Fixture' })).dispatched, true);
   assert.deepEqual(geometry, [
     ['child', 'parent-index', 'null'],
     ['root', 'owner-point', origin],

@@ -23,11 +23,10 @@ test('ref scripts deliver the same child ref and write every UTF-8 byte', async 
     scope.artifact.completed(fileId, { ...format, ...file, downloadId: 1 });
     return { fileId, filename: format.filename, complete: true };
   });
-  const { browser, call } = await controllerFixture(
-    t,
-    { devtools: { evaluate, evaluateElement }, files: { saveGenerated } },
-    { reviewActions: false },
-  );
+  const { browser, call } = await controllerFixture(t, {
+    devtools: { evaluate, evaluateElement },
+    files: { saveGenerated },
+  });
   const run = browser.runInPage;
   browser.runInPage = (id, documentId, operation) => {
     if (operation.kind === 'deliver-ref') {
@@ -55,7 +54,7 @@ test('ref scripts deliver the same child ref and write every UTF-8 byte', async 
 
 test('evaluation keeps undefined distinct from null and automatically retains large inline results', async (t) => {
   const evaluate = t.mock.fn(async () => ({ type: 'undefined' }));
-  const { call, controller } = await controllerFixture(t, { devtools: { evaluate } }, { reviewActions: false });
+  const { call, controller } = await controllerFixture(t, { devtools: { evaluate } });
   const run = (options) => call('browser_evaluate', { expression: 'fixture', ...options });
   const undefinedValue = await run({ output: 'artifact' });
   const read = (fileId, offset = 0) =>
@@ -78,7 +77,7 @@ test('evaluation keeps undefined distinct from null and automatically retains la
 
 test('evaluations retain typed descriptions alongside any available JSON value', async (t) => {
   const evaluate = async () => ({ type: 'object', subtype: 'map', description: 'Map(1)', value: '[["key","value"]]' });
-  const { call, controller } = await controllerFixture(t, { devtools: { evaluate } }, { reviewActions: false });
+  const { call, controller } = await controllerFixture(t, { devtools: { evaluate } });
   const receipt = await call('browser_evaluate', { expression: 'new Map()', output: 'artifact' });
   const file = await controller.call(owner, 'browser_artifact', {
     args: { action: 'read', fileId: receipt.file.fileId },
@@ -99,7 +98,7 @@ test('generated Map entries mask named secrets but preserve long numeric identif
     [2, 'preserved'],
   ];
   const evaluate = async () => ({ type: 'object', subtype: 'map', value: JSON.stringify(original) });
-  const { call, controller } = await controllerFixture(t, { devtools: { evaluate } }, { reviewActions: false });
+  const { call, controller } = await controllerFixture(t, { devtools: { evaluate } });
   const inline = await call('browser_evaluate', { expression: 'fixture' });
   assert.deepEqual(JSON.parse(inline.value), original);
   const saved = await call('browser_evaluate', { expression: 'fixture', output: 'artifact' });

@@ -129,34 +129,30 @@ test('selector search stops if a document loses host access or the call is cance
 test('embedded selector screenshots crop a masked viewport and detect a moving frame target', async (t) => {
   let measure = 0;
   let moving = false;
-  const { call, child, state } = await controllerFixture(
-    t,
-    {
-      browser: {
-        runInPage(_tabId, documentId, operation) {
-          if (operation.kind === 'select-elements') {
-            return documentId === 'root' ? { matches: [] } : findReply(operation, 'button', 'Frame button');
-          }
-          assert.equal(operation.kind, 'embedded-capture-selection');
-          const x = moving ? ++measure : 1;
-          return { selection: { x, y: 2, width: 4, height: 3 } };
-        },
-        frameGeometry(_tabId, _document, { kind, point }) {
-          if (kind === 'parent-index') return { index: 0 };
-          return { x: point.x + 10, y: point.y + 20 };
-        },
+  const { call, child, state } = await controllerFixture(t, {
+    browser: {
+      runInPage(_tabId, documentId, operation) {
+        if (operation.kind === 'select-elements') {
+          return documentId === 'root' ? { matches: [] } : findReply(operation, 'button', 'Frame button');
+        }
+        assert.equal(operation.kind, 'embedded-capture-selection');
+        const x = moving ? ++measure : 1;
+        return { selection: { x, y: 2, width: 4, height: 3 } };
       },
-      capture: {
-        screenshot({ region, elementRef, pictureId }) {
-          assert.deepEqual(region, { x: 11, y: 22, width: 4, height: 3 });
-          assert.equal(elementRef, undefined);
-          assert.equal(pictureId, undefined);
-          return { regionsMasked: 1, mimeType: 'image/png', data: 'AA==', width: 4, height: 3 };
-        },
+      frameGeometry(_tabId, _document, { kind, point }) {
+        if (kind === 'parent-index') return { index: 0 };
+        return { x: point.x + 10, y: point.y + 20 };
       },
     },
-    { reviewActions: false },
-  );
+    capture: {
+      screenshot({ region, elementRef, pictureId }) {
+        assert.deepEqual(region, { x: 11, y: 22, width: 4, height: 3 });
+        assert.equal(elementRef, undefined);
+        assert.equal(pictureId, undefined);
+        return { regionsMasked: 1, mimeType: 'image/png', data: 'AA==', width: 4, height: 3 };
+      },
+    },
+  });
   // Model a same-origin frame that is already covered by the tab share.
   child.url = `${origin}/frame`;
   assert.equal(state.frames[1], child);
@@ -169,24 +165,20 @@ test('embedded selector screenshots crop a masked viewport and detect a moving f
 test('main document selector screenshots retain element capture', async (t) => {
   const captures = [];
   const probes = [];
-  const { call } = await controllerFixture(
-    t,
-    {
-      browser: {
-        runInPage(tabId, documentId, operation) {
-          probes.push({ tabId, documentId, ...operation });
-          return findReply(operation, 'button', 'Main');
-        },
-      },
-      capture: {
-        screenshot(target) {
-          captures.push(target);
-          return { regionsMasked: 0, mimeType: 'image/png', data: 'AA==', width: 4, height: 3 };
-        },
+  const { call } = await controllerFixture(t, {
+    browser: {
+      runInPage(tabId, documentId, operation) {
+        probes.push({ tabId, documentId, ...operation });
+        return findReply(operation, 'button', 'Main');
       },
     },
-    { reviewActions: false },
-  );
+    capture: {
+      screenshot(target) {
+        captures.push(target);
+        return { regionsMasked: 0, mimeType: 'image/png', data: 'AA==', width: 4, height: 3 };
+      },
+    },
+  });
   const result = await call('browser_screenshot', { selector: '#main' });
   assert.deepEqual(
     probes.map(({ documentId, selector }) => [documentId, selector]),

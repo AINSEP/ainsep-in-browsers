@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { setImmediate } from 'node:timers/promises';
 import { createController } from '../../../../src/core/controller/index.js';
 
 const tabId = 7;
@@ -51,7 +50,6 @@ async function fixture() {
       },
     },
     {
-      reviewActions: true,
       setTimeout(callback, delay) {
         const timer = Symbol('timer');
         timers.set(timer, { callback, delay });
@@ -67,27 +65,14 @@ async function fixture() {
   return { control, call, manageDialog, actionStarted, pageResponse, timers, dialogs, browser };
 }
 
-async function approval(control, description) {
-  for (let attempt = 0; attempt < 50; attempt++) {
-    const [review] = control.stateFor(owner, tab).approvals;
-    if (review) {
-      assert.equal(review.description, description);
-      return review;
-    }
-    await setImmediate();
-  }
-  assert.fail('The action did not request approval.');
-}
-
-test('dialog review bypasses a busy action and an expired decision leaves the dialog pending', async () => {
-  const { control, call, manageDialog, actionStarted, pageResponse, timers, dialogs } = await fixture();
+test('dialog handling bypasses a busy action', async () => {
+  const { call, manageDialog, actionStarted, pageResponse, timers, dialogs } = await fixture();
   const snapshot = await call('browser_snapshot');
   const [{ ref }] = snapshot.frames[0].elements;
   assert.deepEqual(await manageDialog('watch'), { tabId, watching: true });
   await assert.rejects(manageDialog('dismiss'), { message: 'There is no observed dialog in this tab.' });
 
   const click = call('browser_click', { ref });
-  control.finishApproval((await approval(control, 'Click button “Open prompt”')).id, true);
   await actionStarted.promise;
   assert.equal(timers.size, 0);
   await assert.rejects(call('browser_snapshot'), { message: 'This tab already has a tool call in progress.' });
@@ -97,19 +82,7 @@ test('dialog review bypasses a busy action and an expired decision leaves the di
     message: 'Handle the Chrome dialog before using other tools in this tab.',
   });
   assert.deepEqual(await manageDialog('status'), { tabId, watching: true, dialog });
-  const dismiss = assert.rejects(manageDialog('dismiss'), { message: 'Dialog action declined or cancelled.' });
-  const expired = await approval(control, 'Dismiss prompt “Fixture prompt”');
-  const [timer] = timers.values();
-  assert.equal(timer.delay, 100_000);
-  timer.callback();
-  await dismiss;
-  control.finishApproval(expired.id, true);
-  assert.deepEqual(dialogs.responses, []);
-  assert.deepEqual(control.stateFor(owner, tab).approvals, []);
-  assert.equal(timers.size, 0);
-
   const accept = manageDialog('accept', 'Fixture reply');
-  control.finishApproval((await approval(control, 'Accept prompt “Fixture prompt” with “Fixture reply”')).id, true);
   assert.deepEqual(await accept, { tabId, handled: true });
   assert.deepEqual(dialogs.responses, [[tabId, dialog.id, { accept: true, input: 'Fixture reply' }]]);
   assert.deepEqual(await click, {
@@ -126,7 +99,7 @@ test('dialog review bypasses a busy action and an expired decision leaves the di
 });
 
 test('an embedded action rejects a dialog observed during point mapping', async () => {
-  const { control, call, manageDialog, dialogs, browser } = await fixture();
+  const { call, manageDialog, dialogs, browser } = await fixture();
   const [root] = await browser.frames();
   const childOrigin = 'https://embedded.test';
   const child = {
@@ -166,7 +139,6 @@ test('an embedded action rejects a dialog observed during point mapping', async 
   const rejected = assert.rejects(call('browser_click', { ref }), {
     message: 'Handle the Chrome dialog before using other tools in this tab.',
   });
-  control.finishApproval((await approval(control, 'Click button “Open prompt”')).id, true);
   await rejected;
   assert.equal(dialogs.observed, dialog);
   assert.deepEqual(

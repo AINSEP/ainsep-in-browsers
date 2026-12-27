@@ -37,11 +37,7 @@ async function leavingFixture(t, { watchable = true } = {}) {
     reload: t.mock.fn(async () => {}),
     closeTab: t.mock.fn(async () => {}),
   };
-  const env = await controllerFixture(
-    t,
-    { dialogs, browser },
-    { reviewActions: false, onOperation: (entry) => operations.push(entry) },
-  );
+  const env = await controllerFixture(t, { dialogs, browser }, { onOperation: (entry) => operations.push(entry) });
   return { ...env, dialogs, opening, opened, ended, watched, operations };
 }
 
@@ -154,7 +150,7 @@ test('departure without prompt access reports pending and keeps the tab shared',
   const observed = new Promise(() => {});
   const close = t.mock.fn();
   const browser = { closeTab: async () => {}, watchDeparture: () => ({ observed, close }) };
-  const env = await controllerFixture(t, { browser }, { reviewActions: false });
+  const env = await controllerFixture(t, { browser });
   const action = env.call('browser_tab', { action: 'close' });
   await setImmediate();
   for (const expire of promptTimers(env)) expire();
@@ -180,7 +176,7 @@ test('departure observation ends on commit, browser rejection, and cancellation'
         return { observed: arrived.promise, close };
       },
     };
-    const env = await controllerFixture(t, { browser }, { reviewActions: false });
+    const env = await controllerFixture(t, { browser });
     const action = env.call('browser_navigate', { url: destination }, abort.signal);
     if (outcome === 'committed') assert.deepEqual(await action, accepted);
     else {
