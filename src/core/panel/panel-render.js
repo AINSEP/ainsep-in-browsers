@@ -29,6 +29,7 @@ export function readElements($) {
     outline: $('page-outline'),
     chatShare: $('chat-share'),
     requests: $('requests'),
+    reviews: $('reviews'),
     activity: $('activity'),
     notice: $('notice'),
     connect: $('connect'),
@@ -84,6 +85,42 @@ function renderShareRequests(active, requests, { $, button, elements, share }) {
     $('chat-share-requests').replaceChildren(...choices());
   }
   $('add-tab').disabled = !active || (elements.chatShare.disabled && !requests.length);
+}
+
+function approvalCard({ id, label, origin, description }, { button, document, review }) {
+  const block = document.createElement('article');
+  block.className = 'review';
+  block.dataset.focusItem = id;
+  const heading = document.createElement('h2');
+  heading.textContent = description;
+  const details = document.createElement('p');
+  details.className = 'secondary';
+  details.textContent = `${label} · ${origin}`;
+  const actions = document.createElement('div');
+  actions.className = 'actions';
+  const allow = button(t('reviewAllow'), () => review(id, true), { className: 'primary', icon: 'check' });
+  const decline = button(t('reviewDecline'), () => review(id, false), { icon: 'close' });
+  allow.dataset.focusControl = 'allow';
+  decline.dataset.focusControl = 'decline';
+  actions.append(allow, decline);
+  block.append(heading, details, actions);
+  return block;
+}
+
+function renderApprovals(approvals, controls) {
+  const { document, elements } = controls;
+  const list = elements.reviews;
+  if (
+    !changed(
+      list,
+      approvals.map(({ id }) => id),
+    )
+  )
+    return;
+  const restore = rememberCardFocus(list, document.querySelector('.main-tabs [aria-selected="true"]'));
+  list.replaceChildren(...approvals.map((approval) => approvalCard(approval, controls)));
+  list.hidden = approvals.length === 0;
+  restore();
 }
 
 const handoffTitles = new Map(
@@ -310,7 +347,7 @@ export function renderStatus(next, { $, document, elements }) {
 }
 
 export function renderTab(next, controls) {
-  const { active, panel, paused, requests, handoffs = [] } = next;
+  const { active, panel, paused, requests, approvals, handoffs = [] } = next;
   const { $, elements, screenshot, snapshotTab } = controls;
   const own = Boolean(active?.owner && active.owner === panel);
   renderActiveHeading(elements, active, { paused, own });
@@ -321,5 +358,6 @@ export function renderTab(next, controls) {
   $('take-over').hidden = !active?.owner || handoffs.some(({ tabId }) => tabId === active.id);
   if (!own || !matchesSnapshot(active, snapshotTab)) elements.outline.hidden = true;
   renderShareRequests(active, requests, controls);
+  renderApprovals(approvals, controls);
   renderHandoffs(next, controls);
 }

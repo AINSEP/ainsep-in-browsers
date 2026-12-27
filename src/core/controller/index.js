@@ -1,6 +1,7 @@
 import { validateCall as validateCommonCall } from '../../protocol/tools.js';
 import { createArtifacts } from '../file-export.js';
 import { setFollow, setGroupName } from './agent-glow.js';
+import { finishApproval, watchApprovals } from './approvals.js';
 import { callFromSession } from './dispatch.js';
 import { pageLoadFailed } from './load-failures.js';
 import { popupOpened, tabClosed } from './popups.js';
@@ -43,6 +44,8 @@ export function createController(ports, options = {}) {
     newGrantId: options.newGrantId ?? (() => crypto.randomUUID()),
     clients: new Map(),
     requests: new Map(),
+    approvals: new Map(),
+    approvalWatchers: new Set(),
     busy: new Set(),
     iconWatchers: new Set(),
     clickNavigations: new Map(),
@@ -124,6 +127,8 @@ function bindController(context) {
     frameChanged: frameChanged.bind(null, context),
     pageLoadFailed: pageLoadFailed.bind(null, context),
     stateFor: stateFor.bind(null, context),
+    finishApproval: finishApproval.bind(null, context),
+    watchApprovals: watchApprovals.bind(null, context),
     attachFiles: (tabId, origin, files) => attachFiles(context, tabId, { origin, files }),
     grantScope: grantScope.bind(null, context),
     visualScope: visualScope.bind(null, context),

@@ -136,7 +136,7 @@ function notice(error = '') {
 const enableAlerts = () => preferences.enableAlerts();
 
 function syncTaskPrompts() {
-  $('task-prompts').hidden = [$('share-request'), $('handoffs')].every((section) => section.hidden);
+  $('task-prompts').hidden = [$('share-request'), elements.reviews, $('handoffs')].every((section) => section.hidden);
 }
 
 function button(label, handler, options = {}) {
@@ -164,6 +164,7 @@ function render(next) {
     snapshotTab,
     button,
     share,
+    review,
     send,
     notice,
     enableAlerts,
@@ -219,6 +220,7 @@ async function refreshState() {
         active: undefined,
         workflows: undefined,
         requests: [],
+        approvals: [],
         handoffs: [],
         agents: [],
         running: {},
@@ -250,6 +252,10 @@ async function share(owner) {
   } catch (error) {
     notice(error);
   }
+}
+
+function review(approvalId, allow) {
+  send('review', { approvalId, allow }).catch(notice);
 }
 
 function renderTaskButton() {

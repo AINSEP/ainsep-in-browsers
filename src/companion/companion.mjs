@@ -88,6 +88,23 @@ function armDeadline(id, remaining, bridge) {
     : setTimer(() => expireCall(id, bridge), remaining);
 }
 
+// A human handoff may take longer than the ordinary browser tool deadline, so it has none.
+function callBudget(name, args) {
+  if (name === 'browser_handoff' && args.action === 'wait') return Infinity;
+  // Leave room for every requested wait before applying the stalled-companion deadline.
+  return callWorkUnits(name, args) * callWorkUnitMs + requestedDuration(name, args);
+}
+
+// No call can stall while a card waits for the person. Each gets its full time again afterwards.
+function holdDeadlines({ waiting }, bridge) {
+  for (const [id, call] of bridge.pending) {
+    if (call.budget === Infinity) continue;
+    bridge.clearTimer(call.timer);
+    call.deadline = waiting ? Infinity : bridge.now() + call.budget;
+    if (!waiting) armDeadline(id, call.budget, bridge);
+  }
+}
+
 function acceptCall({ requestId, name, args }, client, bridge) {
   const { now, pending, post } = bridge;
   const id = randomUUID();
@@ -97,14 +114,11 @@ function acceptCall({ requestId, name, args }, client, bridge) {
     response(client.connection, { id: requestId, error: 'The browser request exceeds the companion message size limit.' });
     return;
   }
-  // Leave room for every requested wait before applying the stalled-companion deadline.
-  const budget = callWorkUnits(name, args) * callWorkUnitMs + requestedDuration(name, args);
-  const call = { requestId, client, name, args, deadline: now() + budget, entries: [] };
+  const budget = callBudget(name, args);
+  const call = { requestId, client, name, args, budget, deadline: now() + budget, entries: [] };
   pending.set(id, call);
   client.requests.set(requestId, id);
-  // A human handoff may take longer than the ordinary browser tool deadline.
-  if (name === 'browser_handoff' && args.action === 'wait') call.deadline = Infinity;
-  else armDeadline(id, budget, bridge);
+  if (budget !== Infinity) armDeadline(id, budget, bridge);
   if (name === 'browser_upload' && args.paths) void forwardUpload(message, call, bridge);
   else post(message);
 }
@@ -307,6 +321,7 @@ function receiveNativeMessage(message, context) {
   if (message?.type === 'ready') return receiveReady(message, context);
   if (sessionClosures.has(message?.type)) closeClient(clients, message, bridge);
   if (message?.type === 'result' || message?.type === 'checkpoint') receiveNativeReply(message, bridge);
+  if (message?.type === 'approvals') holdDeadlines(message, bridge);
 }
 
 function receiveNativeTraffic(message, context) {

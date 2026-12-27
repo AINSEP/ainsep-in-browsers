@@ -33,7 +33,7 @@ function keyboardVerifier(browser, scope) {
     const { sensitive, editable } = await browser.runInPage(scope.tabId, documentId, {
       kind: 'focus-sensitive',
       origin,
-      ...(key === 'Enter' && { key }),
+      ...((key === 'Enter' || key === 'Space') && { key }),
     });
     if (sensitive && key !== 'Enter') throw new Error('Complete this sensitive action manually.');
     if (!key && editable === false) throw new Error('Focus a writable text field before inserting text.');

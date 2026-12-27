@@ -142,6 +142,9 @@ const commands = {
     checkActiveTab(await browser.activeTab(request.windowId), request);
     controller.release(request.tabId);
   },
+  review: ({ approvalId, allow }, { controller }) => {
+    controller.finishApproval(approvalId, allow === true);
+  },
   'take-over': async (request, { browser, controller }) => {
     checkActiveTab(await browser.activeTab(request.windowId), request);
     return controller.takeOver(request.tabId);

@@ -1,6 +1,6 @@
 # Browser capability and gap inventory
 
-This audit covers the 0.7.0 protocol at bridge 22. It uses the MCP catalogues, production entry points, fixture assertions and CI configuration. **Available** means the shipped entry point exposes the behavior. **Partial** marks a concrete limitation. **Open** means there is no dedicated interface for the capability. Historical runs and unchecked behavior are recorded separately.
+This audit covers the 0.7.0 protocol at bridge 23. It uses the MCP catalogues, production entry points, fixture assertions and CI configuration. **Available** means the shipped entry point exposes the behavior. **Partial** marks a concrete limitation. **Open** means there is no dedicated interface for the capability. Historical runs and unchecked behavior are recorded separately.
 
 ## Current coverage
 

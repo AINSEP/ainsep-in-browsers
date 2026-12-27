@@ -11,6 +11,11 @@ export function operateOnDocument(operation) {
   const splitPattern = /(?:\d[ -]?){13,}|(?:sk-[a-z0-9_-]{12,}|Bearer ?[a-z0-9_.-]{12,})/gi;
   // Require a token boundary for card autocomplete names so ordinary acc-* identifiers stay public.
   const fieldPattern = /(?:password|passcode|one.time.code|verification.code|security.code|card.number|(?:^|[^a-z0-9])cc-\w|cvv|cvc|credit.card|api.key|access.token|private.key|seed.phrase|routing.number|secret|(?:^|[\s_-])(?:otp|ssn)(?:$|[\s_-]))/i;
+  // The card words of fieldPattern. A form that holds one of these pays when it is submitted.
+  const cardPattern = /(?:card.number|(?:^|[^a-z0-9])cc-\w|cvv|cvc|credit.card)/i;
+  // The controller knows a payment or permission target by this prefix (core/controller/approvals.js).
+  const approvalMarker = 'approval-needed:';
+  const pushButtons = 'button, input[type=button], input[type=submit], input[type=reset], input[type=image]';
   // PIN also names ordinary actions such as pinning a tab. Treat it as a credential on value controls.
   const pinPattern = /(?:^|[\s_-])pin(?:$|[\s_-])/i;
   const privateText = 'script, style, noscript, input, textarea, select, [contenteditable]';
@@ -329,6 +334,28 @@ export function operateOnDocument(operation) {
     return Boolean(form?.querySelector('input[type=password], [autocomplete="one-time-code"], [autocomplete^="cc-"]'));
   }
 
+  function submitControl(el) {
+    return el.matches('button, input') && ['submit', 'image'].includes(el.type);
+  }
+
+  // A sign-in button may name the password it submits. It holds no value to type or read, so it stays clickable.
+  function signInSubmit(el) {
+    const form = submitControl(el) && (el.form ?? el.closest('form'));
+    return Boolean(form && form.querySelector('input[type=password], [autocomplete="one-time-code"]'));
+  }
+
+  function cardField(el) {
+    if (!el.matches('input:not([type=submit], [type=button], [type=reset]), select, textarea')) return false;
+    const names = ['autocomplete', 'name', 'id', 'aria-label', 'placeholder'].map((name) => el.getAttribute(name));
+    const labels = [...labelReferences(el), ...ownLabels(el)]
+      .map((label) => labelDetails(label, { allowHidden: true, closed: true }).text);
+    return cardPattern.test([...names, ...labels].join(' '));
+  }
+
+  function holdsCard(form) {
+    return [...(form?.elements ?? [])].some(cardField);
+  }
+
   function linkHref(el) {
     // SVG anchors expose an animated string rather than an HTML URL.
     const href = el?.href;
@@ -469,14 +496,28 @@ export function operateOnDocument(operation) {
     return needsManualAction(clean(parts.join(' '), 240)) || needsManualAction(clean(parts.join(''), 240));
   }
 
+  // manualAction marks a payment or permission target: the person approves it on a card first.
   function actionTarget(el, info = description(el)) {
-    return { ...info, manualAction: needsManualAction(info.label) || manualCaption(el) };
+    // Submitting a form that holds a card field pays, whatever the button says.
+    const paysCard = submitControl(el) && holdsCard(el.form ?? el.closest('form'));
+    return {
+      ...info,
+      sensitive: info.sensitive && !signInSubmit(el),
+      manualAction: needsManualAction(info.label) || manualCaption(el) || paysCard,
+    };
   }
 
-  function actionError(info, allowFileInput = false) {
+  // The controller asks the person about this target, then repeats the operation with its key in `approved`.
+  function approvalError({ manualAction, label, destination }) {
+    if (!manualAction) return;
+    const key = JSON.stringify([label, destination]);
+    if (!operation.approved?.includes(key)) return approvalMarker + key;
+  }
+
+  function actionError(info, allowSensitive = false) {
     if (info.disabled) return 'The element is disabled.';
-    if ((info.sensitive && !allowFileInput) || info.credentialForm) return 'Complete this sensitive action manually.';
-    if (info.manualAction) return 'Complete this action manually.';
+    if (info.sensitive && !allowSensitive) return 'Complete this sensitive action manually.';
+    return approvalError(info);
   }
 
   function insideSensitive(el) {
@@ -689,14 +730,26 @@ export function operateOnDocument(operation) {
     return el;
   }
 
+  // Enter or Space presses a focused button or link. Enter in a field submits its form.
+  function keyPressError(el) {
+    if (keyActivates(el, operation.key)) return approvalError(actionTarget(el));
+    if (operation.key === 'Enter') return formSubmitError(el);
+  }
+
+  function guardedTyping(el) {
+    if (signInSubmit(el)) return false;
+    const form = /** @type {Element & {form?: HTMLFormElement}} */ (el).form ?? closestComposed(el, 'form');
+    return sensitive(el) || (!el.matches(pushButtons) && credentialForm(form));
+  }
+
   function focusSensitive() {
     const el = deepActiveElement();
     if (!el) return { sensitive: false, editable: false };
-    const error = operation.key === 'Enter' && formSubmitError(el);
+    const error = ['Enter', 'Space'].includes(operation.key) && keyPressError(el);
     if (error) return { error };
     // An opaque frame exposes its host as the active element but cannot expose the focused control.
     const editable = el.matches(embeddedFrame) ? null : writable(el) && !disabled(el);
-    return { sensitive: sensitive(el) || credentialForm(/** @type {Element & {form?: HTMLFormElement}} */ (el).form ?? closestComposed(el, 'form')), editable };
+    return { sensitive: guardedTyping(el), editable };
   }
 
   function sameFocusedTarget(info, signature) {
@@ -707,7 +760,7 @@ export function operateOnDocument(operation) {
   function approvedKeyTarget(el, signature) {
     if (!hasFocus(el) || !el.isConnected) return false;
     const info = description(el);
-    return sameFocusedTarget(info, signature) && !actionTarget(el, info).manualAction;
+    return sameFocusedTarget(info, signature) && !approvalError(actionTarget(el, info));
   }
 
   function viewportPart(bounds) {
@@ -2079,7 +2132,7 @@ export function operateOnDocument(operation) {
     if (clickGesture || forAct) {
       return actionError(actionTarget(el, info), forAct && operation.action === 'upload' && el.type === 'file');
     }
-    if (info.disabled || info.sensitive || info.credentialForm) return 'This pointer target requires manual interaction.';
+    if (info.disabled || info.sensitive) return 'This pointer target requires manual interaction.';
   }
 
   function coordinateTargetError(hit) {
@@ -3029,7 +3082,10 @@ export function operateOnDocument(operation) {
     const el = entry?.el;
     if (!el || !visible(el)) return { error: 'The element is no longer visible. Take a fresh snapshot.' };
     const current = description(el);
-    const error = actionError(actionTarget(el, current), operation.action === 'upload' && el.type === 'file');
+    // Enter on a password or code field submits the sign-in form and types nothing.
+    const allowSensitive = operation.action === 'upload'
+      ? el.type === 'file' : operation.action === 'press' && operation.key === 'Enter';
+    const error = actionError(actionTarget(el, current), allowSensitive);
     if (error) return { error };
     return validateAction(el, current, entry);
   }
@@ -3174,12 +3230,10 @@ export function operateOnDocument(operation) {
   function formSubmitError(el) {
     const form = el.form ?? closestComposed(el, 'form');
     if (!form) return;
-    const fields = [...form.elements];
-    if (fields.some((field) => field.matches('input, textarea') && sensitive(field))) {
-      return 'Submit this form manually.';
-    }
-    const submit = fields.find((field) => ['submit', 'image'].includes(field.type));
+    const submit = [...form.elements].find((field) => ['submit', 'image'].includes(field.type));
     if (submit) return actionError(actionTarget(submit));
+    // A form without a button still submits on Enter.
+    return approvalError({ manualAction: holdsCard(form), label: '', destination: form.getAttribute('action') ?? '' });
   }
 
   function verifyNativeKeys(el, current) {

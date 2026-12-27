@@ -1,3 +1,4 @@
+import { waitingForPerson } from './approvals.js';
 import { staleRefError } from '../../protocol/errors.js';
 import { activatesControl } from './click-navigation.js';
 import { clickOutcome, watchActivation } from './click-downloads.js';
@@ -101,6 +102,7 @@ export async function screenshot(context, owner, { input, signal }) {
   const screenshotId = usableScreenshotId(image, { pictureId, expiresAt }, now);
   if (screenshotId)
     rememberPicture(context, state, {
+      tabId,
       image,
       details: { id: screenshotId, documentId, expiresAt, imageBytes, region, elementRef: ref, settings },
     });
@@ -178,13 +180,21 @@ function screenshotReceipt(tabId, image, { fullPage, screenshotId, file, compari
   };
 }
 
-function rememberPicture(context, state, { details, image }) {
+function rememberPicture(context, state, { tabId, details, image }) {
   const { setTimer, now } = context;
   const picture = { ...details, data: image.data, bounds: image.region ?? { x: 0, y: 0, ...image.viewport } };
-  picture.timer = setTimer(() => {
-    if (state.picture === picture) clearPicture(context, state);
-  }, picture.expiresAt - now());
-  picture.timer.unref?.();
+  const expireIn = (delay) => {
+    picture.timer = setTimer(expire, delay);
+    picture.timer.unref?.();
+  };
+  // Time on an approval card extends expiresAt, so a waiting or extended screenshot stays.
+  const expire = () => {
+    if (state.picture !== picture) return;
+    if (waitingForPerson(context, tabId)) expireIn(screenshotLifetimeMs);
+    else if (now() < picture.expiresAt) expireIn(picture.expiresAt - now());
+    else clearPicture(context, state);
+  };
+  expireIn(picture.expiresAt - now());
   state.picture = picture;
 }
 

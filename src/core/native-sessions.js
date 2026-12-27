@@ -15,6 +15,18 @@ function checkpointPoster(channel, message, { signal, isCurrent, channelLost }) 
   };
 }
 
+// The companion holds its call deadlines while a card waits for the person. Returns the unsubscribe.
+function approvalPoster(channel, message, { controller, isCurrent, channelLost }) {
+  return controller.watchApprovals?.((waiting) => {
+    if (!isCurrent(channel)) return;
+    try {
+      channel.post({ type: 'approvals', owner: message.owner, waiting });
+    } catch {
+      channelLost(channel);
+    }
+  });
+}
+
 export function createNativeSessions({ capabilities, controller, isCurrent, lost }, timers = {}) {
   const channelLost = (channel) => {
     if (isCurrent(channel)) lost();
@@ -167,6 +179,7 @@ async function runCall(channel, message, context) {
   calls.set(message.id, entry);
   const { signal } = call;
   const checkpoint = checkpointPoster(channel, message, { signal, isCurrent, channelLost });
+  const unwatch = approvalPoster(channel, message, context);
   let reply;
   try {
     const upload = uploads.take(message.id, message.owner);
@@ -180,6 +193,7 @@ async function runCall(channel, message, context) {
   } catch (error) {
     reply = toolErrorFields(error);
   }
+  unwatch?.();
   if (calls.get(message.id) !== entry) return;
   calls.delete(message.id);
   const transition = transitions.get(message.id);

@@ -1,3 +1,4 @@
+import { waitingForPerson } from './approvals.js';
 import { BrowserToolError, toolErrorFields, toolFailures } from '../../protocol/errors.js';
 import { maxMessageBytes } from '../../protocol/tools.js';
 import { maxCompoundReceiptBytes } from '../../protocol/limits.js';
@@ -213,7 +214,8 @@ async function fillField(context, owner, { field, main, refs, signal }) {
     signal?.throwIfAborted();
     const documentId = entry?.documentId ?? scope.documentId;
     const write = writeField(context, { tabId, documentId, scope, field, progress });
-    return await answeredWrite(context, { write, opening, signal });
+    const waiting = () => waitingForPerson(context, tabId);
+    return await answeredWrite(context, { write, opening, signal, waiting });
   } catch (error) {
     return fieldFailure(error, { state: context.tabs.get(tabId), signal, dispatched: progress.dispatched });
   } finally {
@@ -276,10 +278,15 @@ function dialogInterruption(opening) {
 }
 
 /** Returns the write's result, or fails once a dialog, a cancelled call or a silent page interrupts it. */
-async function answeredWrite({ setTimer, clearTimer }, { write, opening, signal }) {
+async function answeredWrite({ setTimer, clearTimer }, { write, opening, signal, waiting }) {
   const { promise: interrupted, reject } = Promise.withResolvers();
   const cancel = () => reject(signal.reason);
-  const timer = setTimer(() => reject(stalledWrite()), fillResponseMs);
+  // A field that waits on an approval card has not stalled.
+  const expire = () => {
+    if (waiting()) timer = setTimer(expire, fillResponseMs);
+    else reject(stalledWrite());
+  };
+  let timer = setTimer(expire, fillResponseMs);
   signal?.addEventListener('abort', cancel, { once: true });
   try {
     return await Promise.race([write, interrupted, ...(opening ? [dialogInterruption(opening)] : [])]);

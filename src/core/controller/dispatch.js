@@ -1,3 +1,4 @@
+import { approvalScope } from './approvals.js';
 import { assertNoPointerHold } from './pointer-session.js';
 import { fetchPage, siteTools } from './page-requests.js';
 import { dismiss } from './dismiss.js';
@@ -392,6 +393,10 @@ function claimTab({ dialogs, busy }, input) {
 }
 
 function dispatchTabTool(context, owner, request) {
+  return routeTabTool(approvalScope(context, owner, request), owner, request);
+}
+
+function routeTabTool(context, owner, request) {
   const { name, input } = request;
   if (name === 'browser_type' && input.enter) return typeAndEnter(context, owner, request);
   if (name === 'browser_press' && input.native) return pressNative(context, owner, request);

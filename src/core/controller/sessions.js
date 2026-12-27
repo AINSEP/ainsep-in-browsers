@@ -6,6 +6,7 @@ import { clearAgentActivity, syncAgentGlow, withAgentGlowActivity } from './agen
 import { agentFeed, assignAgentColor } from './agent-steps.js';
 import { authState, shouldResumeHandoff, waitForHandoff } from './handoff.js';
 import { noticeClickNavigation } from './click-navigation.js';
+import { cancelOwnerApprovals, cancelTabApprovals } from './approvals.js';
 import { createTabFeatures, pointerHoldDisposer } from './tab-features.js';
 import { endSession } from './session-keys.js';
 
@@ -52,6 +53,7 @@ export function release(context, tabId, { announce = false } = {}) {
   state.handoffWait?.resolve(false);
   clearPicture(context, state);
   onInvalidated(tabId, 'released');
+  cancelTabApprovals(context, tabId);
   if (announce) record(context, 'activityTabReleased', { origin: state.origin });
   else onChange();
 }
@@ -137,6 +139,7 @@ export async function setTaskPaused(context, owner, paused) {
 
 async function pauseTask(context, owner) {
   context.taskPauses.set(owner, new AbortController());
+  cancelOwnerApprovals(context, owner);
   const owned = [...context.tabs.values()].filter((tab) => tab.owner === owner);
   await Promise.all(owned.map((tab) => pointerHoldDisposer(tab)?.()));
 }
@@ -393,6 +396,7 @@ export function tabChanged(context, tabId, change) {
   state.refs = new Map();
   clearPicture(context, state);
   onInvalidated(tabId, 'navigating');
+  cancelTabApprovals(context, tabId);
   onChange();
 }
 
@@ -514,6 +518,7 @@ export async function handoff(context, owner, { tabId, action, reason, instructi
 }
 
 export function takeOver(context, tabId) {
+  cancelTabApprovals(context, tabId);
   const owner = context.tabs.get(tabId)?.owner;
   return handoff(context, owner, {
     tabId,
@@ -556,7 +561,7 @@ export async function completeHandoffAfterNavigation(context, { tabId, frameId, 
 }
 
 export function stateFor(context, panel, active) {
-  const { tabs, clients, requests, activity } = context;
+  const { tabs, clients, requests, approvals, activity } = context;
   const url = webUrl(active?.url);
   const share = tabs.get(active?.id);
   return {
@@ -574,6 +579,7 @@ export function stateFor(context, panel, active) {
       attachments: [...(share?.files.values() ?? [])].map(({ name }) => name),
     },
     requests: [...requests].map(([id, label]) => ({ id, label })),
+    approvals: [...approvals].map(([id, { description, origin, label }]) => ({ id, description, origin, label })),
     agents: agentFeed(context),
     handoffs: [...tabs.values()].flatMap((tab) => (tab.handoff ? [tab.handoff] : [])),
   };

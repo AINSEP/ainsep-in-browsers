@@ -485,6 +485,7 @@ textarea {
 }
 .toasts,
 #task-prompts,
+#reviews,
 #handoffs {
   display: grid;
   gap: var(--ainsep-space-2);
