@@ -1,4 +1,5 @@
-// The browser itself keeps extensions out of its own pages and refuses to navigate them to script URLs.
+// The browser itself keeps extensions out of its own pages and other extensions, and refuses to navigate them to
+// script URLs. This extension's own pages hold the person's switches and approval cards, so agents stay out of them.
 const browserSchemes = new Set([
   'chrome:',
   'chrome-untrusted:',
@@ -9,6 +10,8 @@ const browserSchemes = new Set([
   'view-source:',
   'resource:',
   'javascript:',
+  'chrome-extension:',
+  'moz-extension:',
 ]);
 const storeHosts = new Set(['chromewebstore.google.com', 'addons.mozilla.org']);
 
