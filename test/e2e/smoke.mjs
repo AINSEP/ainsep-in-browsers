@@ -278,19 +278,29 @@ async function clickFixtureButton(page, selector) {
   await page.command('Input.dispatchMouseEvent', { type: 'mouseReleased', ...point, button: 'left', clickCount: 1 });
 }
 
-async function verifyManualCaption({ run, page, ref }) {
+// The test answers payment cards itself, as the person would in the sidebar.
+async function answerCard(request, pending, allow) {
+  const card = await retry(async () => (await request('state')).result.approvals[0], 'the approval card');
+  await request('review', { approvalId: card.id, allow });
+  return pending;
+}
+
+async function verifyPaymentCaption({ request, run, page, ref }) {
   const selector = "document.querySelector('#review-order')";
-  const message = /Complete this action manually/;
-  assert.match((await run('browser_click', { ref })).error, message);
-  assert.match((await run('browser_click', { ref, gesture: 'click' })).error, message);
+  const declined = /The person declined this action/;
+  for (const args of [{ ref }, { ref, gesture: 'click' }])
+    assert.match((await answerCard(request, run('browser_click', args), false)).error, declined);
   assert.equal(await page(`${selector}.dataset.clicked`), undefined);
 
   await page(`${selector}.textContent = 'View details'`);
   assert.equal((await run('browser_click', { ref })).result.dispatched, true);
   await page(`delete ${selector}.dataset.clicked`);
   await page(`${selector}.textContent = 'Place order'`);
-  assert.match((await run('browser_click', { ref })).error, message);
-  assert.equal(await page(`${selector}.dataset.clicked`), undefined);
+  // The fixture button only marks itself, so approving spends nothing.
+  const approved = await answerCard(request, run('browser_click', { ref }), true);
+  assert.equal(approved.result?.dispatched, true, approved.error);
+  assert.equal(await page(`${selector}.dataset.clicked`), 'yes');
+  await page(`delete ${selector}.dataset.clicked`);
 }
 
 async function screenshotPixels(panel, capture, points) {
@@ -478,7 +488,7 @@ try {
   }
   const latest = (await run('browser_snapshot')).result.frames[0].elements;
   const lookup = (label) => latest.find((element) => element.label === label).ref;
-  await verifyManualCaption({ run, page, ref: lookup('Review order') });
+  await verifyPaymentCaption({ request, run, page, ref: lookup('Review order') });
   const preference = await run('browser_element', { ref: lookup('Use saved preference') });
   assert.equal(preference.result?.element.checked, false, preference.error);
   assert.equal((await toolResult(run('browser_check', { ref: lookup('Use saved preference'), checked: true }))).checked, true);
