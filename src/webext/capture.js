@@ -366,11 +366,7 @@ function capturePageDetails(before, { fullPage, initialPicture, finalPicture }) 
   };
 }
 
-export function maskCapture(
-  api,
-  { tabId, origin, pictureId, elementRef },
-  { currentDocument, captureId, currentOrigin = origin },
-) {
+export function maskCapture(api, { tabId, pictureId, elementRef }, { currentDocument, captureId, currentOrigin }) {
   return (phase) =>
     maskRegions(
       api,

@@ -146,7 +146,7 @@ const storageLists = { optional: ['frameId', 'cursor', 'limit'] };
 const cookieEntry = { optional: ['frameId', 'key', 'cookieId'] };
 const webStorageEntry = { optional: ['frameId'], required: ['key'] };
 // A stored value can be longer than one reply, so reading one accepts a text page.
-const storageRead = ({ optional = [], ...rule }) => ({ ...rule, optional: [...optional, 'offset', 'maxChars'] });
+const storageRead = ({ optional, ...rule }) => ({ ...rule, optional: [...optional, 'offset', 'maxChars'] });
 
 const storageActions = {
   cookies: {

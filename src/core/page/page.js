@@ -260,7 +260,7 @@ export function operateOnDocument(operation) {
   }
 
   function showsKey(value) {
-    const text = String(value ?? '').trim();
+    const text = String(value).trim();
     return shownKey.test(text) || Boolean(text.match(textPattern));
   }
 
@@ -2339,10 +2339,8 @@ export function operateOnDocument(operation) {
         target ??= info;
       }
     }
-    const info = target ?? actionTarget(hit);
-    const error = actionError(info);
-    if (error) return { error };
-    return info;
+    // targetAtPoint already checked the hit element, and the loop checked any control around it.
+    return target ?? actionTarget(hit);
   }
 
   function picturePoint() {

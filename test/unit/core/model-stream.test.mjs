@@ -58,7 +58,8 @@ test('chat completion chunks are joined into one message', () => {
       call({ index: 0, id: '', function: { name: '', arguments: '{}' } }),
       call({ index: 1, id: 'two', function: { name: 'second' }, extra_content: { signature: 's' } }),
       { choices: [], usage: {} },
-      choice({}, 'tool_calls'),
+      // The last chunk of some providers has no delta at all.
+      { choices: [{ finish_reason: 'tool_calls' }] },
     ),
   );
   assert.deepEqual(reply.choices[0].message, {

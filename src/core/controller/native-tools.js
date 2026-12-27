@@ -52,7 +52,7 @@ export async function pressNative(context, owner, { input, signal }) {
       prepare: () => probe('key-focus'),
       verify: () => probe('key-verify'),
     });
-    record(context, 'activityNativeKey', { origin: entry.site ?? main.origin });
+    record(context, 'activityNativeKey', { origin: entry.site });
     const receipt = await clickOutcome(result, activation);
     // Trusted Enter and Space reach the page recorder as the clicks they cause.
     if (!['Enter', 'Space'].includes(key))
