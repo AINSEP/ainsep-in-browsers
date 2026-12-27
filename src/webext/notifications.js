@@ -13,7 +13,8 @@ export async function openAlertSidebar(api, { windowId, open }) {
     const url = api.runtime.getURL('platform/panel.html');
     const [existing] = await api.tabs.query({ windowId: window.id, url });
     if (existing) await api.tabs.update(existing.id, { active: true });
-    else await api.tabs.create({ windowId: window.id, url });
+    // A private window cannot hold an extension page, so the view then gets a normal window.
+    else await api.tabs.create({ windowId: window.id, url }).catch(() => api.windows.create({ url }));
   }
 }
 

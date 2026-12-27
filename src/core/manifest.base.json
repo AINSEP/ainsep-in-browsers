@@ -40,6 +40,5 @@
     "32": "core/icons/32.png",
     "48": "core/icons/48.png",
     "128": "core/icons/128.png"
-  },
-  "incognito": "not_allowed"
+  }
 }
