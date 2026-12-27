@@ -1,7 +1,6 @@
 import { BrowserToolError, staleRefError, toolFailures } from '../../protocol/errors.js';
-import { safeUrl, webUrl } from '../urls.js';
+import { webUrl } from '../urls.js';
 import { clickOutcome, watchActivation } from './click-downloads.js';
-import { ask } from './approvals.js';
 import { leavePage } from './leaving.js';
 import { forgetLoadFailure } from './load-failures.js';
 import { assertNoObservedDialog, documentScope, frameScope, mapPoint } from './scopes.js';
@@ -42,17 +41,14 @@ export async function act(context, owner, toolCall) {
   const { tabId, ref } = args;
   const { state, url } = await getShared(context, owner, tabId);
   const resolved = await resolveAction(context, owner, { state, toolCall });
-  const { entry, action, files, preview } = resolved;
+  const { entry, action, files } = resolved;
   const frame = entry.embedded ? await frameScope(context, owner, { tabId, target: entry }) : undefined;
   const request = actionRequest(resolved, ref, args);
   const target = await browser.runInPage(tabId, entry.documentId, { ...request, kind: 'inspect' });
   if (args.chooser && !nativeInput?.upload)
     throw new Error('This browser cannot attach files through a page control. Upload to the file input directly.');
-  const description = describeAction(resolved, target, args);
-  if (!(await ask(context, { owner, tabId, origin: entry.site, description, preview, signal })))
-    throw new Error('Action declined, cancelled, or timed out.');
   const current = await getShared(context, owner, tabId);
-  checkApprovedAction(current, state, { ...resolved, signal });
+  checkCurrentAction(current, state, { ...resolved, signal });
   if (args.chooser) return chooserUpload(context, owner, { tabId, ref, entry, target, files, signal });
   let requireLocalPoint;
   if (frame) {
@@ -115,7 +111,7 @@ async function dispatchPress(context, { tabId, entry, action, target, signal, re
 
 /**
  * @typedef {{name: string, mimeType: string, data: string}} ActionFile
- * @typedef {{refs: Map<string, ActionReference>, entry: ActionReference, action: string, files?: ActionFile[], preview?: string, verifyFiles?: () => boolean}} ResolvedAction
+ * @typedef {{refs: Map<string, ActionReference>, entry: ActionReference, action: string, files?: ActionFile[], verifyFiles?: () => boolean}} ResolvedAction
  * @typedef {{origin: string, site: string, documentId: string, embedded?: boolean}} ActionReference
  */
 
@@ -151,7 +147,7 @@ function actionRequest({ entry, action, files }, ref, args) {
   return request;
 }
 
-function checkApprovedAction(
+function checkCurrentAction(
   current,
   state,
   /** @type {Pick<ResolvedAction, 'refs' | 'verifyFiles'> & {signal?: AbortSignal}} */ { refs, verifyFiles, signal },
@@ -160,7 +156,7 @@ function checkApprovedAction(
   if (current.state !== state || state.refs !== refs)
     throw new BrowserToolError('The page or session changed before the action.', toolFailures.navigation);
   if (verifyFiles && !verifyFiles()) {
-    throw new Error('The attachments changed while approval was pending.');
+    throw new Error('The attachments changed before the action.');
   }
 }
 
@@ -173,33 +169,6 @@ function embeddedActionRequest(request, target) {
     forAct: true,
     reveal: true,
   };
-}
-
-/** @param {Pick<ResolvedAction, 'action' | 'files'>} resolved */
-function describeAction({ action, files }, target, args) {
-  const element = `${target.role} “${target.label}”`;
-  return {
-    type: () => describeTyping(args, element),
-    select: () => describeSelection(args, element),
-    upload: () =>
-      `${args.drop ? 'Drop' : 'Attach'} ${files.map(({ name }) => name).join(', ')} ${args.drop ? 'on' : 'to'} ${element}`,
-    click: () => `Click ${element}`,
-    press: () => `Press ${args.key} on ${element}`,
-    check: () => `${args.checked ? 'Check' : 'Uncheck'} ${element}`,
-  }[action]();
-}
-
-// Long text would push the rest of the request out of view.
-const typedPreviewChars = 180;
-
-function describeTyping({ text, append }, element) {
-  const preview = `“${text.slice(0, typedPreviewChars)}${text.length > typedPreviewChars ? '…' : ''}”`;
-  return append ? `Add ${preview} to the end of ${element}` : `Replace text in ${element} with ${preview}`;
-}
-
-function describeSelection({ date, label = date, labels = [label] }, element) {
-  if (!labels.length) return `Clear the selection in ${element}`;
-  return `Select ${labels.map((name) => `“${name}”`).join(', ')} in ${element}`;
 }
 
 function raceDialog(dispatch, opening) {
@@ -266,9 +235,6 @@ export async function navigate(context, owner, { input: { tabId, url: destinatio
   const { state, url } = await getSharedForNavigation(context, owner, tabId);
   const next = webUrl(destination);
   if (!next) throw new Error('Navigation needs an HTTP(S) web page.');
-  const description = `Open ${safeUrl(next.href)}`;
-  if (!(await ask(context, { owner, tabId, origin: state.origin, description, signal })))
-    throw new Error('Navigation declined, cancelled, or timed out.');
   const leave = async () => {
     const current = await getSharedForNavigation(context, owner, tabId);
     signal?.throwIfAborted();
@@ -299,17 +265,6 @@ export async function scroll(context, owner, { input: { tabId, direction, pixels
   const target = reference?.documentId ?? documentId;
   const input = { origin, ref, direction, pixels };
   const { label } = await browser.runInPage(tabId, target, { ...input, kind: 'scroll-inspect' });
-  if (
-    !(await ask(context, {
-      owner,
-      tabId,
-      origin: site,
-      description: direction ? `Scroll ${label} ${direction} by ${pixels} pixels` : `Scroll to an element ${label}`,
-      signal,
-    }))
-  ) {
-    throw new Error('Scrolling declined, cancelled, or timed out.');
-  }
   await check();
   signal?.throwIfAborted();
   const result = await browser.runInPage(tabId, target, { ...input, kind: 'scroll', label });
@@ -328,10 +283,7 @@ const historyMethods = { back: 'goBack', forward: 'goForward', reload: 'reload' 
 
 export async function history(context, owner, { input: { tabId, direction }, signal }) {
   const { browser } = context;
-  const { origin, href, check } = await documentScope(context, owner, tabId);
-  const description = direction === 'reload' ? `Reload ${safeUrl(href)}` : `Go ${direction} from ${safeUrl(href)}`;
-  if (!(await ask(context, { owner, tabId, origin, description, signal })))
-    throw new Error('Navigation declined, cancelled, or timed out.');
+  const { origin, check } = await documentScope(context, owner, tabId);
   const leave = async () => {
     await check();
     signal?.throwIfAborted();
@@ -349,9 +301,7 @@ export async function changeTab(context, owner, { input: { tabId, action, url: d
   const { browser, tabs } = context;
   const { state, url, tab } = await getShared(context, owner, tabId);
   const refs = state.refs;
-  const { next, description } = prepareTabChange(action, url, destination);
-  if (!(await ask(context, { owner, tabId, origin: url.origin, description, signal })))
-    throw new Error('Tab action declined or cancelled.');
+  const next = action === 'open' ? newTabUrl(destination) : undefined;
   const current = await getShared(context, owner, tabId);
   checkTabChange(current, { state, url }, signal);
   if (action === 'close') {
@@ -383,13 +333,10 @@ async function closeSharedTab(context, owner, { tabId, state, url, signal }) {
   return { tabId, disposed: true };
 }
 
-function prepareTabChange(action, url, destination) {
-  if (action !== 'open') {
-    return { description: `${action === 'focus' ? 'Focus' : 'Close'} the shared tab at ${safeUrl(url.href)}` };
-  }
+function newTabUrl(destination) {
   const next = webUrl(destination);
   if (!next) throw new Error('New tabs must open an HTTP(S) web page.');
-  return { next, description: `Open ${safeUrl(next.href)} in an AINSEP tab` };
+  return next;
 }
 
 function checkTabChange(current, { state, url }, signal) {

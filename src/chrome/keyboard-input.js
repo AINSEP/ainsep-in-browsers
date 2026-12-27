@@ -141,7 +141,7 @@ export async function pressKeys(api, { keys, repeat, verify, ...options }) {
       };
     }
     const received = completed === 1 ? 'key press' : `${completed} key presses`;
-    return { dispatched: true, observed: `Chrome received the approved ${received}. Check the page for its result.` };
+    return { dispatched: true, observed: `Chrome received the ${received}. Check the page for its result.` };
   });
 }
 

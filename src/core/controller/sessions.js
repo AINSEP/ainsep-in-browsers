@@ -6,7 +6,6 @@ import { clearAgentActivity, syncAgentGlow, withAgentGlowActivity } from './agen
 import { agentFeed, assignAgentColor } from './agent-steps.js';
 import { authState, shouldResumeHandoff, waitForHandoff } from './handoff.js';
 import { noticeClickNavigation } from './click-navigation.js';
-import { cancelTabApprovals } from './approvals.js';
 import { createTabFeatures, pointerHoldDisposer } from './tab-features.js';
 import { endSession } from './session-keys.js';
 
@@ -53,7 +52,6 @@ export function release(context, tabId, { announce = false } = {}) {
   state.handoffWait?.resolve(false);
   clearPicture(context, state);
   onInvalidated(tabId, 'released');
-  cancelTabApprovals(context, tabId);
   if (announce) record(context, 'activityTabReleased', { origin: state.origin });
   else onChange();
 }
@@ -327,7 +325,7 @@ function saveShare(context, current, { tabId, owner, origin }) {
     documentAbort: new AbortController(),
     // Lasts until the document is replaced. documentAbort also ends when a load starts, which a leave prompt can still stop.
     pageAbort: new AbortController(),
-    logReadingApproved: false,
+    logReadingStarted: false,
     network: observeTabNetwork(context.browser, tabId),
   });
 }
@@ -394,7 +392,6 @@ export function tabChanged(context, tabId, change) {
   state.refs = new Map();
   clearPicture(context, state);
   onInvalidated(tabId, 'navigating');
-  cancelTabApprovals(context, tabId);
   onChange();
 }
 
@@ -558,7 +555,7 @@ export async function completeHandoffAfterNavigation(context, { tabId, frameId, 
 }
 
 export function stateFor(context, panel, active) {
-  const { tabs, clients, requests, approvals, activity } = context;
+  const { tabs, clients, requests, activity } = context;
   const url = webUrl(active?.url);
   const share = tabs.get(active?.id);
   return {
@@ -576,14 +573,6 @@ export function stateFor(context, panel, active) {
       attachments: [...(share?.files.values() ?? [])].map(({ name }) => name),
     },
     requests: [...requests].map(([id, label]) => ({ id, label })),
-    approvals: [...approvals].map(([id, { description, origin, label, preview, points }]) => ({
-      id,
-      description,
-      origin,
-      label,
-      preview,
-      points,
-    })),
     agents: agentFeed(context),
     handoffs: [...tabs.values()].flatMap((tab) => (tab.handoff ? [tab.handoff] : [])),
   };

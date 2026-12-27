@@ -485,7 +485,6 @@ textarea {
 }
 .toasts,
 #task-prompts,
-#reviews,
 #handoffs {
   display: grid;
   gap: var(--ainsep-space-2);
@@ -1091,25 +1090,6 @@ li {
   margin-top: var(--ainsep-space-2);
   border: 1px solid var(--ainsep-border);
   border-radius: var(--ainsep-radius-sm);
-}
-.capture-layer {
-  position: relative;
-  margin-top: var(--ainsep-space-2);
-}
-.capture-layer .capture {
-  margin-top: 0;
-}
-/* Keep the click marker legible on both light and dark screenshot pixels. */
-.capture-point {
-  position: absolute;
-  width: 14px;
-  height: 14px;
-  border: 2px solid #fff;
-  border-radius: 50%;
-  background: #d03739;
-  box-shadow: 0 0 0 1px #263634;
-  transform: translate(-50%, -50%);
-  pointer-events: none;
 }
 
 /* Workflows and visual recording */

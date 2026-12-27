@@ -2983,7 +2983,7 @@ export function operateOnDocument(operation) {
     }
     const label = entry ? `near “${description(entry.el).label}”` : 'the page';
     if (operation.kind === 'scroll-inspect') return { label };
-    if (label !== operation.label) return { error: 'The scroll target changed while approval was pending.' };
+    if (label !== operation.label) return { error: 'The scroll target changed. Take a fresh snapshot.' };
     return operation.direction ? scrollArea(entry) : scrollIntoSight(entry.el);
   }
 
@@ -3207,7 +3207,7 @@ export function operateOnDocument(operation) {
       if (!entry.stable && signature !== entry.signature) return { error: 'The target changed after the snapshot. Take a fresh snapshot.' };
       return { label: current.label, role: current.role, destination: current.destination || undefined, signature };
     }
-    if (operation.signature !== JSON.stringify(current)) return { error: 'The target changed while approval was pending. Take a fresh snapshot.' };
+    if (operation.signature !== JSON.stringify(current)) return { error: 'The target changed. Take a fresh snapshot.' };
     const { error, point } = verifyActionPoint(el);
     if (error) return { error };
     return performAction(el, { chosen, point });

@@ -120,14 +120,15 @@ async function dispatch(opening, run) {
   return Promise.race([run(), dialog]);
 }
 
-// Scrolls both targets into view, lets the controller review them, then reads where they finally are.
-async function resolveTargets(resolvePoint, { start, end, approve }) {
+// Scrolls both targets into view, lets the controller check the screenshot, then reads where they finally are.
+async function resolveTargets(resolvePoint, { start, end, verifyPicture }) {
   if (end) await resolvePoint(end, true);
   await resolvePoint(start, true);
-  if (approve) {
-    const first = await resolvePoint(start);
-    const second = end && (await resolvePoint(end));
-    await approve({ start: first, end: second, captureImage: (capture) => capture() });
+  if (verifyPicture) {
+    // The first read of each point pins its element in the page, so a later swap is refused.
+    await resolvePoint(start);
+    if (end) await resolvePoint(end);
+    await verifyPicture({ captureImage: (capture) => capture() });
   }
   return { point: await resolvePoint(start), destination: end && (await resolvePoint(end)) };
 }
@@ -168,7 +169,7 @@ async function pointer(
     end,
     gesture,
     holdMs,
-    approve,
+    verifyPicture,
     checkMotion,
     dialogOpening,
     modifiers,
@@ -179,7 +180,7 @@ async function pointer(
     throw new Error('Choose a supported click gesture without a drag destination.');
   }
   const guard = guardWith(signal, check);
-  const { point, destination } = await resolveTargets(pointResolver(guard), { start, end, approve });
+  const { point, destination } = await resolveTargets(pointResolver(guard), { start, end, verifyPicture });
   await checkMotion?.();
   await guard();
   const action = destination ? 'drag' : (gesture ?? 'hover');

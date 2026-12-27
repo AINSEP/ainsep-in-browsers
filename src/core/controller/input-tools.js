@@ -2,7 +2,6 @@ import { parseKeyboardKeys } from '../../protocol/keyboard.js';
 import { frameChain } from '../frame-chain.js';
 import { frameSite } from '../frame-site.js';
 import { activeFrame } from '../scoped-document.js';
-import { ask } from './approvals.js';
 import {
   cancellation,
   documentLifetime,
@@ -14,30 +13,9 @@ import { heldPointerAction } from './pointer-session.js';
 import { assertNoObservedDialog, documentScope } from './scopes.js';
 import { record } from './sessions.js';
 
-// Long text is shortened in the approval card so the request stays readable.
-const textPreviewLength = 80;
 // One wheel scroll moves about a third of a typical viewport when the caller gives no distance.
 const defaultScrollPixels = 300;
 const gestures = new Set(['click', 'double', 'right', 'middle']);
-const verbs = {
-  click: 'Click',
-  double: 'Double-click',
-  right: 'Right-click',
-  middle: 'Middle-click',
-  hover: 'Hover',
-  move: 'Move',
-};
-
-function describeKeyboard({ keys, repeat, text, pacing }, origin) {
-  if (keys) return `Press ${keys.trim()}${repeat > 1 ? ` ×${repeat}` : ''} on ${origin}`;
-  const characters = [...text];
-  const count = `${characters.length} character${characters.length === 1 ? '' : 's'}`;
-  const shown = characters.slice(0, textPreviewLength).join('');
-  const preview = characters.length > textPreviewLength ? `${shown}…` : shown;
-  const pace = pacing === undefined ? '' : ` with ${pacing} ms between keys`;
-  return `Type ${count}${pace} into the focused element on ${origin}: “${preview}”`;
-}
-
 async function focusedDocument(browser, scope, frameId) {
   if (frameId === 0) return scope;
   const frames = await browser.frames(scope.tabId);
@@ -75,9 +53,6 @@ export async function keyboardInput(context, owner, { input: { tabId, keys, text
   const scope = await documentScope(context, owner, tabId);
   signal = documentLifetime(scope, signal);
   const { origin, check } = scope;
-  const description = describeKeyboard({ keys, repeat, text, pacing }, origin);
-  if (!(await ask(context, { owner, tabId, origin, description, signal })))
-    throw new Error('Keyboard input declined or cancelled.');
   await check();
   signal.throwIfAborted();
   assertNoObservedDialog(dialogs, tabId);
@@ -95,14 +70,6 @@ export async function keyboardInput(context, owner, { input: { tabId, keys, text
   } finally {
     opening?.close();
   }
-}
-
-function describeMouse({ action, point, end, direction, pixels, holdMs }, origin) {
-  const at = `(${point.x}, ${point.y})`;
-  if (action === 'drag') return `Drag from ${at} to (${end.x}, ${end.y}) on ${origin}`;
-  if (action === 'scroll') return `Scroll ${direction} ${pixels} px at ${at} on ${origin}`;
-  if (holdMs) return `Press and hold for ${holdMs} ms at ${at} on ${origin}`;
-  return `${verbs[action]} at ${at} on ${origin}`;
 }
 
 function dispatchMouse(nativeInput, input, { resolve, ...options }) {
@@ -137,9 +104,6 @@ export async function mouseInput(context, owner, { input, signal, onPointerHold 
   const resolve = (point) => browser.runInPage(tabId, documentId, { kind: 'coordinate-point', origin, point });
   const held = await heldPointerAction(context, scope, { input, signal, cancelSignal, resolve, onPointerHold });
   if (held) return held;
-  const description = describeMouse({ ...input, pixels }, origin);
-  if (!(await ask(context, { owner, tabId, origin, description, signal })))
-    throw new Error('Mouse input declined or cancelled.');
   await check();
   signal.throwIfAborted();
   assertNoObservedDialog(dialogs, tabId);

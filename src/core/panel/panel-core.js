@@ -136,7 +136,7 @@ function notice(error = '') {
 const enableAlerts = () => preferences.enableAlerts();
 
 function syncTaskPrompts() {
-  $('task-prompts').hidden = [$('share-request'), elements.reviews, $('handoffs')].every((section) => section.hidden);
+  $('task-prompts').hidden = [$('share-request'), $('handoffs')].every((section) => section.hidden);
 }
 
 function button(label, handler, options = {}) {
@@ -164,7 +164,6 @@ function render(next) {
     snapshotTab,
     button,
     share,
-    review,
     send,
     notice,
     enableAlerts,
@@ -220,7 +219,6 @@ async function refreshState() {
         active: undefined,
         workflows: undefined,
         requests: [],
-        approvals: [],
         handoffs: [],
         agents: [],
         running: {},
@@ -251,10 +249,6 @@ async function share(owner) {
   } catch (error) {
     notice(error);
   }
-}
-
-function review(approvalId, allow) {
-  send('review', { approvalId, allow }).catch(notice);
 }
 
 function renderTaskButton() {
@@ -573,7 +567,6 @@ function watchPanel(window, setRefreshInterval) {
  * @property {(controls: PanelBinding) => {render: (view: object) => void, stop: () => void}} [bindVisualPanel]
  * @property {(controls: ScreenshotBinding) => {
  *   render: (own: boolean) => void,
- *   approvalPreview: (preview: string, points: {x: number, y: number}[]) => HTMLElement,
  * }} [bindScreenshot]
  * @property {() => string} [newId]
  * @property {typeof setTimeout} [setTimeout]

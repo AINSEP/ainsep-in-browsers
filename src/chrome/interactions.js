@@ -80,13 +80,13 @@ async function dispatchKeyPress({ send, sendApproved, signal, guard, prepare, ve
     signal?.throwIfAborted();
     await dispatch(keyEvent(key, virtualKey, { shift, key: keyName, release: true }));
     completed = true;
-    return { dispatched: true, observed: 'Chrome received the approved key press. Check the page for its resulting state.' };
+    return { dispatched: true, observed: 'Chrome received the key press. Check the page for its resulting state.' };
   } catch (error) {
     if (!started) throw error;
     return { dispatched: 'unknown', observed: 'Chrome may have received the key press. Inspect the page before retrying.' };
   } finally {
     if (completed && modifier.down) {
-      // A keyup clears Shift in the original document after the approved sequence.
+      // A keyup clears Shift in the original document after the sequence.
       await releaseShift({ guard, key, verify, modifier, send });
     }
     void releaseShiftEarly(modifier, send);
@@ -162,7 +162,7 @@ async function clickPointer({ gesture, mouse, resolvePoint, start, cancelSignal 
     if (!started) throw error;
     throw pressFailure(error, cancelSignal, completed ? 'Chrome received the first click.' : undefined);
   }
-  return { dispatched: true, observed: `Chrome received the approved ${name}. Check the page for its resulting state.` };
+  return { dispatched: true, observed: `Chrome received the ${name}. Check the page for its resulting state.` };
 }
 
 async function holdPointer({ holdMs, mouse, resolvePoint, start, signal, cancelSignal, press }) {
@@ -245,7 +245,7 @@ async function dispatchPointer(
   if (gesture) return clickPointer({ gesture, mouse, resolvePoint, start, cancelSignal });
   if (!end) {
     await guard();
-    return { dispatched: true, observed: 'Chrome received a hover at the approved target.' };
+    return { dispatched: true, observed: 'Chrome received a hover at the target.' };
   }
   return dragPointer({ mouse, resolvePoint, start, end, guard, signal, checkMotion, press });
 }
@@ -264,27 +264,26 @@ async function captureWithDialog(dialogOpening, capture) {
 }
 
 /**
- * @typedef {object} PointerApproval
- * @property {Point} start
- * @property {Point} [end]
+ * @typedef {object} PictureCheck
  * @property {DebuggerSession} session
  * @property {(capture: () => unknown) => Promise<unknown>} captureImage
  *
  * @typedef {PointerDispatchOptions & {
- *   approve?: (approval: PointerApproval) => unknown,
+ *   verifyPicture?: (live: PictureCheck) => unknown,
  *   dialogOpening?: () => DialogOpening | undefined,
  *   hiddenPage: ReturnType<typeof hiddenPageInput>,
  * }} PointerMoveOptions
  */
 
-async function movePointer(session, /** @type {PointerMoveOptions} */ { approve, dialogOpening, hiddenPage, ...options }) {
+async function movePointer(session, /** @type {PointerMoveOptions} */ { verifyPicture, dialogOpening, hiddenPage, ...options }) {
   const { resolvePoint, start, end } = options;
-  if (approve) {
+  if (verifyPicture) {
     // Let the Chrome debugger banner settle before comparing the captured viewport.
     await new Promise((resolve) => setTimeout(resolve, 200));
-    const first = await resolvePoint(start);
-    const second = end && await resolvePoint(end);
-    await approve({ start: first, end: second, session, captureImage: captureWithDialog.bind(null, dialogOpening) });
+    // The first read of each point pins its element in the page, so a later swap is refused.
+    await resolvePoint(start);
+    if (end) await resolvePoint(end);
+    await verifyPicture({ session, captureImage: captureWithDialog.bind(null, dialogOpening) });
   }
   const opening = dialogOpening?.();
   try {
@@ -302,7 +301,7 @@ function releaseHeld(/** @type {PointerDispatchOptions['press']} */ { heldAt }, 
   return send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...heldAt, button: 'left', buttons: 0, clickCount: 1, ...(modifiers && { modifiers: pointerModifierMask(modifiers) }) });
 }
 
-async function pointer(api, { tabId, signal, cancelSignal = signal, check, start, end, gesture, holdMs, approve, checkMotion, dialogOpening, modifiers }) {
+async function pointer(api, { tabId, signal, cancelSignal = signal, check, start, end, gesture, holdMs, verifyPicture, checkMotion, dialogOpening, modifiers }) {
   if (gesture !== undefined && (end || !['click', 'double', 'right', 'middle'].includes(gesture))) {
     throw new Error('Choose a supported click gesture without a drag destination.');
   }
@@ -325,7 +324,7 @@ async function pointer(api, { tabId, signal, cancelSignal = signal, check, start
       session.check();
     };
     const resolvePoint = bindPointResolver(guarded);
-    return movePointer(session, { approve, resolvePoint, start, end, gesture, holdMs, signal, cancelSignal, guard: guarded, checkMotion, press, dialogOpening, hiddenPage, modifiers });
+    return movePointer(session, { verifyPicture, resolvePoint, start, end, gesture, holdMs, signal, cancelSignal, guard: guarded, checkMotion, press, dialogOpening, hiddenPage, modifiers });
   });
 }
 

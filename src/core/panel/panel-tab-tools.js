@@ -95,27 +95,6 @@ export function bindTabTools(controls) {
   bindInspect(controls);
 }
 
-function approvalPreview(preview, points, document) {
-  const image = document.createElement('img');
-  image.className = 'capture';
-  image.dataset.copyAlt = 'approvalScreenshot';
-  image.alt = t('approvalScreenshot');
-  image.src = preview;
-  const layer = document.createElement('div');
-  layer.className = 'capture-layer';
-  layer.append(image);
-  for (const { x, y } of points) {
-    if (!(x >= 0 && x <= 1 && y >= 0 && y <= 1)) continue;
-    const marker = document.createElement('span');
-    marker.className = 'capture-point';
-    marker.style.left = `${x * 100}%`;
-    marker.style.top = `${y * 100}%`;
-    marker.setAttribute('aria-hidden', 'true');
-    layer.append(marker);
-  }
-  return layer;
-}
-
 export function bindScreenshot({ document, send, notice, readView }) {
   const capture = /** @type {HTMLButtonElement} */ (document.getElementById('capture'));
   capture.addEventListener('click', async () => {
@@ -126,8 +105,8 @@ export function bindScreenshot({ document, send, notice, readView }) {
       const { image } = await send('call', { name: 'browser_screenshot', args: { tabId } });
       const preview = document.createElement('img');
       preview.className = 'capture';
-      preview.dataset.copyAlt = 'approvedScreenshot';
-      preview.alt = t('approvedScreenshot');
+      preview.dataset.copyAlt = 'maskedScreenshot';
+      preview.alt = t('maskedScreenshot');
       preview.src = `data:${image.mimeType};base64,${image.data}`;
       const link = document.createElement('a');
       link.href = preview.src;
@@ -144,6 +123,5 @@ export function bindScreenshot({ document, send, notice, readView }) {
       capture.disabled = !own;
       capture.hidden = !own;
     },
-    approvalPreview: (preview, points) => approvalPreview(preview, points, document),
   };
 }

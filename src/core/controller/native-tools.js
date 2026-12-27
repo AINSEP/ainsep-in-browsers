@@ -1,9 +1,8 @@
 import { staleRefError } from '../../protocol/errors.js';
 import { activatesControl } from './click-navigation.js';
 import { clickOutcome, watchActivation } from './click-downloads.js';
-import { safeUrl, webUrl } from '../urls.js';
+import { webUrl } from '../urls.js';
 import { withPageOverlaysHidden } from './agent-glow.js';
-import { ask } from './approvals.js';
 import { artifactSink } from './generated-files.js';
 import { assertNoObservedDialog, documentScope, frameScope, mapPoint } from './scopes.js';
 import { screenshotChanges } from './screenshot-changes.js';
@@ -34,9 +33,6 @@ export async function pressNative(context, owner, { input: { tabId, ref, key, sh
   if (entry.documentId !== documentId) throw new Error('Native keys are available on main-page controls.');
   const request = { origin, action: 'press', ref, key, native: true };
   const target = await browser.runInPage(tabId, documentId, { ...request, kind: 'inspect' });
-  const description = `Press ${shift ? 'Shift+' : ''}${key} on ${target.role} “${target.label}” using native keyboard input`;
-  if (!(await ask(context, { owner, tabId, origin, description, signal })))
-    throw new Error('Key press declined or cancelled.');
   await check();
   signal?.throwIfAborted();
   assertNoObservedDialog(dialogs, tabId);
@@ -95,32 +91,21 @@ export async function screenshot(context, owner, { input, signal }) {
   });
   await target.check?.();
   const expiresAt = now() + screenshotLifetimeMs;
-  const preview = await approveScreenshot(context, owner, { scope, image, fullPage, region, signal });
+  await check();
+  signal.throwIfAborted();
   const comparison = await screenshotChanges(context, state, { image, input, scope, owner });
   const file = await retainScreenshot(context, owner, { image, scope: { ...scope, signal }, input });
   await check();
   signal?.throwIfAborted();
   if (comparison.baseline) state.captureBaseline = comparison.baseline;
-  const screenshotId = approvedScreenshotId(image, { pictureId, expiresAt }, now);
+  const screenshotId = usableScreenshotId(image, { pictureId, expiresAt }, now);
   if (screenshotId)
     rememberPicture(context, state, {
       image,
-      details: { id: screenshotId, documentId, expiresAt, preview, imageBytes, region, elementRef: ref, settings },
+      details: { id: screenshotId, documentId, expiresAt, imageBytes, region, elementRef: ref, settings },
     });
   record(context, 'activityScreenshot', { origin });
   return screenshotReceipt(tabId, image, { fullPage, screenshotId, file, comparison });
-}
-
-async function approveScreenshot(context, owner, { scope, image, fullPage, region, signal }) {
-  const { tabId, origin, check } = scope;
-  await check();
-  const preview = `data:${image.mimeType};base64,${image.data}`;
-  const description = describeScreenshot(image, fullPage, region);
-  const approved = await ask(context, { owner, tabId, origin, description, preview, signal });
-  if (!approved || signal?.aborted) throw new Error('Screenshot sharing was declined or cancelled.');
-  await check();
-  signal?.throwIfAborted();
-  return preview;
 }
 
 async function screenshotTarget(context, owner, { scope, ref, region, selectorFrame }) {
@@ -174,7 +159,7 @@ function assertScreenshotReference(state, ref, documentId) {
     throw new Error('Take a fresh snapshot and choose a main-page element for the screenshot.');
 }
 
-function approvedScreenshotId(image, { pictureId, expiresAt }, now) {
+function usableScreenshotId(image, { pictureId, expiresAt }, now) {
   return image.pointerReady && pictureId && now() < expiresAt ? pictureId : undefined;
 }
 
@@ -191,13 +176,6 @@ function screenshotReceipt(tabId, image, { fullPage, screenshotId, file, compari
     ...(comparison.changes && { changes: comparison.changes }),
     image: { mimeType: image.mimeType, data: comparison.image?.data ?? image.data },
   };
-}
-
-function describeScreenshot(image, fullPage, region) {
-  if (fullPage) return 'Share this masked full-page screenshot with the session?';
-  if (image.target) return `Share a masked screenshot of ${image.target.role} “${image.target.label}”?`;
-  if (region) return 'Share this masked screenshot region with the session?';
-  return 'Share this masked screenshot with the session?';
 }
 
 function rememberPicture(context, state, { details, image }) {
@@ -237,7 +215,7 @@ export async function pointAtPicture(
   const picture = state.picture;
   assertPictureCurrent(picture, { screenshotId, documentId: scope.documentId }, now);
   const { bounds } = picture;
-  const points = pointerPoints(point, end, bounds);
+  assertPointsInside([point, end].filter(Boolean), bounds);
   async function check() {
     await scope.check();
     if (state.picture !== picture || now() >= picture.expiresAt) throw new Error(stalePictureMessage);
@@ -254,16 +232,7 @@ export async function pointAtPicture(
       gesture: activatesControl(control) || gesture === 'right' ? gesture : undefined,
       ...(modifiers && { modifiers }),
       dialogOpening: pointerDialogOpening(dialogs, tabId),
-      approve: approvePicturePointer.bind(null, context, {
-        owner,
-        scope,
-        picture,
-        bounds,
-        gesture,
-        points,
-        check,
-        signal,
-      }),
+      verifyPicture: (live) => checkPictureImage(context, { ...live, scope, picture, bounds, check, signal }),
     });
     record(context, 'activityScreenshotPointer', { origin: scope.origin });
     return { tabId, ...receipt };
@@ -284,58 +253,14 @@ function assertPictureCurrent(picture, { screenshotId, documentId }, now) {
   }
 }
 
-function pointerPoints(point, end, bounds) {
-  const points = [point, end].filter(Boolean);
+function assertPointsInside(points, bounds) {
   if (
     points.some(
       ({ x, y }) => x < bounds.x || y < bounds.y || x >= bounds.x + bounds.width || y >= bounds.y + bounds.height,
     )
   ) {
-    throw new Error('Choose points inside the approved screenshot region.');
+    throw new Error('Choose points inside the screenshot region.');
   }
-  return points;
-}
-
-async function approvePicturePointer(
-  context,
-  { owner, scope, picture, bounds, gesture, points, check, signal },
-  { start, end: finish, session, captureImage },
-) {
-  const { tabId } = scope;
-  const verifyImage = () =>
-    checkPictureImage(context, { scope, picture, bounds, check, signal, session, captureImage });
-  await verifyImage();
-  const verb = {
-    click: 'Click',
-    double: 'Double-click',
-    right: 'Right-click',
-    middle: 'Middle-click',
-    hover: 'Hover over',
-    drag: 'Drag',
-  }[gesture];
-  const label = ({ x, y, role, label }) => `${role} “${label}” at (${x}, ${y})`;
-  const description = `${verb} ${label(start)}${finish ? ` onto ${label(finish)}` : ''}`;
-  const markers = points.map(({ x, y }) => ({
-    x: (x - bounds.x) / bounds.width,
-    y: (y - bounds.y) / bounds.height,
-  }));
-  if (
-    !(await ask(context, {
-      owner,
-      tabId,
-      origin: scope.origin,
-      description,
-      preview: picture.preview,
-      points: markers,
-      signal,
-    }))
-  ) {
-    throw new Error('Pointer action declined or cancelled.');
-  }
-  signal?.throwIfAborted();
-  await check();
-  assertNoObservedDialog(context.dialogs, tabId);
-  await verifyImage();
 }
 
 async function checkPictureImage(context, { scope, picture, bounds, check, signal, session, captureImage }) {
@@ -362,22 +287,6 @@ async function checkPictureImage(context, { scope, picture, bounds, check, signa
   await check();
 }
 
-function describePointer({ action, start, end, holdMs }) {
-  if (end) {
-    const destinationSite = end.origin !== start.origin ? ` on ${end.origin}` : '';
-    return `Drag “${start.label}” onto “${end.label}”${destinationSite}`;
-  }
-  if (holdMs) return `Press and hold “${start.label}” for ${holdMs} ms`;
-  const verb = {
-    click: 'Click',
-    double: 'Double-click',
-    right: 'Right-click',
-    middle: 'Middle-click',
-    hover: 'Hover over',
-  }[action];
-  return `${verb} “${start.label}”`;
-}
-
 export async function movePointer(context, owner, { name, input, signal }) {
   const { tabId, ref, targetRef, holdMs, modifiers, gesture = (holdMs || modifiers) && 'click' } = input;
   const { nativeInput, dialogs } = context;
@@ -387,9 +296,6 @@ export async function movePointer(context, owner, { name, input, signal }) {
   const action = gesture ?? (name === 'browser_drag' ? 'drag' : 'hover');
   const start = await locatePointerTarget(context, scope, { owner, ref, action });
   const end = targetRef ? await locatePointerTarget(context, scope, { owner, ref: targetRef, action }) : undefined;
-  const description = describePointer({ action, start, end, holdMs });
-  if (!(await ask(context, { owner, tabId, origin: start.origin, description, signal })))
-    throw new Error('Pointer action declined or cancelled.');
   await scope.check();
   signal?.throwIfAborted();
   const { origin, role, destination } = start;
@@ -436,7 +342,6 @@ async function locatePointerTarget(context, scope, { owner, ref, action }) {
   const input = { origin: entry.origin, ref, action };
   const target = await browser.runInPage(tabId, entry.documentId, { ...input, kind: 'pointer-inspect' });
   return {
-    label: target.label,
     role: target.role,
     destination: target.destination,
     origin: entry.site,
@@ -472,9 +377,6 @@ export async function manageDialog(context, owner, { input: { tabId, action, tex
   if (!dialog) throw new Error('There is no observed dialog in this tab.');
   if (dialog.manual) throw new Error('Handle this dialog directly in Chrome.');
   const accept = action === 'accept';
-  const description = `${accept ? 'Accept' : 'Dismiss'} ${dialog.type} “${dialog.message}”${text ? ` with “${text.slice(0, 180)}”` : ''}`;
-  if (!(await ask(context, { owner, tabId, origin: url.origin, description, signal })))
-    throw new Error('Dialog action declined or cancelled.');
   await scope.check();
   signal?.throwIfAborted();
   const receipt = await dialogs.respond(tabId, dialog.id, { accept, input: text });
@@ -491,17 +393,6 @@ export async function exportPage(
   const scope = await documentScope(context, owner, tabId);
   if (name === 'browser_diagnostics') {
     if (detail) {
-      if (
-        !(await ask(context, {
-          owner,
-          tabId,
-          origin: scope.origin,
-          description: 'Share individual console and network timing and status events?',
-          signal,
-        }))
-      ) {
-        throw new Error('Diagnostic details were declined or cancelled.');
-      }
       await scope.check();
       signal?.throwIfAborted();
     }
@@ -511,9 +402,7 @@ export async function exportPage(
   }
   const download = name === 'browser_download';
   const file = url && webUrl(url);
-  const description = describeSave(download, file, scope);
-  if (!(await ask(context, { owner, tabId, origin: scope.origin, description, signal })))
-    throw new Error('Save declined or cancelled.');
+  if (download) assertDownloadUrl(file);
   await scope.check();
   signal?.throwIfAborted();
   const artifact = artifactSink(context, owner, { tabId });
@@ -531,8 +420,6 @@ async function downloadForTab({ files, tabs }, scope, { signal, url, startOnly, 
   return receipt;
 }
 
-function describeSave(download, file, scope) {
-  if (!download) return `Save a PDF of ${safeUrl(scope.href)}`;
+function assertDownloadUrl(file) {
   if (!file || file.hash) throw new Error('Download URLs must use HTTP(S) and omit fragments.');
-  return `Save the file from ${safeUrl(file.href)}${file.search ? ' (includes query parameters)' : ''}`;
 }

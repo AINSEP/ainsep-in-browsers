@@ -32,16 +32,16 @@ export function raceNativeInput(
   /** @type {InputRaceOptions} */ { opening, input, beforeClose },
 ) {
   if (!opening) return perform(send, send);
-  let approvedSent = false;
+  let committedSent = false;
   function sendApproved(method, params) {
     const reply = send(method, params);
-    approvedSent = true;
+    committedSent = true;
     return reply;
   }
   const dialog = opening.result.then(() => {
     beforeClose?.({ send });
     void close();
-    if (!approvedSent) throw dialogBeforeInput(input);
+    if (!committedSent) throw dialogBeforeInput(input);
     return {
       dispatched: 'queued',
       requiresDialog: true,
