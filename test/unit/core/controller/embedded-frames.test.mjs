@@ -40,7 +40,7 @@ async function keys({ verify }) {
 }
 
 // The main page cannot look into its frame, so `inside` answers for the frame's own document.
-async function framedPage(t, inside, { pays = false } = {}) {
+async function framedPage(t, inside, { pays = false, unlisted = false } = {}) {
   const insertText = async () => ({ dispatched: true });
   const env = await controllerFixture(t, {
     capture: { screenshot: async () => masked },
@@ -51,7 +51,8 @@ async function framedPage(t, inside, { pays = false } = {}) {
     env.state.reads.push({ documentId, ...operation });
     if (documentId === env.child.documentId) return inside(operation);
     if (operation.kind === 'focus-sensitive') return { sensitive: false, editable: null, frame: { path: [0] } };
-    const path = [operation.point.x < 100 ? 0 : 1];
+    // A frame in a shadow tree has no path from the main frame.
+    const path = unlisted ? null : [operation.point.x < 100 ? 0 : 1];
     return { ...operation.point, frame: { path, point: local, pays } };
   };
   return env;
@@ -123,6 +124,16 @@ test('a drag that ends in another frame is checked there after the first card', 
   assert.equal(second.description, unchecked);
   env.controller.finishApproval(second.id, false);
   await assert.rejects(dragged, /declined/);
+});
+
+test('payment frames with no path are told apart by where they were reached', async (t) => {
+  const env = await framedPage(t, unreachable, { pays: true, unlisted: true });
+  const dragged = env.call('browser_mouse', { action: 'drag', point, end: { x: 200, y: 25 } });
+  const [first] = await approvals(env.panel);
+  env.controller.finishApproval(first.id, true);
+  const [second] = await approvals(env.panel);
+  env.controller.finishApproval(second.id, true);
+  assert.equal((await dragged).dispatched, true);
 });
 
 test('typing and pasting into a secret field of a focused frame are refused', async (t) => {

@@ -126,3 +126,12 @@ test('model transport joins an event stream into one reply', async () => {
   const reply = await requestModel(url, { signal: abort().signal }, { fetcher: async () => new Response(body) });
   assert.deepEqual(reply, { choices: [{ message: { role: 'assistant', content: 'Done.' } }] });
 });
+
+test('a refusal whose reason cannot be read is not taken for too long a request', async () => {
+  const broken = new ReadableStream({ pull: (stream) => stream.error(new Error('reset')) });
+  const fetcher = async () => new Response(broken, { status: 400 });
+  await assert.rejects(requestModel(url, { signal: abort().signal }, { fetcher }), {
+    message: /HTTP 400/,
+    tooLarge: false,
+  });
+});

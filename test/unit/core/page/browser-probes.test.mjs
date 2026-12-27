@@ -912,11 +912,14 @@ test('screenshot masking clips and deduplicates private boxes and protects the p
   publicButton.getBoundingClientRect = () => box(-3.5, 8.5, 20.2, 30.2);
   const input = captureInput('text', 'Notes');
   input.getClientRects = () => [box(42, 40, 48, 45)];
+  // A secret field inside another mask adds none of its own.
+  const inner = captureInput('password');
+  inner.getClientRects = () => [box(91, 92, 100, 100)];
   const host = captureElement('private-widget');
   host.getClientRects = () => [box(40, 38, 55, 52), box(40, 38, 55, 52), box(105, 20, 109, 30)];
   const text = captureElement('p', ['Bearer abcdefghijklmno']);
   text.childNodes[0].rects = [box(90, 91, 109, 110)];
-  document.body.append(publicButton, input, host, text);
+  document.body.append(publicButton, input, host, text, inner);
   const refs = snapshotRefs(operate);
   const args = { pictureId: 'capture', elementRef: refs.Details };
   assert.deepEqual(operate('mask', args), {
