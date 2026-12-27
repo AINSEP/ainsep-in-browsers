@@ -94,7 +94,8 @@ test('sensitive focus blocks text and printable presses but allows navigation an
   assert.equal(insertText.mock.callCount(), 0);
   assert.deepEqual(
     runInPage.mock.calls.map(({ arguments: args }) => args),
-    Array.from({ length: 3 }, () => [tabId, root.documentId, { kind: 'focus-sensitive', origin }]),
+    // Space also carries its key, so the page can tell that it would press a focused button.
+    [{}, {}, { key: 'Space' }].map((key) => [tabId, root.documentId, { kind: 'focus-sensitive', origin, ...key }]),
   );
 
   for (const key of [
