@@ -179,11 +179,12 @@ Use the `records` kind of `browser_extract` to read a list of rows or cards as t
 }
 ```
 
+- A `text`, `headings`, `links` or `table` field that is too long for one reply reports the same `limit` entry. Read it again with `start` set to `next`. A table pages by row, and a long text by part. A heading, link name or cell longer than 10,000 characters is cut and reported as `truncated`; a text field scoped to its element returns the rest.
 - `within` limits the read to one section when a page has several similar lists. It must match exactly one visible element.
 - Types are `text` (the default), `number`, `boolean`, `date` and `link`. Dates must be in ISO format or in a `datetime` attribute. A value that has no clear reading, such as `1.234` or `03/05/2026`, is `null` and its text is reported.
 - `match` keeps the records whose text contains a phrase. `start` skips records. To continue a long list, pass the `next` value from the `limit` entry as `start`.
 - `omissions` lists what each field left out. An entry for a column gives the reason and the positions of its records in this reply. Reasons are `missing`, `hidden`, `sensitive`, `type`, `truncated` and `first-of-several`. A missing value in an `optional` column is not reported.
-- Other entries cover hidden records, embedded frames, and the reply and scan limits. Reads include eligible content in closed shadow roots and follow slot order. To read an embedded frame, call the tool with its `frameId`.
+- Other entries cover hidden records, embedded frames and the reply limit. Reads include eligible content in closed shadow roots and follow slot order. To read an embedded frame, call the tool with its `frameId`.
 - Password, card and other sensitive values stay masked.
 - For a list that loads more rows as it scrolls, or keeps only the visible ones on the page, set `scroll` to `true` next to `fields` and give one `records` field. AINSEP scrolls from the top of the list to its end, collects each row once, and restores the scroll position. `timeoutMs` sets how long it may take (20 seconds by default).
 - `scroll.stopped` in the result is `end` when the list brought nothing new for about three seconds at its end, `time` when the time ran out first, and `background` when the tab was in the background, where many sites do not load more rows. Focus the tab and read again to confirm such an end. The read does not click **Load more** buttons.

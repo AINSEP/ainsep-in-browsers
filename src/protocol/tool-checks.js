@@ -96,8 +96,9 @@ function isCalendarDate(date) {
 
 function checkRecords({ kind, item, within, columns, start }) {
   if (kind !== 'records') {
-    if ([item, within, columns, start].some((value) => value !== undefined))
-      throw new Error('Use item, within, columns and start only with records.');
+    if ([item, within, columns].some((value) => value !== undefined))
+      throw new Error('Use item, within and columns only with records.');
+    if (kind === 'title' && start !== undefined) throw new Error('A title has no later parts. Leave out start.');
     return;
   }
   if (!item || !columns) throw new Error('Records need an item selector and columns.');

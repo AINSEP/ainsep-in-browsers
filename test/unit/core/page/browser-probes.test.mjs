@@ -726,10 +726,10 @@ test('page extraction returns bounded structured fields, redacts cells, and supp
       name: 'Fixture [masked]',
       heading: [{ text: 'Inventory', level: 2 }],
       details: [{ text: 'Public details', path: '/public-details' }],
-      rows: [['Public item', ''], ...Array.from({ length: 7 }, (_, index) => [`Item ${index + 3}`])],
+      rows: [['Public item', ''], ...Array.from({ length: 8 }, (_, index) => [`Item ${index + 3}`])],
       body: 'Section prose.',
     },
-    omitted: ['rows'],
+    omitted: [],
   });
   assert.deepEqual(operate('extract', { ref, fields: [{ name: 'body', kind: 'text', match: 'Unrelated' }] }), {
     fields: { body: '' }, omitted: [],
@@ -771,7 +771,7 @@ test('page assertions read permitted live control state while detecting a replac
   assert.match(assertState('missing', 'visible').error, /fresh snapshot/);
 });
 
-test('extraction applies byte and item limits and skips hidden or invalid candidates', (t) => {
+test('extraction keeps a byte budget per reply and skips hidden or invalid candidates', (t) => {
   const hiddenHeading = new PageElement('h1', { matches: ['[hidden]'], children: ['Hidden'] });
   const customHeading = new PageElement('div', { matches: ['[role=heading]'],
     attrs: { 'aria-level': '9', 'aria-label': 'Custom heading' } });
@@ -780,18 +780,19 @@ test('extraction applies byte and item limits and skips hidden or invalid candid
     { href: 'https://name:pass@fixture.test/account' });
   const badLink = Object.assign(new PageElement('a', { matches: ['a[href]'], children: ['Invalid link'] }),
     { href: 'https://[' });
-  const prose = new PageElement('p', { children: Array.from({ length: 5 }, () => '文'.repeat(401)) });
+  const prose = new PageElement('p', { children: Array.from({ length: 40 }, () => '文'.repeat(401)) });
   const operate = pageFixture(t, [hiddenHeading, customHeading, ...headings, privateLink, badLink, prose]);
   const read = (kind) => operate('extract', { fields: [{ name: 'content', kind }] });
   const result = read('headings');
-  assert.equal(result.fields.content.length, 12, 'stops after twelve structured items');
+  assert.equal(result.fields.content.length, 13, 'returns every structured item that fits');
   assert.deepEqual(result.fields.content[0], { text: 'Custom heading' }, 'drops an out-of-range level and skips the hidden heading');
-  assert.deepEqual(result.omitted, ['content'], 'reports the structured item limit');
+  assert.deepEqual(result.omitted, []);
   assert.deepEqual(read('links'), { fields: { content: [] }, omitted: [] }, 'omits URLs with credentials or invalid syntax');
   const text = operate('extract', { fields: [{ name: 'content', kind: 'text', match: '文' }] });
-  assert.equal(text.fields.content, Array(3).fill('文'.repeat(400)).join(' '),
+  assert.equal(text.fields.content, Array(26).fill('文'.repeat(401)).join(' '),
     'counts encoded bytes and keeps only whole text parts within budget');
-  assert.deepEqual(text.omitted, ['content'], 'reports truncated or over-budget text');
+  assert.deepEqual(text.omitted, ['content'], 'reports over-budget text');
+  assert.deepEqual(text.omissions, { content: [{ reason: 'limit', count: 14, next: 26 }] });
 });
 
 test('reference identity ignores expanded state changes but keeps the current public state', (t) => {
@@ -1652,7 +1653,7 @@ test('snapshot text uses text range geometry when its parent has no layout box',
   );
 });
 
-test('snapshot and extraction cap node traversal and the number of returned references', (t) => {
+test('snapshot and extraction walk any number of nodes and cap returned references', (t) => {
   const operate = pageFixture(t, [actionButton('First', []), actionButton('Second', [])]);
   const snapshot = () => operate('snapshot', { snapshotId: 'bounded', maxElements: 1, includeText: true });
   const limited = snapshot();
@@ -1676,14 +1677,7 @@ test('snapshot and extraction cap node traversal and the number of returned refe
     { name: 'prose', kind: 'text' },
     { name: 'sections', kind: 'headings' },
   ];
-  assert.deepEqual(
-    operate('extract', { fields }),
-    {
-      fields: { prose: '', sections: [] },
-      omitted: ['prose', 'sections'],
-    },
-    'reports both text and element extractions interrupted by the traversal budget',
-  );
+  assert.deepEqual(operate('extract', { fields }).omitted, [], 'extraction walks past any number of nodes');
 });
 
 test('snapshot text stops before prose beyond the excerpt node and length budgets', (t) => {

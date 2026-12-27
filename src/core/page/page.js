@@ -200,7 +200,7 @@ export function operateOnDocument(operation) {
     const nodes = readableNodes(el, closed);
     for (const node of nodes) {
       // This work bound also applies to repeated form and sensitivity checks.
-      if (++visited > 500 || value.length >= maxChars) {
+      if (++visited > labelScanNodes(maxChars) || value.length >= maxChars) {
         cut = true;
         break;
       }
@@ -210,6 +210,11 @@ export function operateOnDocument(operation) {
       cut ||= node.nodeValue.length > textSample;
     }
     return { text: value.trim(), cut };
+  }
+
+  // Extraction asks for a whole name. 500 nodes are enough to name any ordinary control.
+  function labelScanNodes(maxChars) {
+    return maxChars === Infinity ? Infinity : 500;
   }
 
   function readLabel(el, options = {}) {
@@ -281,7 +286,7 @@ export function operateOnDocument(operation) {
       || el.getAttribute('aria-label')
       || names(el.labels ?? [], false)
       || fallbackLabel(el)
-      || labelContent(el, read)
+      || labelContent(el, { read, maxChars })
       || el.getAttribute('name');
   }
 
@@ -297,8 +302,8 @@ export function operateOnDocument(operation) {
     return { tag: el.localName, label: manual ? 'Sensitive field' : clean(labelTextParts(el, { limit, read: true }), limit) };
   }
 
-  function labelContent(el, read) {
-    return (el.isContentEditable || el instanceof HTMLSelectElement ? '' : labelDetails(el, { read }).text)
+  function labelContent(el, options) {
+    return (el.isContentEditable || el instanceof HTMLSelectElement ? '' : labelDetails(el, options).text)
       || (el instanceof HTMLInputElement && ['submit', 'button', 'reset'].includes(el.type) ? el.value : '');
   }
 
@@ -1270,10 +1275,10 @@ export function operateOnDocument(operation) {
   function extractFields(root) {
     const lists = operation.fields.filter(({ kind }) => kind === 'records').length;
     const budgets = {
-      // The reply carries a result twice, so keep both copies of the records well inside the message limit.
+      // The reply carries a result twice, so keep both copies of all fields well inside the message limit.
       records: Math.floor(48_000 / lists),
-      // Share the extraction reply budget across all other requested fields.
-      other: Math.floor(3800 / (operation.fields.length - lists)),
+      // Share a second budget across all other requested fields.
+      other: Math.floor(32_000 / (operation.fields.length - lists)),
     };
     const results = [];
     const omitted = [];
@@ -1286,7 +1291,8 @@ export function operateOnDocument(operation) {
       if (read.omissions) omissions[name] = read.omissions;
       results.push([name, read.value]);
     }
-    return { fields: Object.fromEntries(results), omitted, ...(lists && { omissions }) };
+    const reported = lists || Object.keys(omissions).length;
+    return { fields: Object.fromEntries(results), omitted, ...(reported && { omissions }) };
   }
 
   /** @returns {{ value?: any, limited?: boolean, omissions?: object[], error?: string }} */
@@ -1295,11 +1301,18 @@ export function operateOnDocument(operation) {
     // Snapshots cut the title to the same length.
     if (kind === 'title') return { value: clean(document.title, 160) };
     const matches = phraseMatcher(request);
-    const field = extractionField(new TextEncoder(), kind === 'records' ? budgets.records : budgets.other);
-    if (kind === 'records') return extractRecords(root, request, field);
+    const encoder = new TextEncoder();
+    // Records skip to their start position before they are read.
+    if (kind === 'records') return extractRecords(root, request, extractionField(encoder, budgets.records));
+    const field = extractionField(encoder, budgets.other, request.start);
     if (kind === 'text') extractText(root, field, matches);
     else extractElements(root, kind, { field, matches });
-    return { value: kind === 'text' ? field.parts.join(' ') : field.parts, limited: field.limited };
+    const omissions = field.omissions();
+    return {
+      value: kind === 'text' ? field.parts.join(' ') : field.parts,
+      limited: omissions.length > 0,
+      ...(omissions.length && { omissions }),
+    };
   }
 
   function phraseMatcher({ match }) {
@@ -1320,10 +1333,9 @@ export function operateOnDocument(operation) {
     const omissions = [
       ...regionOmissions(scan),
       ...columnOmissions(field.parts),
-      // Step over a record that is too large for a whole reply, so a continued read always advances.
-      ...(left ? [{ reason: 'limit', count: left, next: start + Math.max(field.parts.length, 1) }] : []),
+      ...(left ? [{ reason: 'limit', count: left, next: start + field.parts.length }] : []),
     ];
-    return { value: field.parts.map(({ values }) => values), limited: left > 0 || scan.cut, omissions };
+    return { value: field.parts.map(({ values }) => values), limited: left > 0, omissions };
   }
 
   /** @returns {{ section?: Element, scan?: any, items?: Element[], error?: string }} */
@@ -1471,14 +1483,8 @@ export function operateOnDocument(operation) {
 
   // Walk the composed tree because lists built from web components keep their items in shadow roots.
   function scanRecords(root, selector) {
-    const scan = { shown: [], hidden: 0, frames: 0, cut: false };
-    let visited = 0;
+    const scan = { shown: [], hidden: 0, frames: 0 };
     for (const node of readableNodes(root)) {
-      // A continued read walks the list again, so allow a longer scan than the other fields.
-      if (++visited > 50_000) {
-        scan.cut = true;
-        break;
-      }
       if (node.nodeType === 1) scanRecordElement(node, { item: node.matches(selector), scan });
     }
     return scan;
@@ -1496,13 +1502,10 @@ export function operateOnDocument(operation) {
     return visible(el) || (getComputedStyle(el).display === 'contents' && displayAllowed(el));
   }
 
-  function regionOmissions({ hidden, frames, cut }) {
-    return [
-      ...Object.entries({ hidden, 'embedded-frame': frames })
-        .filter(([, count]) => count)
-        .map(([reason, count]) => ({ reason, count })),
-      ...(cut ? [{ reason: 'scan-limit' }] : []),
-    ];
+  function regionOmissions({ hidden, frames }) {
+    return Object.entries({ hidden, 'embedded-frame': frames })
+      .filter(([, count]) => count)
+      .map(([reason, count]) => ({ reason, count }));
   }
 
   // Group equal problems so one column that fails in every record takes one entry.
@@ -1560,7 +1563,7 @@ export function operateOnDocument(operation) {
 
   // One long value must not use the space for all other records.
   function recordText(text) {
-    return text.slice(0, 2000) || undefined;
+    return text.slice(0, treeTextLimit) || undefined;
   }
 
   const recordTypes = {
@@ -1623,71 +1626,60 @@ export function operateOnDocument(operation) {
     return { text, withheld: text.includes('[masked]') };
   }
 
-  function extractionField(encoder, budget) {
+  function extractionField(encoder, budget, start = 0) {
     let consumed = 0;
-    const field = { parts: [], limited: false, add };
-    function add(part) {
+    let seen = 0;
+    const field = { parts: [], left: 0, cut: 0, add, omissions };
+    function add(part, cut = false) {
+      if (seen++ < start) return true;
       const bytes = encoder.encode(JSON.stringify(part)).length + 1;
-      if (consumed + bytes > budget) {
-        field.limited = true;
+      // The first part is always taken, so a continued read advances. After one part waits, the rest wait in order.
+      if (field.left || (field.parts.length && consumed + bytes > budget)) {
+        field.left += 1;
         return false;
       }
       consumed += bytes;
       field.parts.push(part);
+      field.cut += Number(cut);
       return true;
+    }
+    function omissions() {
+      return [
+        ...(field.cut ? [{ reason: 'truncated', count: field.cut }] : []),
+        ...(field.left ? [{ reason: 'limit', count: field.left, next: start + field.parts.length }] : []),
+      ];
     }
     return field;
   }
 
   function extractText(root, field, matches) {
-    let visited = 0;
-    let stopped = false;
-    const lines = textLines(({ parts }) => { stopped ||= !extractTextParts(parts, field, matches); });
+    const lines = textLines(({ parts }) => extractTextParts(parts, field, matches));
     for (const node of readableNodes(root)) {
-      // A filter with no matches can otherwise walk the entire document once per field.
-      if (++visited > 7200) {
-        field.limited = true;
-        break;
-      }
       if (node.nodeType === 1) scanElement(node, lines);
       else if (node.nodeType === textNode && readableText(node)) lines.add(node, node.nodeValue);
-      if (stopped) break;
     }
     lines.finish();
   }
 
-  // Share a per-fragment budget so a long paragraph leaves room for the rest of an extraction.
-  const extractedTextLimit = 400;
+  // Long text is returned in parts so a later read can continue it. Cut between words where possible,
+  // because the parts are joined with a space.
+  const extractedChunk = /[\s\S]{1,4000}(?!\S)|[\s\S]{1,4000}/g;
   const textNode = 3; // A text node carries rendered text in nodeValue rather than child elements.
 
   function extractTextParts(parts, field, matches) {
     const combined = treeCompact(parts.join(''));
     const eligible = combined.includes('[masked]') ? [combined] : parts;
     for (const part of eligible) {
-      const text = clean(part, extractedTextLimit);
-      if (text && matches(text) && !field.add(text)) return false;
-      if (part.length > extractedTextLimit) field.limited = true;
+      const text = clean(part, Infinity);
+      if (text && matches(text)) {
+        for (const chunk of text.match(extractedChunk)) field.add(chunk.trim());
+      }
     }
-    return true;
   }
 
   function extractElements(root, kind, context) {
-    const { field } = context;
-    let visited = 0;
     for (const node of readableNodes(root)) {
-      // Bound each structured scan even when the page has no matching elements.
-      if (++visited > 7200) {
-        field.limited = true;
-        break;
-      }
-      if (node.nodeType !== 1) continue;
-      const result = extractElement(node, kind, context);
-      if (result === 'skip') continue;
-      if (result === 'stop') break;
-      if (field.parts.length >= 12) {
-        field.limited = true;
-        break;
-      }
+      if (node.nodeType === 1 && extractElement(node, kind, context) === 'stop') break;
     }
   }
 
@@ -1697,11 +1689,25 @@ export function operateOnDocument(operation) {
     if (kind === 'table' && node.localName === 'table') return extractTable(node, context);
   }
 
+  // Extraction reads names and cells in full.
+  const fullLabel = { maxChars: Infinity };
+
+  function fullName(node, fallback) {
+    const named = node.getAttribute('aria-label') || labelReferences(node).map((el) => readLabel(el, fullLabel)).join(' ');
+    return extractedPart(named || (fallback ? readLabel(fallback, fullLabel) : ''));
+  }
+
+  // One string stops at the length where a tree read cuts one node. A scoped text read returns the rest.
+  function extractedPart(raw) {
+    const text = clean(raw, Infinity);
+    return { text: text.slice(0, treeTextLimit), cut: text.length > treeTextLimit };
+  }
+
   function extractHeading(node, { field, matches }) {
-    if (!visible(node) || sensitive(node)) return 'skip';
-    const text = clean(node.getAttribute('aria-label') || labelReferences(node).map((el) => readLabel(el)).join(' ') || readLabel(node), labelPreviewChars);
+    if (!visible(node) || sensitive(node)) return;
+    const { text, cut } = fullName(node, node);
     const level = headingLevel(node);
-    if (text && matches(text) && !field.add({ text, ...(level && { level }) })) return 'stop';
+    if (text && matches(text)) field.add({ text, ...(level && { level }) }, cut);
   }
 
   function headingLevel(node) {
@@ -1711,35 +1717,27 @@ export function operateOnDocument(operation) {
 
   function safeExtractedPath(url) {
     return url.origin === location.origin && !url.username && !url.password && ['http:', 'https:'].includes(url.protocol)
-      && !url.pathname.startsWith('//') && clean(url.pathname, 200) === url.pathname;
+      && !url.pathname.startsWith('//') && clean(url.pathname, Infinity) === url.pathname;
   }
 
   function extractLink(node, { field, matches }) {
-    if (!visible(node) || sensitive(node) || !URL.canParse(linkHref(node), location.href)) return 'skip';
+    if (!visible(node) || sensitive(node) || !URL.canParse(linkHref(node), location.href)) return;
     const url = new URL(linkHref(node), location.href);
-    const text = label(node, labelPreviewChars, true);
-    if (!safeExtractedPath(url) || !matches(text)) return 'skip';
-    if (!field.add({ text, path: url.pathname })) return 'stop';
+    const { text, cut } = extractedPart(label(node, Infinity, true));
+    if (safeExtractedPath(url) && matches(text)) field.add({ text, path: url.pathname }, cut);
   }
 
   function extractTable(node, { field, matches }) {
-    if (!visible(node) || sensitive(node)) return 'skip';
-    const label = clean(node.getAttribute('aria-label') || labelReferences(node).map((el) => readLabel(el)).join(' ')
-      || (node.caption && readLabel(node.caption)), labelPreviewChars);
-    if (!matches(label)) return 'skip';
+    if (!visible(node) || sensitive(node) || !matches(fullName(node, node.caption).text)) return;
     extractRows(node, field);
     return 'stop';
   }
 
   function extractRows(node, field) {
-    const rows = Array.prototype.slice.call(node.rows, 0, 80).filter((row) => visible(row));
-    if (rows.length > 8 || node.rows.length > 80) field.limited = true;
-    const columnLimit = 8; // A compact table preview reserves room for the other extracted fields.
-    const cellPreview = 120; // Keep cell text short so every shown column can fit.
-    for (const row of rows.slice(0, columnLimit)) {
-      const cells = Array.prototype.slice.call(row.cells, 0, 80).filter((cell) => visible(cell));
-      if (cells.length > 8 || row.cells.length > 80) field.limited = true;
-      if (!field.add(cells.slice(0, columnLimit).map((cell) => sensitive(cell) ? '' : clean(readLabel(cell), cellPreview)))) break;
+    for (const row of Array.prototype.slice.call(node.rows).filter((candidate) => visible(candidate))) {
+      const cells = Array.prototype.slice.call(row.cells).filter((cell) => visible(cell))
+        .map((cell) => extractedPart(sensitive(cell) ? '' : readLabel(cell, fullLabel)));
+      field.add(cells.map(({ text }) => text), cells.some(({ cut }) => cut));
     }
   }
 

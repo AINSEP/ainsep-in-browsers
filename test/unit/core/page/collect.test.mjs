@@ -213,7 +213,7 @@ test('a list that the page replaces is followed, and a missing one is an error',
 
 test('one step sends a moderate amount and continues without scrolling', async (t) => {
   const { run, get, item } = listPage(t, '<ul id="list" data-overflow="auto"></ul>');
-  // A title is cut at 2,000 characters, so 30 of them need two steps.
+  // Each record holds about 2,000 characters, so 30 of them need two steps.
   const titles = Array.from({ length: 30 }, (_, index) => String(index).padEnd(2000, 'x'));
   get('list').replaceChildren(...titles.map(item));
   const area = scroller(get('list'), { height: () => 200 });
