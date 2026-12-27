@@ -293,7 +293,7 @@ async function callOnTab(context, owner, request) {
   const ownedState = state?.owner === owner ? state : undefined;
   if (ownedState?.handoff)
     throw new Error(
-      'The tab is waiting for you to resume it in the sidebar. Use browser_handoff wait to continue after takeover.',
+      'The tab is waiting for you to resume it in the sidebar. Use browser_handoff wait to continue after takeover, or resume to end a handoff you requested.',
     );
   try {
     return await withDeveloperInterruption(ownedState, request.name, () => invokeOnTab(context, owner, request));

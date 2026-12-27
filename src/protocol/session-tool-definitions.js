@@ -191,11 +191,11 @@ export const sessionTools = {
   browser_handoff: {
     name: 'browser_handoff',
     description:
-      'Pause browser tools on a shared tab so the user can fill a masked password, card or one-time code field, or take another step only they can. Sign-in buttons and sign-in submits need no handoff. After request, use wait to resume in the same tab when the user clicks Continue or the sign-in or verification page clears after navigation. Take a fresh snapshot. Use pause_task or resume_task without a tabId to control the whole session. When a task is finished, use done with a short message to tell the user. A desktop alert shows it and each request if the user enabled alerts. With a tabId, clicking the alert opens that tab.',
+      'Pause browser tools on a shared tab so the user can fill a masked password, card or one-time code field, or take another step only they can. Sign-in buttons and sign-in submits need no handoff. After request, use wait to resume in the same tab when the user clicks Continue or the sign-in or verification page clears after navigation, or use resume to end your own request and carry on. Take a fresh snapshot. Use pause_task or resume_task without a tabId to control the whole session. When a task is finished, use done with a short message to tell the user. A desktop alert shows it and each request if the user enabled alerts. With a tabId, clicking the alert opens that tab.',
     inputSchema: body(
       {
         tabId,
-        action: choice('request', 'status', 'wait', 'done', 'pause_task', 'resume_task'),
+        action: choice('request', 'status', 'wait', 'resume', 'done', 'pause_task', 'resume_task'),
         reason: choice('login', 'verification', 'sensitive_input', 'payment', 'permission', 'manual'),
         instructions: { type: 'string', minLength: 1 },
         message: { type: 'string', minLength: 1 },

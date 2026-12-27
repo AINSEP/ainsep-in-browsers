@@ -122,3 +122,17 @@ test('recording scope stays with its owner and closes while the user has control
   controller.release(tabId);
   await assert.rejects(controller.visualScope(tabId, owner), /Share this tab/);
 });
+
+test('an agent ends the handoff it asked for, and a take-over stays with the person', async (t) => {
+  const { call, controller, panel } = await controllerFixture(t);
+  assert.deepEqual(await call('browser_handoff', { action: 'resume' }), status.ready);
+  await call('browser_handoff', { action: 'request', reason: 'manual' });
+  const waiting = call('browser_handoff', { action: 'wait' });
+  await setImmediate();
+  assert.deepEqual(await call('browser_handoff', { action: 'resume' }), status.ready);
+  assert.deepEqual(await waiting, status.ready);
+  assert.deepEqual(panel().handoffs, []);
+  await controller.takeOver(tabId);
+  await assert.rejects(call('browser_handoff', { action: 'resume' }), /user took over/);
+  assert.deepEqual(await call('browser_handoff', { action: 'status' }), status.waiting);
+});

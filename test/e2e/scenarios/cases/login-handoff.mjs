@@ -34,7 +34,7 @@ export const loginHandoff = {
     const waiting = mcp.call('browser_handoff', { tabId, action: 'wait' });
     assertToolError(
       await mcp.callRaw('browser_snapshot', { tabId }),
-      'The tab is waiting for you to resume it in the sidebar. Use browser_handoff wait to continue after takeover.',
+      'The tab is waiting for you to resume it in the sidebar. Use browser_handoff wait to continue after takeover, or resume to end a handoff you requested.',
     );
     await page.click('#signed-in');
     assert.deepEqual(await waiting, { tabId, status: 'ready' });
