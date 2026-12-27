@@ -294,6 +294,8 @@ function pageFixture(t, children, extra = {}) {
   const body = new PageElement('body', { children });
   const document = {
     body, title: 'Fixture  Bearer abcdefghijklmno',
+    addEventListener() {},
+    removeEventListener() {},
     createRange() {
       let node;
       return {

@@ -1603,6 +1603,49 @@ test('checked Enter refuses a replacement, preserves focus and honors canceled k
   assert.match(run('typed-enter-check', { ref }).error, /replaced/);
 });
 
+// Chrome ignores focus() in a sandboxed frame that nobody has clicked, so these fields refuse it.
+function refusingPage(t) {
+  const page = domPage(
+    t,
+    '<form id="form"><label>Name<input id="name"></label><button id="submit">Save</button></form><input id="other">',
+  );
+  const field = page.get('name');
+  page.document.elementFromPoint = () => field;
+  const { ref } = page.snapshot().elements.find(({ label }) => label === 'Name');
+  field.focus = () => {};
+  const act = (request) =>
+    page.run('act', { ref, ...request, signature: page.run('inspect', { ref, ...request }).signature });
+  return { ...page, field, ref, act };
+}
+
+test('typing, keys and checked Enter reach a field in a frame that refuses focus', (t) => {
+  const { document, field, get, run, ref, act } = refusingPage(t);
+  const submitted = [];
+  const keys = [];
+  get('form').requestSubmit = (button) => submitted.push(button);
+  field.addEventListener('keydown', ({ key }) => keys.push(key));
+  const enterToken = 'refused';
+  assert.equal(act({ action: 'type', text: 'Ada', enterToken }).verified, true);
+  assert.equal(document.activeElement, document.body);
+  assert.equal(run('typed-enter-check', { ref, enterToken }).native, false, 'native keys would miss the field');
+  assert.equal(run('typed-enter-page', { ref, enterToken }).dispatched, true);
+  assert.deepEqual(submitted, [get('submit')]);
+  assert.equal(act({ action: 'press', key: 'ArrowDown' }).dispatched, true);
+  assert.deepEqual(keys, ['Enter', 'ArrowDown']);
+  get('other').focus();
+  assert.match(run('typed-enter-check', { ref, enterToken }).error, /lost focus/);
+});
+
+test('a focus handler that moves focus away is not mistaken for a refusal', (t) => {
+  const { field, get, act } = refusingPage(t);
+  const other = get('other');
+  // The handler gives focus straight back, which leaves the same element focused as before the call.
+  field.focus = () => field.dispatchEvent(new field.ownerDocument.defaultView.FocusEvent('focus'));
+  other.focus();
+  assert.deepEqual(act({ action: 'type', text: 'Ada' }), { error: 'Focus moved or the field changed before input.' });
+  assert.equal(field.value, '');
+});
+
 test('closed-root CSS and text reads follow slots, deduplicate matches and withhold sensitive values', (t) => {
   const { get, document, closedRoots, run, snapshot } = domPage(
     t,

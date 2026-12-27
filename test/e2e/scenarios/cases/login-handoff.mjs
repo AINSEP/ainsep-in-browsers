@@ -21,9 +21,13 @@ export const loginHandoff = {
       { name: 'browser_handoff', args: { tabId, action: 'request', reason: 'login' } },
       async ({ status }) => {
         assert.equal(status, 'waiting_for_user');
+        // The card shows at once with a button to its tab; the plain address replaces it when that tab reaches the front.
         await waitFor(
-          () => panel.evaluate(`document.querySelector('#handoffs h2')?.textContent === 'Sign in to continue'`),
-          'the sign-in card',
+          () =>
+            panel.evaluate(
+              `document.querySelector('#handoffs h2')?.textContent === 'Sign in to continue' && Boolean(document.querySelector('#handoffs p.request-site'))`,
+            ),
+          'the sign-in card for the front tab',
         );
       },
     );

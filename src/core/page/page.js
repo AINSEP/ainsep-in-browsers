@@ -710,8 +710,32 @@ export function operateOnDocument(operation) {
     return hit;
   }
 
+  function rootOf(el) {
+    return el.getRootNode?.() ?? document;
+  }
+
   function hasFocus(el) {
-    return (el.getRootNode?.() ?? document).activeElement === el && !shadowRoot(el)?.activeElement;
+    return rootOf(el).activeElement === el && !shadowRoot(el)?.activeElement;
+  }
+
+  // Chrome ignores focus() in a sandboxed frame that nobody has clicked. No page handler runs then, so the target still holds.
+  function focusField(el, options) {
+    const root = rootOf(el);
+    const before = root.activeElement;
+    let heard = false;
+    const hear = () => { heard = true; };
+    root.addEventListener('focus', hear, true);
+    el.focus(options);
+    root.removeEventListener('focus', hear, true);
+    const refused = !heard && root.activeElement === before;
+    globalThis.__ainsepRefusedFocus = refused ? { el, before } : undefined;
+  }
+
+  // Scripted input reaches its element without focus. It only has to stay where it was when focus was refused.
+  function holdsInput(el) {
+    if (hasFocus(el)) return true;
+    const refused = globalThis.__ainsepRefusedFocus;
+    return refused?.el === el && rootOf(el).activeElement === refused.before;
   }
 
   function deepActiveElement() {
@@ -753,8 +777,9 @@ export function operateOnDocument(operation) {
     return JSON.stringify({ ...info, expanded: JSON.parse(signature).expanded }) === signature;
   }
 
-  function approvedKeyTarget(el, signature) {
-    if (!hasFocus(el) || !el.isConnected) return false;
+  // Native keys go wherever the browser's focus is, so only scripted keys may pass a looser focus check.
+  function approvedKeyTarget(el, signature, focused = hasFocus) {
+    if (!focused(el) || !el.isConnected) return false;
     const info = description(el);
     return sameFocusedTarget(info, signature) && !approvalError(actionTarget(el, info));
   }
@@ -3166,7 +3191,7 @@ export function operateOnDocument(operation) {
 
   function typedEnterGuard(el) {
     if (!el || !visible(el)) return 'The typed field was replaced or is no longer visible. Take a fresh snapshot.';
-    if (!writable(el) || !hasFocus(el)) return 'The original field changed or lost focus after typing.';
+    if (!writable(el) || !holdsInput(el)) return 'The original field changed or lost focus after typing.';
     if (!typedValueMatches(el)) return 'The typed value changed before Enter. Inspect the field before continuing.';
   }
 
@@ -3178,7 +3203,7 @@ export function operateOnDocument(operation) {
     const error = actionError(info) || formSubmitError(el);
     if (error) return { error };
     if (operation.kind === 'typed-enter-page') return pressTypedEnter(el);
-    const native = window === window.top && document.visibilityState === 'visible';
+    const native = hasFocus(el) && window === window.top && document.visibilityState === 'visible';
     return { native, role: info.role, destination: info.destination };
   }
 
@@ -3195,9 +3220,9 @@ export function operateOnDocument(operation) {
       key: 'Enter', code: 'Enter', bubbles: true, cancelable: true, composed: true,
     });
     const down = el.dispatchEvent(key('keydown'));
-    const allowed = down && el.isConnected && hasFocus(el) && el.dispatchEvent(key('keypress'));
-    if (allowed && el.isConnected && hasFocus(el) && typedValueMatches(el) && !formSubmitError(el)) typedEnterDefault(el);
-    if (el.isConnected && hasFocus(el)) el.dispatchEvent(key('keyup'));
+    const allowed = down && el.isConnected && holdsInput(el) && el.dispatchEvent(key('keypress'));
+    if (allowed && el.isConnected && holdsInput(el) && typedValueMatches(el) && !formSubmitError(el)) typedEnterDefault(el);
+    if (el.isConnected && holdsInput(el)) el.dispatchEvent(key('keyup'));
     return { dispatched: true, trusted: false, canceled: !allowed };
   }
 
@@ -3296,16 +3321,17 @@ export function operateOnDocument(operation) {
   function pressKey(el, before) {
     const keyName = operation.key;
     const key = keyName === 'Space' ? ' ' : keyName;
-    el.focus({ preventScroll: true });
-    if (!approvedKeyTarget(el, operation.signature)) {
+    focusField(el, { preventScroll: true });
+    if (!approvedKeyTarget(el, operation.signature, holdsInput)) {
       return { error: 'Focus moved or the element changed before keyboard input.' };
     }
     const keyboard = (type) => new KeyboardEvent(type, { key, code: keyName, bubbles: true, cancelable: true, composed: true });
     const href = location.href;
     const down = el.dispatchEvent(keyboard('keydown'));
-    const up = el.isConnected && hasFocus(el) && el.dispatchEvent(keyboard('keyup'));
+    const up = el.isConnected && holdsInput(el) && el.dispatchEvent(keyboard('keyup'));
     const activate = keyActivates(el, keyName);
-    if (down && up && activate && location.href === href && approvedKeyTarget(el, operation.signature)) activateElement(el);
+    const approved = () => approvedKeyTarget(el, operation.signature, holdsInput);
+    if (down && up && activate && location.href === href && approved()) activateElement(el);
     return {
       dispatched: true,
       observed: unchangedAfterAction(el, before)
@@ -3314,8 +3340,8 @@ export function operateOnDocument(operation) {
   }
 
   function typeText(el) {
-    el.focus();
-    const ready = () => hasFocus(el) && el.isConnected && sameFocusedTarget(description(el), operation.signature);
+    focusField(el);
+    const ready = () => holdsInput(el) && el.isConnected && sameFocusedTarget(description(el), operation.signature);
     if (!ready()) return { error: 'Focus moved or the field changed before input.' };
     if (el.isContentEditable) return typeInEditor(el, ready);
     const text = operation.append ? el.value + operation.text : operation.text;
@@ -3598,8 +3624,8 @@ export function operateOnDocument(operation) {
   }
 
   async function fillEditor(el) {
-    el.focus();
-    const ready = () => hasFocus(el) && el.isConnected && !actionError(actionTarget(el));
+    focusField(el);
+    const ready = () => holdsInput(el) && el.isConnected && !actionError(actionTarget(el));
     const { dispatched, verified } = await writeEditor(el, { content: { text: String(operation.value) }, append: false }, ready);
     return dispatched ? { dispatched, verified } : { error: 'Focus moved or the field changed before input.' };
   }
