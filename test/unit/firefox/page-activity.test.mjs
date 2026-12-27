@@ -243,7 +243,7 @@ test('Firefox diagnostics samples only the shared page and returns redacted aggr
   await devtools.startLog(scope);
   const call = diagnostics({ ...scope, documentSignal, detail: true, durationMs: 250 });
   await new Promise((resolve) => setImmediate(resolve));
-  for (let count = 0; count < 27; count++) {
+  for (let count = 0; count < 1001; count++) {
     api.runtime.onMessage.emit(message({ level: 'warning', timestamp: 110, text: 'private console text' }), sender());
   }
   api.runtime.onMessage.emit(message({ level: 'error', timestamp: 90, exception: true }), sender());
@@ -268,7 +268,7 @@ test('Firefox diagnostics samples only the shared page and returns redacted aggr
   const { detail, ...summary } = await call;
   assert.deepEqual(summary, {
     sampledMilliseconds: 250,
-    console: { levels: { warning: 27 }, uncaughtExceptions: 1 },
+    console: { levels: { warning: 1001 }, uncaughtExceptions: 1 },
     network: {
       requests: 5,
       pending: 1,
@@ -280,7 +280,7 @@ test('Firefox diagnostics samples only the shared page and returns redacted aggr
     },
     truncated: false,
   });
-  assert.equal(detail.console.length, 24);
+  assert.equal(detail.console.length, 1000);
   assert.equal(detail.truncated, true);
   assert.deepEqual(
     detail.network.map(({ outcome }) => outcome),

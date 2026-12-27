@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { setImmediate } from 'node:timers/promises';
+import { maxEntries } from '../../../src/core/activity-log.js';
 import { openWorkerLog } from '../../../src/chrome/service-worker-log.js';
 
 test('worker logs match the controlling script and are released when its target goes away', async () => {
@@ -111,10 +112,10 @@ test('worker log overflow creates one gap and a stopped observer abandons its pe
   const state = { lease, newId: () => 'worker-id', feed: { skip: (count) => dropped.push(count) } };
   const observer = await openWorkerLog({}, state, { scope, report: ({ event }) => reports.push(event) });
   const frames = [{ frameId: 0, documentId: 'doc', documentLifecycle: 'active', url: origin + '/' }];
-  for (let index = 0; index < 103; index++) forward('Runtime.consoleAPICalled', { index });
+  for (let index = 0; index < maxEntries + 3; index++) forward('Runtime.consoleAPICalled', { index });
   frameRead.resolve(frames);
   await setImmediate();
-  assert.equal(reports.length, 100);
+  assert.equal(reports.length, maxEntries);
   assert.equal(readCount, 1);
   assert.deepEqual(dropped, [3]);
   frameRead = Promise.withResolvers();
@@ -125,7 +126,7 @@ test('worker log overflow creates one gap and a stopped observer abandons its pe
   await setImmediate();
   assert.equal(readCount, 2);
   assert.equal(probes, 1);
-  assert.equal(reports.length, 100);
+  assert.equal(reports.length, maxEntries);
 });
 
 test('worker observation reports unavailable coverage when the document or Runtime probe cannot be opened', async () => {

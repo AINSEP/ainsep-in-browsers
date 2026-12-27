@@ -1770,7 +1770,7 @@
     },
     {
       "name": "browser_diagnostics",
-      "description": "Observe console and network event counts on the shared tab. Enable detail to include bounded individual timing and status events. Start, stop or discard a Chrome engine trace for the tab share.",
+      "description": "Observe console and network event counts on the shared tab. Enable detail to include individual timing and status events, up to 1,000 of each. Start, stop or discard a Chrome engine trace for the tab share.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -4566,7 +4566,7 @@
     },
     {
       "name": "browser_diagnostics",
-      "description": "Sample top-level console events and observable same-origin network requests in the shared tab. Optional details include relative timing and HTTP status. The browser reports requests only for permitted hosts. Start, stop or discard a Firefox Web Performance trace for the tab share.",
+      "description": "Sample top-level console events and observable same-origin network requests in the shared tab. Optional details include relative timing and HTTP status for up to 1,000 events of each kind. The browser reports requests only for permitted hosts. Start, stop or discard a Firefox Web Performance trace for the tab share.",
       "inputSchema": {
         "type": "object",
         "properties": {
