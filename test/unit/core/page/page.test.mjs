@@ -181,6 +181,15 @@ test('Enter in a form with a card field and no button asks before it submits', (
   assert.deepEqual(run('focus-sensitive', { key: 'Enter', approved: [pay] }), { sensitive: true, editable: true });
 });
 
+test('Space asks before it presses a payment button and types freely in a field', (t) => {
+  const { get, run } = domPage(t, '<button id="pay">Pay now</button><input id="note">');
+  get('pay').focus();
+  const pay = JSON.stringify(['Pay now', '']);
+  assert.deepEqual(run('focus-sensitive', { key: 'Space' }), { error: approvalMarker + pay });
+  get('note').focus();
+  assert.deepEqual(run('focus-sensitive', { key: 'Space' }), { sensitive: false, editable: true });
+});
+
 test('coordinate input checks sensitive hits, actionable ancestors and forwarded labels', (t) => {
   const { document, get, run } = domPage(
     t,
@@ -1949,10 +1958,10 @@ test('dismissal can use its checked action path inside an accessible closed root
   assert.equal(root.querySelector('button'), null);
 });
 
-test('checked Enter uses edit actions for textareas and rich text and stops on focus loss', (t) => {
+test('checked Enter edits textareas and rich text, submits a sign-in form and asks before a card form', (t) => {
   const { run, get, document, snapshot } = domPage(
     t,
-    '<textarea aria-label="Notes" id="notes"></textarea><div contenteditable="true" tabindex="0" role="textbox" aria-label="Editor" id="editor"></div><input id="standalone" aria-label="Standalone"><form><input aria-label="Account" id="ordinary"><input type="password"></form>',
+    '<textarea aria-label="Notes" id="notes"></textarea><div contenteditable="true" tabindex="0" role="textbox" aria-label="Editor" id="editor"></div><input id="standalone" aria-label="Standalone"><form><input aria-label="Account" id="ordinary"><input type="password"></form><form action="/pay"><input aria-label="Amount" id="amount"><input autocomplete="cc-number" aria-label="Card"></form>',
   );
   const editor = get('editor');
   Object.defineProperty(editor, 'isContentEditable', { value: true });
@@ -1969,11 +1978,10 @@ test('checked Enter uses edit actions for textareas and rich text and stops on f
   get('standalone').addEventListener('keypress', () => editor.focus(), { once: true });
   assert.equal(run('typed-enter-page', { ref: refs.Standalone }).dispatched, true);
   get('ordinary').focus();
-  assert.equal(
-    run('typed-enter-check', { ref: refs.Account }).error,
-    undefined,
-    'a field beside a password is ordinary',
-  );
+  assert.equal(run('typed-enter-check', { ref: refs.Account }).error, undefined);
+  get('amount').focus();
+  const pay = JSON.stringify(['', '/pay']);
+  assert.equal(run('typed-enter-check', { ref: refs.Amount }).error, approvalMarker + pay);
 });
 
 test('page reads omit sensitive descendants from control labels and keep eligible rich text', (t) => {

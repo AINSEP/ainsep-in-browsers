@@ -45,7 +45,7 @@ function alertApproval(context, { id, label, description, origin }) {
 }
 
 /** Shows a card and resolves with the person's answer. It has no expiry. */
-function ask(context, { owner, tabId, origin, description, signal }) {
+function ask(context, { owner, tabId, origin, description, signal = undefined }) {
   if (signal?.aborted || context.paused || context.taskPauses.has(owner)) return Promise.resolve(false);
   const id = context.newId();
   const label = context.clients.get(owner);
@@ -110,9 +110,10 @@ function approvingBrowser(context, request) {
 export function approvalScope(context, owner, { input, signal }) {
   if (context.approvalScoped) return context;
   const request = { owner, tabId: input.tabId, signal };
-  // Inheriting, not copying, keeps fields such as `paused` current.
-  return Object.create(context, {
-    browser: { value: approvingBrowser(context, request) },
-    approvalScoped: { value: true },
+  const scoped = { browser: approvingBrowser(context, request), approvalScoped: true };
+  // A Proxy reads fields such as `paused` live, and unlike a child object it lets a tool's writes, such as the next
+  // group number, reach the controller.
+  return new Proxy(context, {
+    get: (target, name) => (Object.hasOwn(scoped, name) ? scoped[name] : Reflect.get(target, name)),
   });
 }

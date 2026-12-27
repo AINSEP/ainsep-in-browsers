@@ -25,6 +25,7 @@ function context(onChange = () => {}) {
     activity: [],
     requests: new Map(),
     taskPauses: new Map(),
+    approvals: new Map(),
     iconWatchers: new Set(),
     browser: {
       tab: async (id) => ({ id, url: id === 9 ? 'https://replacement.test' : origin }),

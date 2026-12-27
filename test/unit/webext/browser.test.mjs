@@ -8,7 +8,7 @@ test('large upload files are staged on the document in pieces before the action'
   const requests = [];
   const executeScript = async (request) => {
     requests.push(request);
-    return [{ result: { dispatched: true } }];
+    return [{ documentId: 'doc', result: { dispatched: true } }];
   };
   const adapter = createWebExtensionBrowser({ scripting: { executeScript } });
   const files = [

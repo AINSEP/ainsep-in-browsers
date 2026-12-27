@@ -145,7 +145,7 @@ test('snapshot skips failed embedded reads and propagates a main-document failur
   await assert.rejects(call('browser_snapshot'), (error) => error === failure, 'propagate the original main error');
 });
 
-test('a snapshot leaves out empty and unanswering frames and keeps six useful documents', async (t) => {
+test('a snapshot leaves out empty and unanswering frames and reads every other one', async (t) => {
   const { browser, leaves, root, call } = await embeddedFixture(t);
   const [empty, stalled] = leaves;
   browser.runInPage = async (_tabId, documentId, operation) => {
@@ -161,8 +161,9 @@ test('a snapshot leaves out empty and unanswering frames and keeps six useful do
 
   leaves.push({ ...empty, frameId: 8, documentId: 'leaf-6' }, { ...empty, frameId: 9, documentId: 'local', url: 'https://host.test/own' });
   const crowded = await call('browser_snapshot');
-  assert.deepEqual(titles(crowded), [root.documentId, 'local', ...useful.slice(1)], "keep the page's own frame ahead of other sites");
-  assert.equal(crowded.skippedFrames, 3);
+  const ownFirst = [root.documentId, 'local', ...useful.slice(1), 'leaf-6'];
+  assert.deepEqual(titles(crowded), ownFirst, "keep the page's own frame ahead of other sites");
+  assert.equal(crowded.skippedFrames, 2);
 });
 
 test('a snapshot rejects refs that were invalidated during its final read', async (t) => {

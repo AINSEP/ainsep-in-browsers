@@ -9,6 +9,7 @@ import { pdfFetchMs } from '../../protocol/limits.js';
 // The same page size as the plain text reader.
 const defaultChars = 20_000;
 // A long PDF takes several calls. Keep the last one, so that each call does not fetch and read the file again.
+// The tab map keys it, because each call gets its own browser port for approvals.
 const lastRead = new WeakMap();
 // Viewers accept other bytes before the mark of a PDF, but only this many.
 const startBytes = 1024;
@@ -26,13 +27,13 @@ const problemTexts = {
  * Returns undefined if the address does not return a PDF.
  */
 export async function pdfPage(context, scope, { offset, maxChars = defaultChars, signal }) {
-  let read = lastRead.get(context.browser);
+  let read = lastRead.get(context.tabs);
   if (read?.documentId !== scope.documentId) {
     const source = await fetchPdf(context, scope, signal);
     if (!source) return undefined;
     read = { documentId: scope.documentId, ...(await pdfContent(context, source, { href: scope.href, signal })) };
     signal?.throwIfAborted();
-    lastRead.set(context.browser, read);
+    lastRead.set(context.tabs, read);
   }
   const { title, text, pages, incomplete } = read;
   const page = textPage(text, { offset, maxChars });

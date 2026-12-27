@@ -333,7 +333,8 @@ export function operateOnDocument(operation) {
 
   function labelContent(el, options) {
     return (el.isContentEditable || el instanceof HTMLSelectElement ? '' : labelDetails(el, options).text)
-      || (el instanceof HTMLInputElement && ['submit', 'button', 'reset'].includes(el.type) ? el.value : '');
+      // A same-origin frame has its own element classes, so instanceof would miss the caption of its buttons.
+      || (el.localName === 'input' && ['submit', 'button', 'reset'].includes(el.type) ? el.value : '');
   }
 
   function options(el) {
