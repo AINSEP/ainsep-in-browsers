@@ -107,7 +107,11 @@ test('DOM action review describes long text, select, press and an unchecked box 
     await finishReceipt();
     await pending;
   }
-  assert.equal(changes.length, 2, 'omit actions on pages with private URL components');
+  assert.deepEqual(
+    changes.slice(2).map(({ path }) => path),
+    ['/start?private=1', '/start#private'],
+    'record the whole address of the page acted on',
+  );
   const recorded = new Map(panel().activity.map(({ copy, site }) => [copy.key, site]));
   for (const key of ['activityClick', 'activityType', 'activitySelect', 'activityPress', 'activityCheck'])
     assert.equal(recorded.get(key), 'fixture.test', `recent activity saves the site for ${key}`);
@@ -321,7 +325,7 @@ test('navigation and tab changes reject modified locations or grants after appro
   await changedTab;
 });
 
-test('approved same-origin navigation with private URL parts is never recorded for replay', async (t) => {
+test('approved same-origin navigation is recorded for replay with its query and fragment', async (t) => {
   const operations = [];
   const { browser, call, approve } = await controllerFixture(t, {}, { onOperation: (entry) => operations.push(entry) });
   const navigate = t.mock.fn();
@@ -332,11 +336,15 @@ test('approved same-origin navigation with private URL parts is never recorded f
     assert.equal((await action).dispatched, true, 'dispatch an approved same-origin navigation');
     assert.deepEqual(navigate.mock.calls.at(-1).arguments, [tabId, url], 'navigate to the approved full address');
   }
-  assert.deepEqual(operations, [], 'omit private addresses from recording');
+  assert.deepEqual(
+    operations.map(({ path }) => path),
+    ['/next?private=1', '/next#private'],
+    'record the whole address, so a replay opens the same page',
+  );
   await assert.rejects(
-    call('browser_navigate', { url: 'file:///fixture' }),
-    { message: 'Navigation needs an HTTP(S) web page.' },
-    'reject a non-web navigation target',
+    call('browser_navigate', { url: 'chrome://settings' }),
+    { message: 'Navigation needs a page the browser allows.' },
+    'reject a page the browser keeps extensions out of',
   );
 });
 
@@ -354,9 +362,9 @@ test('a newly opened tab stays unshared if parent identity changes during lookup
   await approve();
   assert.equal((await opened).shared, false, 'stop before committing a child for an invalidated parent');
   await assert.rejects(
-    call('browser_tab', { action: 'open', url: 'file:///fixture' }),
-    { message: 'New tabs must open an HTTP(S) web page.' },
-    'reject a non-web child destination',
+    call('browser_tab', { action: 'open', url: 'chrome://settings' }),
+    { message: 'New tabs must open a page the browser allows.' },
+    'reject a child destination the browser keeps extensions out of',
   );
 });
 

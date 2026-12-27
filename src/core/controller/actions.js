@@ -242,7 +242,7 @@ function recordAction(context, { tabId, action, entry, target, url, args, result
   const { onOperation } = context;
   record(context, actionActivityKeys[action], { origin: entry.site });
   if (result.dispatched !== true) return;
-  if (entry.embedded || !replayable(action, args) || url.search || url.hash) {
+  if (entry.embedded || !replayable(action, args)) {
     context.onUnsupportedWorkflowStep?.({
       tabId,
       origin: url.origin,

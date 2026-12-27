@@ -477,8 +477,8 @@ async function replayNavigation({ controller, documentAt }, /** @type {ReplaySte
 }
 
 async function replayAction({ controller, documentAt }, /** @type {ReplayStepOptions} */ { tabId, panel, item, step, currentSignal, values, index }) {
-  const page = await documentAt(tabId, { origin: item.origin, signal: currentSignal, expectedPath: step.path });
-  if (page.url.search || page.url.hash) throw new Error('The tab is outside the recorded page.');
+  // Waits for the recorded address, including its query and fragment.
+  await documentAt(tabId, { origin: item.origin, signal: currentSignal, expectedPath: step.path });
   const snapshot = await wholeOutline((more) =>
     controller.call(panel, 'browser_snapshot', { args: { tabId, ...more }, signal: currentSignal }));
   const roots = snapshot.frames.filter(({ frameId }) => frameId === 0);
