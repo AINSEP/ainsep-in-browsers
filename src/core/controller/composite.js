@@ -11,7 +11,8 @@ import { beforeNavigation } from './page-load.js';
 
 // A modal dialog blocks the renderer until it closes, so bound a field write and its scope check together.
 // A busy page can take a long time to answer, and a dialog that opens ends the wait at once.
-const fillResponseMs = 60_000;
+// MCP clients commonly give up on a call after 60 seconds, so answer before that.
+const fillResponseMs = 45_000;
 // The steps after one of these work with the page that it loads.
 const navigationTools = new Set(['browser_navigate', 'browser_history']);
 

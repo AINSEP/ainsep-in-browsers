@@ -265,7 +265,7 @@ test('an unanswered field write returns an uncertain receipt when a dialog may b
   const pending = call('browser_form_fill', { fields: [{ label: 'First', value: 'a' }] });
   await setImmediate();
   // The field bound is the only one-minute timer in this call.
-  const timer = [...timers.keys()].find(({ delay }) => delay === 60_000);
+  const timer = [...timers.keys()].find(({ delay }) => delay === 45_000);
   assert.ok(timer, 'the field write was not bounded');
   timers.get(timer)();
   assert.deepEqual(await pending, {
@@ -309,7 +309,7 @@ test('an unanswered scope check after the write is bounded and reports an uncert
   browser.fillField = async () => ({ dispatched: true, verified: true });
   const pending = call('browser_form_fill', { fields: [{ label: 'First', value: 'a' }] });
   await setImmediate();
-  const timer = [...timers.keys()].find(({ delay }) => delay === 60_000);
+  const timer = [...timers.keys()].find(({ delay }) => delay === 45_000);
   assert.ok(timer, 'the post-write scope check was not bounded');
   timers.get(timer)();
   assert.deepEqual(await pending, {
