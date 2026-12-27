@@ -172,7 +172,7 @@ export const sessionTools = {
       },
       ['action'],
     ),
-    annotations: annotations(false),
+    annotations: annotations(false, { destructiveHint: true }),
   },
   list_connected_browsers: {
     name: 'list_connected_browsers',

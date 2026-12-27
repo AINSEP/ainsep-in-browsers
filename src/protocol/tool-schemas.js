@@ -12,9 +12,10 @@ export const body = (properties = {}, required = []) => ({
   required,
   additionalProperties: false,
 });
-export const annotations = (readOnlyHint) => ({
+// Hosts ask the person before a destructive tool, so only a tool whose own actions delete stored data says it is one.
+export const annotations = (readOnlyHint, { destructiveHint = false } = {}) => ({
   readOnlyHint,
-  destructiveHint: !readOnlyHint,
+  destructiveHint,
   idempotentHint: readOnlyHint,
   openWorldHint: true,
 });

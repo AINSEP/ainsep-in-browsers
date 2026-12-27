@@ -257,11 +257,12 @@ const otherControls = [
 ];
 
 test('a button or link that says delete or empties the trash asks before it is pressed', (t) => {
-  const { document, get, run } = domPage(t, '<div id="box"></div>');
+  const boxes = [...deleteControls, ...otherControls].map((markup, index) => `<div id="box${index}">${markup}</div>`);
+  const { document, get, run } = domPage(t, boxes.join(''));
   const point = { x: 1, y: 1 };
   const press = (markup) => {
-    get('box').innerHTML = markup;
-    const hit = get('box').querySelector('span') ?? get('box').firstElementChild;
+    const box = get(`box${[...deleteControls, ...otherControls].indexOf(markup)}`);
+    const hit = box.querySelector('span') ?? box.firstElementChild;
     document.elementFromPoint = () => hit;
     return run('coordinate-point', { point });
   };

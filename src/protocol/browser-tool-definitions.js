@@ -92,7 +92,7 @@ export const browserTools = {
       },
       ['tabId', 'action'],
     ),
-    annotations: annotations(false),
+    annotations: annotations(false, { destructiveHint: true }),
   },
   browser_storage: {
     name: 'browser_storage',
@@ -120,7 +120,7 @@ export const browserTools = {
       },
       ['tabId', 'area', 'action'],
     ),
-    annotations: annotations(false),
+    annotations: annotations(false, { destructiveHint: true }),
   },
   browser_emulate: {
     name: 'browser_emulate',
@@ -284,7 +284,7 @@ export const browserTools = {
       },
       ['tabId', 'url'],
     ),
-    annotations: annotations(false),
+    annotations: annotations(false, { destructiveHint: true }),
   },
 
   browser_resize: {
