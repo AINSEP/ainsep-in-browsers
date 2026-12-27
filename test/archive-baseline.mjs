@@ -31,6 +31,7 @@ const protocolAdditions = [
   'protocol/browser-tool-definitions.js',
   'protocol/input-tool-definitions.js',
   'protocol/developer-events.js',
+  'protocol/efforts.js',
   'protocol/page-tool-definitions.js',
   'protocol/schema-overrides.js',
   'protocol/session-tool-definitions.js',
@@ -104,6 +105,12 @@ const sharedAdditions = [
   'core/controller/pointer-session.js',
   'core/controller/type-and-enter.js',
   'core/controller/download-watches.js',
+  // Added for tool calls that reach into embedded frames, queue per tab, and record workflow steps.
+  'core/controller/embedded-frames.js',
+  'core/controller/tab-turns.js',
+  'core/controller/workflow-step.js',
+  // Added for streamed model replies.
+  'core/model-stream.js',
   'core/controller/evaluation-results.js',
   'core/controller/highlight.js',
   'core/controller/dismiss.js',
