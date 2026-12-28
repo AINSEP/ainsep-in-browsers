@@ -55,8 +55,12 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      # Size is a warning. Complexity and depth violations fail lint.
+      # File size is a warning. Function size, complexity and depth violations fail lint.
+      - run: npm run lint:ox
+        if: ${{ !cancelled() }}
+      # The rules Oxlint does not have: cognitive complexity, architecture and log safety.
       - run: npm run lint
+        if: ${{ !cancelled() }}
       - run: npm run format:check
         if: ${{ !cancelled() }}
       - run: npm run lint:firefox

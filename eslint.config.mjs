@@ -1,7 +1,15 @@
 import js from '@eslint/js';
 import sonarjs from 'eslint-plugin-sonarjs';
 import globals from 'globals';
+import oxlint from './.oxlintrc.json' with { type: 'json' };
 import architecture from './scripts/eslint/architecture.mjs';
+
+// Oxlint (`npm run lint:ox`) enforces its configured rules, so ESLint skips them. These two stay in both:
+// ESLint also reports irregular whitespace in template strings and redeclarations made by `global` comments.
+const alsoInEslint = ['no-irregular-whitespace', 'no-redeclare'];
+const oxlintOnly = [oxlint, ...oxlint.overrides]
+  .flatMap(({ rules }) => Object.keys(rules))
+  .filter((rule) => !alsoInEslint.includes(rule));
 
 // Files whose exported function Chrome or Firefox serialises into a page with
 // scripting.executeScript. That outer wrapper must stay self-contained, so it alone
@@ -56,6 +64,7 @@ const rawConsoleArguments = [
 export default [
   { ignores: ['dist/', 'node_modules/', 'coverage/', 'AI-Dev-Shop/', '.semgrep/'] },
   js.configs.recommended,
+  { rules: Object.fromEntries(oxlintOnly.map((rule) => [rule, 'off'])) },
   {
     files: ['**/*.{js,mjs}'],
     languageOptions: {
@@ -66,14 +75,8 @@ export default [
     linterOptions: { reportUnusedDisableDirectives: 'error' },
     plugins: { sonarjs },
     rules: {
-      // Function shape. Violations still listed in eslint-suppressions.json are being
-      // refactored away; the list must end up empty.
-      'max-lines-per-function': ['error', functionSize],
-      complexity: ['error', 11],
+      // The other complexity and size limits are in .oxlintrc.json. Oxlint has no cognitive complexity rule.
       'sonarjs/cognitive-complexity': ['error', 11],
-      'max-depth': ['error', 3],
-      'max-params': ['error', 3],
-      'max-lines': ['warn', { max: 500, skipBlankLines: true, skipComments: true }],
     },
   },
   {
@@ -82,16 +85,6 @@ export default [
     rules: {
       'architecture/layer-imports': 'error',
       'architecture/no-browser-globals': 'error',
-    },
-  },
-  {
-    files: ['{src,apps}/**/*.{js,mjs,cjs}'],
-    ignores: ['src/companion/ainsep.mjs'],
-    rules: {
-      'no-restricted-properties': [
-        'error',
-        { object: 'process', property: 'env', message: 'Read environment variables in the companion CLI.' },
-      ],
     },
   },
   {
@@ -124,9 +117,8 @@ export default [
   {
     files: injectedPageFunctions,
     rules: {
-      'max-lines-per-function': 'off',
+      // Oxlint cannot exempt functions by name, so it skips these files and this rule covers them.
       'architecture/max-lines-per-function': ['error', { ...functionSize, exempt: injectedWrappers }],
     },
   },
-  { files: tests, rules: { 'max-lines-per-function': 'off' } },
 ];

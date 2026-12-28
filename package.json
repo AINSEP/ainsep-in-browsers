@@ -18,6 +18,7 @@
     "test:coverage:chrome": "node scripts/coverage/coverage.mjs --chrome",
     "test:coverage:baseline": "node scripts/coverage/coverage.mjs --update-baseline",
     "lint": "eslint .",
+    "lint:ox": "oxlint --report-unused-disable-directives-severity=error",
     "lint:deps": "depcruise --config .dependency-cruiser.mjs --output-type err src apps scripts",
     "lint:prune": "eslint . --prune-suppressions",
     "lint:firefox": "node scripts/build.mjs --browser firefox --mode release && node scripts/lint-firefox.mjs dist/firefox",
