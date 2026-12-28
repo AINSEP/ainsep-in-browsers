@@ -29,8 +29,8 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: npm test
-      # Fails when any metric drops below scripts/coverage/baseline.json.
+      # The only unit run: it runs `npm test` under coverage and fails on any failing test
+      # or any metric below scripts/coverage/baseline.json.
       - run: npm run test:coverage:check
         if: ${{ !cancelled() }}
       # Keeps the raw coverage maps so uncovered lines and branches can be read without rerunning tests.

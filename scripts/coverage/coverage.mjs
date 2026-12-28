@@ -47,6 +47,16 @@ function run(command, args, { cwd, env }) {
   if (child.status !== 0) throw new Error(`${command} ${args.join(' ')} failed (${child.status ?? child.signal}).`);
 }
 
+// This is CI's only unit run. Measure coverage even when a test fails, so one run reports both; the exit code stays failed.
+function runTests(env) {
+  try {
+    run('npm', ['test'], { cwd: root, env });
+  } catch (error) {
+    console.error(error.message);
+    process.exitCode = 1;
+  }
+}
+
 async function rawMap(directory) {
   const map = createCoverageMap({});
   const files = await readdir(directory);
@@ -179,7 +189,7 @@ try {
   const instrumentedEnv = { NODE_OPTIONS: nodeOptions, AINSEP_COVERAGE_INSTRUMENTED: prepared };
   await Promise.all([mkdir(testsRaw), mkdir(buildRaw), mkdir(join(buildSource, 'scripts'), { recursive: true })]);
   const inventory = await prepareInstrumentation(prepared, [...runtime, ...buildFiles]);
-  run('npm', ['test'], { cwd: root, env: { ...instrumentedEnv, AINSEP_COVERAGE_RAW: testsRaw } });
+  runTests({ ...instrumentedEnv, AINSEP_COVERAGE_RAW: testsRaw });
   const { tests, releaseTests } = partitionTestCoverage(await rawMap(testsRaw), runtime, {
     buildFiles,
     fileCoverageFor: (file) => inventory.fileCoverageFor(file),
@@ -227,7 +237,7 @@ try {
   if (chrome) measured['chrome-smoke-v8'] = measuredPercentages(chrome);
 
   const perFile = combinedPerFilePercentages(tests, build, root);
-  if (values['update-baseline']) {
+  if (values['update-baseline'] && !process.exitCode) {
     baseline = raisedBaseline(measured, baseline);
     await writeFile(baselineFile, JSON.stringify(baseline, null, 2) + '\n');
     console.log(`Raised the coverage baseline where coverage improved: ${relative(root, baselineFile)}`);
