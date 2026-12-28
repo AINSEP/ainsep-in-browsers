@@ -36,16 +36,16 @@ These come from the approved [architecture plan](docs/architecture-plan.md#conve
 
 ## Checks before committing
 
-Run `npm test`, `npm run lint` and `npm run format:check`. `npm install` sets `core.hooksPath` to `.githooks`, whose pre-commit hook runs Prettier and ESLint on the staged files only. CI also runs `npm run test:coverage:check`, `npm run lint:firefox` and the Chrome for Testing smoke. ESLint treats the function size, complexity, nesting and parameter limits in convention 9 as errors. Format new files with Prettier. Files listed in `.prettierignore` predate it and are not reformatted in bulk.
+Run `npm test`, `npm run lint` and `npm run format:check`. `npm install` sets `core.hooksPath` to `.githooks`, whose pre-commit hook runs Prettier and ESLint on the staged files only. CI runs the unit tests once, through `npm run test:coverage:check` (which runs `npm test` under coverage). It also runs `npm run lint:firefox` and the Chrome for Testing smoke. ESLint treats the function size, complexity, nesting and parameter limits in convention 9 as errors. Format new files with Prettier. Files listed in `.prettierignore` predate it and are not reformatted in bulk.
 
 ## Quality gates
 
-The CI workflow runs on pull requests that are ready for review, pushes to `main`, and manual dispatch from GitHub Actions. Draft pull requests skip every job until they are marked ready. A newer commit replaces an unfinished run on the same branch, except on `main`. The Quality gates job reports each step's outcome and fails if a gate listed in `BLOCKING_GATES` did not succeed.
+The CI workflow runs on pull requests that are ready for review, pushes to `main`, and manual dispatch from GitHub Actions. Draft pull requests skip every job until they are marked ready. A newer commit replaces an unfinished run on the same branch; manual runs replace only earlier manual runs of that branch, and runs on `main` are never cancelled. The test browser versions are pinned in the `env` block of the workflow. The Quality gates job reports each step's outcome and fails if a gate listed in `BLOCKING_GATES` did not succeed.
 
 | Gate | What it guards | Policy | CI command |
 | --- | --- | --- | --- |
 | ESLint and Prettier | Layer and global rules, function size and complexity limits, and formatting | Blocking (lint job) | `npm run lint`, `npm run format:check` |
-| Unit tests and coverage | Every unit test passes and every measured file has 100% line, branch, function and statement coverage | Blocking (unit job) | `npm test`, `npm run test:coverage:check` |
+| Unit tests and coverage | Every unit test passes and every measured file has 100% line, branch, function and statement coverage | Blocking (unit job) | `npm run test:coverage:check` (runs `npm test` under coverage) |
 | Coverage baseline | Lowered aggregate floors, a re-added per-file map, or more coverage-ignore directives | Blocking on pull requests | `node scripts/coverage/baseline-guard.mjs "origin/$BASE_REF"` |
 | Chrome and Firefox smoke | The packaged extensions load and work in headless Chrome for Testing and Firefox | Blocking (smoke jobs) | See the smoke jobs in `.github/workflows/ci.yml` |
 | Agent scenarios | Packaged extensions driven headless through the companion and MCP against fixture pages | Blocking | See the scenario jobs in `.github/workflows/ci.yml` |
@@ -55,7 +55,7 @@ The CI workflow runs on pull requests that are ready for review, pushes to `main
 | Semgrep | Dynamic JavaScript, unsafe HTML and script injection, and weakened browser/companion identity checks | Blocking | `semgrep --error --metrics=off --config .semgrep/` with `--baseline-commit` set to the PR base SHA on pull requests |
 | Semgrep rule tests | Expected matches and exceptions for every local rule | Blocking | From `.semgrep/`, run `semgrep --test . --metrics=off --strict --json`. CI checks that each rule has at least one expected match. |
 | Dependency cruiser | Import layers, adapter boundaries, public entries, cycles, unresolved imports, and runtime imports of development dependencies | Blocking | `npm run lint:deps` |
-| Manifest permissions | Changes to generated Chrome and Firefox permissions, content script match patterns, external connections, or web-accessible resources | Blocking | `npm test` in the unit test job |
+| Manifest permissions | Changes to generated Chrome and Firefox permissions, content script match patterns, external connections, or web-accessible resources | Blocking | `npm run test:coverage:check` in the unit test job |
 | Firefox package lint | Packaging and WebExtension manifest errors | Blocking | `npm run lint:firefox` in the lint job |
 | Knip | Unused files, exports, dependencies and devDependencies | Blocking | `npm run lint:unused` |
 | Why-comments | Regular expressions, literal delays, and magic numbers on added JavaScript source lines | Blocking on pull requests | `node scripts/why-comments.mjs "origin/$BASE_REF"` |

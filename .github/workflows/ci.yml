@@ -11,10 +11,21 @@ on:
 permissions:
   contents: read
 
-# One group per branch, so a newer commit replaces its older run. Runs on main always finish.
+# Push and pull request runs share one group per branch, so a newer commit replaces its older run.
+# Manual runs have their own group per branch, so they do not cancel those. Each run on main has its
+# own group: GitHub cancels a waiting run in a shared group even when cancel-in-progress is false.
 concurrency:
-  group: ci-${{ github.head_ref || github.ref_name }}
+  group: >-
+    ci-${{ github.ref == 'refs/heads/main' && github.run_id ||
+    format('{0}-{1}', github.event_name == 'workflow_dispatch' && 'manual' || 'auto', github.head_ref || github.ref_name) }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+# Pinned so a new browser release cannot turn an unchanged commit red. To bump, change both values here
+# in a pull request and let its browser jobs pass. Published versions:
+# https://googlechromelabs.github.io/chrome-for-testing/ and https://www.mozilla.org/firefox/releases/
+env:
+  CFT_VERSION: 159.0.8154.112
+  FIREFOX_VERSION: stable_162.0.2
 
 jobs:
   test:
@@ -29,8 +40,8 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: npm test
-      # Fails when any metric drops below scripts/coverage/baseline.json.
+      # The only unit run: it runs `npm test` under coverage and fails on any failing test
+      # or any metric below scripts/coverage/baseline.json.
       - run: npm run test:coverage:check
         if: ${{ !cancelled() }}
       # Keeps the raw coverage maps so uncovered lines and branches can be read without rerunning tests.
@@ -67,9 +78,6 @@ jobs:
     if: github.event.pull_request.draft != true
     runs-on: ubuntu-24.04
     timeout-minutes: 20
-    env:
-      # Pin a version here (for example 158.0.8127.36) to make a failure reproducible.
-      CFT_VERSION: stable
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -102,7 +110,7 @@ jobs:
           node-version: 22
       - name: Install Chrome for Testing
         run: |
-          installed=$(npx --yes @puppeteer/browsers install chrome@stable --path "$RUNNER_TEMP/chrome-for-testing" | tail -n 1)
+          installed=$(npx --yes @puppeteer/browsers install "chrome@${CFT_VERSION}" --path "$RUNNER_TEMP/chrome-for-testing" | tail -n 1)
           echo "AINSEP_CHROME=${installed#* }" >> "$GITHUB_ENV"
       # Ubuntu 24.04 blocks the unprivileged user namespaces Chrome's sandbox needs.
       - name: Allow the Chrome sandbox
@@ -125,9 +133,6 @@ jobs:
     if: github.event.pull_request.draft != true
     runs-on: ubuntu-24.04
     timeout-minutes: 20
-    env:
-      # Pin a version here (for example stable_150.0) to make a failure reproducible.
-      FIREFOX_VERSION: stable
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -154,9 +159,6 @@ jobs:
     if: github.event.pull_request.draft != true
     runs-on: ubuntu-24.04
     timeout-minutes: 30
-    env:
-      # Pin a version here (for example 158.0.8127.36) to make a failure reproducible.
-      CFT_VERSION: stable
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -174,7 +176,7 @@ jobs:
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - name: Install Firefox for the cross-browser switch scenario
         run: |
-          installed=$(npx --yes @puppeteer/browsers install firefox@stable --path "$RUNNER_TEMP/firefox" | tail -n 1)
+          installed=$(npx --yes @puppeteer/browsers install "firefox@${FIREFOX_VERSION}" --path "$RUNNER_TEMP/firefox" | tail -n 1)
           echo "AINSEP_FIREFOX=${installed#* }" >> "$GITHUB_ENV"
           echo "AINSEP_GECKODRIVER=$GECKOWEBDRIVER/geckodriver" >> "$GITHUB_ENV"
       - name: Build the portable package
@@ -220,9 +222,6 @@ jobs:
     if: github.event.pull_request.draft != true
     runs-on: ubuntu-24.04
     timeout-minutes: 30
-    env:
-      # Pin a version here (for example stable_150.0) to make a failure reproducible.
-      FIREFOX_VERSION: stable
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
