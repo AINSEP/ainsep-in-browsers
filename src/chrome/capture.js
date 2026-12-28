@@ -126,7 +126,7 @@ function queuedFrame(api, tabId, frame) {
   queues.set(api, tabs);
   return async (...args) => {
     const previous = tabs.get(tabId);
-    const done = Promise.withResolvers();
+    const done = /** @type {PromiseWithResolvers<void>} */ (Promise.withResolvers());
     tabs.set(tabId, done.promise);
     try {
       await previous;

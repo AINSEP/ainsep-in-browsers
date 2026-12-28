@@ -99,7 +99,7 @@ function startEncoders(media, image, stop) {
   media.gif = createGifEncoder(media.gifCanvas.width, media.gifCanvas.height);
   media.stream = canvas.captureStream(0);
   media.recorder = new MediaRecorder(media.stream, { mimeType: 'video/webm', videoBitsPerSecond: 640_000 });
-  const finished = Promise.withResolvers();
+  const finished = /** @type {PromiseWithResolvers<Event | void>} */ (Promise.withResolvers());
   media.recorder.onstop = finished.resolve;
   media.recorder.ondataavailable = ({ data }) => {
     if (data.size) media.chunks.push(data);

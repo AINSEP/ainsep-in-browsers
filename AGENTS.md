@@ -22,21 +22,27 @@ These come from the approved [architecture plan](docs/architecture-plan.md#conve
 7. **Injected page functions** live in `core/page/` or `chrome/visual/`. They are self-contained, never import, and use `(globalThis.browser ?? globalThis.chrome)`. Only the outer wrappers are exempt from the function-size rule. Their inner functions obey every rule that applies to the file. The global-usage exemption still applies to the injected files.
 8. **Background listeners** are registered synchronously at top level. Timers that must survive suspension use `alarms`.
 9. **Size and complexity.**
-   - Lint errors enforce a maximum of 50 lines per function, excluding blank lines and comments. The size rule exempts `*.test.js` and `*.test.mjs` files, `test/unit/`, `test/contract/`, `test/fixtures/`, top-level `test/*.mjs` scripts, and the top-level injected wrappers `operateOnDocument`, `pageMetricsEntry`, `frameGeometry`, `observeVisualPointer`, `evaluateRequestedPageScript`, `hookPageConsole`, and `syntheticInput`.
+   - Lint errors (Oxlint) enforce a maximum of 50 lines per function, excluding blank lines and comments. The size rule exempts `*.test.js` and `*.test.mjs` files, `test/unit/`, `test/contract/`, `test/fixtures/`, top-level `test/*.mjs` scripts, and the top-level injected wrappers `operateOnDocument`, `pageMetricsEntry`, `frameGeometry`, `observeVisualPointer`, `evaluateRequestedPageScript`, `hookPageConsole`, and `syntheticInput`.
    - Lint errors enforce cyclomatic and cognitive complexity of at most 11, nesting depth of at most 3, and at most 3 parameters. When grouping additional arguments, use required arguments first, then one options object.
    - Files over 500 lines, excluding blank lines and comments, trigger a lint warning.
    - `eslint-suppressions.json` is empty and must stay empty. Fix a violation instead of suppressing it, and do not add `eslint-disable` comments.
 10. **Tests.** `test/unit/` mirrors `src/`, `test/contract/` holds the port contract, and `test/e2e/` runs built packages. Unit tests import `src/`, never `dist/`. Every measured file must reach 100% coverage for lines, branches, functions and statements. Coverage measures JavaScript files under `src/**` and `apps/**` and all `.mjs`, `.js` and `.cjs` files under `scripts/**`, with release-builder scripts reported separately. The three coverage harness files `scripts/coverage/coverage.mjs`, `scripts/coverage/loader.mjs` and `scripts/coverage/register.mjs` run outside the measured code to install and collect instrumentation. The baseline requires 100% in both aggregate reports and forbids per-file floors. Each coverage-ignore directive requires a reason after ` -- ` in the same comment. The ignore count must match the baseline and can only shrink.
 11. **Core text is browser-neutral** or uses `ports.label`.
 12. **One version source:** the root `package.json`. Bump `bridgeVersion` on wire changes.
-13. **No bundler, TypeScript, DI container or new runtime dependency** without a recorded decision. `jsdom` is a recorded test-only devDependency for DOM unit tests, and TypeScript is a recorded devDependency for the blocking JavaScript type check (see the architecture plan's decisions). Neither ships, and source files stay JavaScript.
+13. **No bundler, TypeScript, DI container or new runtime dependency** without a recorded decision. `jsdom` is a recorded test-only devDependency for DOM unit tests. `tsrs` (the Rust TypeScript checker, for the blocking JavaScript type check) and `oxlint` are recorded devDependencies (see the architecture plan's decisions). None of them ships, and source files stay JavaScript.
 14. **Why-comments.** Explain why a regular expression, magic number, timing choice, or browser workaround is needed. Put the comment at the end of the line or on a comment line within the preceding three lines.
 
 `npm run lint` enforces the layer and global rules through `scripts/eslint/architecture.mjs`.
 
+## Type checking and linting
+
+- **Type check with `tsrs` only.** Never run `tsc`, here or in CI, and do not add a script, workflow, hook or instruction that calls it.
+- **When `tsrs` is wrong where `tsc` was right** (a missed error, a false error, a crash or different output), record it under "tsrs mismatches" in the [architecture plan](docs/architecture-plan.md#tsrs-mismatches) with the `tsrs` version, the smallest code that shows it, what was expected, what happened and the workaround. Never put `tsc` back without the owner's approval. A real error that was missed before is not a mismatch: fix the code.
+- **Lint with Oxlint first.** A rule goes in `.oxlintrc.json` when Oxlint supports it. ESLint keeps only what Oxlint does not cover (cognitive complexity, the architecture and log-safety rules, `no-dupe-args`, `no-octal`, and the extra cases of `no-irregular-whitespace` and `no-redeclare`) and runs only in CI. `eslint.config.mjs` turns off the rules listed in `.oxlintrc.json`.
+
 ## Checks before committing
 
-Run `npm test`, `npm run lint` and `npm run format:check`. `npm install` sets `core.hooksPath` to `.githooks`, whose pre-commit hook runs Prettier and ESLint on the staged files only. CI runs the unit tests once, through `npm run test:coverage:check` (which runs `npm test` under coverage). It also runs `npm run lint:firefox` and the Chrome for Testing smoke. ESLint treats the function size, complexity, nesting and parameter limits in convention 9 as errors. Format new files with Prettier. Files listed in `.prettierignore` predate it and are not reformatted in bulk.
+Run `npm run lint:ox`, `npx --no-install tsrs -p tsconfig.json` and `npm run format:check`, plus the tests that cover your change. ESLint and the full test suite run in CI. `npm install` sets `core.hooksPath` to `.githooks`, whose pre-commit hook runs Prettier and Oxlint on the staged files only. CI runs the unit tests once, through `npm run test:coverage:check` (which runs `npm test` under coverage). It also runs `npm run lint`, `npm run lint:firefox` and the Chrome for Testing smoke. Both linters treat the function size, complexity, nesting and parameter limits in convention 9 as errors. Format new files with Prettier. Files listed in `.prettierignore` predate it and are not reformatted in bulk.
 
 ## Quality gates
 
@@ -44,7 +50,8 @@ The CI workflow runs on pull requests that are ready for review, pushes to `main
 
 | Gate | What it guards | Policy | CI command |
 | --- | --- | --- | --- |
-| ESLint and Prettier | Layer and global rules, function size and complexity limits, and formatting | Blocking (lint job) | `npm run lint`, `npm run format:check` |
+| Oxlint | Recommended JavaScript rules, function size, complexity, nesting and parameter limits, and `process.env` reads | Blocking (lint job) | `npm run lint:ox` |
+| ESLint and Prettier | Layer and global rules, cognitive complexity, the few rules Oxlint does not cover, and formatting | Blocking (lint job) | `npm run lint`, `npm run format:check` |
 | Unit tests and coverage | Every unit test passes and every measured file has 100% line, branch, function and statement coverage | Blocking (unit job) | `npm run test:coverage:check` (runs `npm test` under coverage) |
 | Coverage baseline | Lowered aggregate floors, a re-added per-file map, or more coverage-ignore directives | Blocking on pull requests | `node scripts/coverage/baseline-guard.mjs "origin/$BASE_REF"` |
 | Chrome and Firefox smoke | The packaged extensions load and work in headless Chrome for Testing and Firefox | Blocking (smoke jobs) | See the smoke jobs in `.github/workflows/ci.yml` |
@@ -61,5 +68,5 @@ The CI workflow runs on pull requests that are ready for review, pushes to `main
 | Why-comments | Regular expressions, literal delays, and magic numbers on added JavaScript source lines | Blocking on pull requests | `node scripts/why-comments.mjs "origin/$BASE_REF"` |
 | Log safety | Raw error objects and stack traces in console output from source, apps and scripts | Blocking | `./node_modules/.bin/eslint src apps scripts` |
 | Tool and UI parity | One sidebar or browser equivalent or a reason for each MCP tool, in protocol order | Blocking | `node --test test/unit/protocol/tool-ui-parity.test.mjs` |
-| JavaScript type check | TypeScript diagnostics in `src` and `apps` | Blocking | `npm run typecheck` |
-| Pre-commit hook | Prettier and ESLint on staged files | Local only, before each commit | `.githooks/pre-commit` |
+| JavaScript type check | TypeScript diagnostics from `tsrs` in `src` and `apps` | Blocking | `npm run typecheck` |
+| Pre-commit hook | Prettier and Oxlint on staged files | Local only, before each commit | `.githooks/pre-commit` |

@@ -9,7 +9,7 @@ Sources: a code review, an architecture review and a tooling-gap review, all rea
 - One shared, browser-agnostic core, plus a Chrome layer and a Firefox layer.
 - A build script that produces a separate, loadable package for each browser, in both dev and release modes.
 - Modular code with injected dependencies and explicit interfaces (ports), so later changes stay local, without ceremony a two-browser extension doesn't need.
-- No bundler, TypeScript, DI container or npm workspaces unless a recorded decision adds them.
+- No bundler, TypeScript, DI container or npm workspaces unless a recorded decision adds them. (`tsrs` type checks the JavaScript; see the decisions below.)
 
 ## Current problems
 
@@ -245,3 +245,10 @@ These are the changes made after Gemini 4 Neon's review on 2026-12-02. Its verdi
 - **Phase 1.6 why-comments:** Block pull requests that add regular expressions, literal delays, or magic numbers without a nearby comment explaining why they are needed. Compare JavaScript source under `src/` and `apps/` with the merge base so the gate applies to added lines. The lexer handles template literals line by line and can mistake regex-like or number-like text inside a multiline template for code.
 - **Phase 1.6 quality gates.** Block raw errors and stack traces in console logging with ESLint and require each MCP tool to have a documented UI equivalent or reason in the parity list. Use TypeScript to check the existing JavaScript in `src` and `apps` without emitting files, and block CI when the JavaScript type check reports diagnostics.
 - **Phase 1.6 pre-commit hook.** A plain `.githooks/pre-commit` script, enabled by `npm run prepare` setting `core.hooksPath`, runs Prettier and ESLint on staged files only. It adds no dependency, and CI remains the authority.
+- **Owner decision (2026-12-28, type check and lint tools):** Use `tsrs` (the Rust TypeScript checker, pinned to 7.1.0-rc.2) for the JavaScript type check and Oxlint for linting, both as devDependencies. This replaces the TypeScript devDependency and `tsc` named above; `tsc` is never run. Rules Oxlint supports are enforced by Oxlint, in CI and in the pre-commit hook. ESLint keeps only the rules Oxlint does not cover and runs in CI. `eslint-plugin-sonarjs` still installs the `typescript` library for itself.
+
+## tsrs mismatches
+
+Record each case where `tsrs` is wrong where `tsc` was right: the `tsrs` version, the smallest code that shows it, what was expected, what happened and the workaround.
+
+None found.

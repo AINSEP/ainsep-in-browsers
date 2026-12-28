@@ -397,7 +397,7 @@ export function verifyCaptureGeometry(before, after) {
   }
 }
 
-/** @param {{canvas: OffscreenCanvas, regionsMasked: number, encoded: string, mimeType: string, viewport: object, clipped: object, pointer?: object, retained?: object, settings?: object, pixels?: object}} rendered */
+/** @param {{canvas: OffscreenCanvas, regionsMasked: number, encoded: string, mimeType: string, viewport: object, clipped: object, pointer?: object, retained?: object, settings?: {scale?: number | string}, pixels?: object}} rendered */
 export function captureImage(
   { canvas, regionsMasked, encoded, mimeType, viewport, clipped, pointer, retained, settings, pixels },
   { fullPage, before, initialPicture, finalPicture },

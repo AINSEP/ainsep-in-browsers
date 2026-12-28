@@ -78,6 +78,7 @@ function summarize(activity, { origin, detail, startedAt }) {
   };
 }
 
+/** @returns {Promise<void>} */
 function sleepChunk(duration, signal) {
   signal?.throwIfAborted();
   return new Promise((resolve, reject) => {

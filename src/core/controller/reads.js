@@ -236,7 +236,7 @@ async function waitProbe(context, owner, { input, until }) {
 
 async function waitPoll({ setTimer, clearTimer }, signal, delay) {
   signal?.throwIfAborted();
-  const { promise, resolve } = Promise.withResolvers();
+  const { promise, resolve } = /** @type {PromiseWithResolvers<void>} */ (Promise.withResolvers());
   const timer = setTimer(resolve, delay);
   const wake = () => resolve();
   signal?.addEventListener('abort', wake, { once: true });

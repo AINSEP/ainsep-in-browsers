@@ -482,6 +482,7 @@ async function replayAction({ controller, documentAt }, /** @type {ReplayStepOpt
   const snapshot = await wholeOutline((more) =>
     controller.call(panel, 'browser_snapshot', { args: { tabId, ...more }, signal: currentSignal }));
   const ref = replayTarget(snapshot.frames, step);
+  /** @type {Record<string, unknown>} */
   const args = { tabId, ref, ...step.input, ...await replayValue(controller, options) };
   const receipt = await controller.call(panel, actionTools[step.action], { args, signal: currentSignal });
   const enterLost = args.enter && receipt.enter?.dispatched !== true;
