@@ -239,7 +239,12 @@ async function readSharedTab(context, tabId, { state, allowBlank }) {
 }
 
 /** @typedef {{tabId: number, origin: string, owner: string, panel: string, transfer?: boolean, opened?: boolean}} ShareRequest */
-export function share(context, /** @type {ShareRequest} */ request, canCommit) {
+/**
+ * @param {any} context
+ * @param {ShareRequest} request
+ * @param {() => boolean} [canCommit]
+ */
+export function share(context, request, canCommit) {
   return withReportedIcon(context, request.tabId, (latest) => commitShare(context, request, { canCommit, latest }));
 }
 

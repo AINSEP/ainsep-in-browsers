@@ -27,7 +27,7 @@ function watchDeparture(api, tabId) {
     api.webNavigation.onHistoryStateUpdated,
     api.webNavigation.onReferenceFragmentUpdated,
   ];
-  const { promise: observed, resolve } = Promise.withResolvers();
+  const { promise: observed, resolve } = /** @type {PromiseWithResolvers<void>} */ (Promise.withResolvers());
   const removed = (id) => {
     if (id === tabId) resolve();
   };

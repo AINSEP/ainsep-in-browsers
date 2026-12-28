@@ -125,6 +125,7 @@ export function typedSummary(typed, inserted) {
 }
 
 // Pacing waits between characters and gives up as soon as the call is cancelled.
+/** @returns {Promise<void>} */
 export function pause(milliseconds, signal) {
   signal?.throwIfAborted();
   if (!milliseconds) return Promise.resolve();

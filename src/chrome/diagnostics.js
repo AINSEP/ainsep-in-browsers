@@ -36,6 +36,7 @@ function sameOriginFrames(root, origin) {
   return frames;
 }
 
+/** @returns {Promise<void>} */
 function delay(ms, signal) {
   signal.throwIfAborted();
   return new Promise((resolve, reject) => {

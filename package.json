@@ -22,7 +22,7 @@
     "lint:prune": "eslint . --prune-suppressions",
     "lint:firefox": "node scripts/build.mjs --browser firefox --mode release && node scripts/lint-firefox.mjs dist/firefox",
     "lint:unused": "knip",
-    "typecheck": "tsc -p tsconfig.json",
+    "typecheck": "tsrs -p tsconfig.json",
     "format": "prettier --write \"**/*.{js,mjs,json,yml}\"",
     "format:check": "prettier --check \"**/*.{js,mjs,json,yml}\"",
     "prepare": "git config core.hooksPath .githooks || true"
@@ -41,9 +41,10 @@
     "istanbul-reports": "^3.2.0",
     "jsdom": "^29.1.1",
     "knip": "^6.51.1",
+    "oxlint": "^1.100.0",
     "parse5": "^8.1.1",
     "prettier": "^3.10.1",
-    "typescript": "^6.0.3",
+    "tsrs": "7.1.0-rc.2",
     "v8-to-istanbul": "^9.3.0",
     "web-ext": "^10.8.0"
   },

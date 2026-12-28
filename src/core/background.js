@@ -88,7 +88,7 @@ function createBackgroundController(ports, options, services) {
       shortcuts: { call: (input) => services.workflows.shortcut(input) },
       settings: { call: (request) => services.settings.call(request) },
       recording: ports.recording && {
-        call: (input) =>
+        call: (/** @type {{owner: string}} */ input) =>
           services.visual.call({
             ...input,
             sessionKey: services.controller.agentSessionKey(input.owner),

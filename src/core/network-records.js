@@ -78,7 +78,7 @@ export function trackBody(entry, pending) {
 }
 
 /**
- * @param {object} entry
+ * @param {{details: Record<string, unknown>}} entry
  * @param {string} side
  * @param {{body: string | undefined, contentType: string | undefined}} captured
  */

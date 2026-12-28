@@ -104,7 +104,7 @@ function watchStartedDownload(subscribe, scope, { waitForFile, setTimer, clearTi
   const { signal, destination } = scope;
   const firstWindowMs = destination ? destinationWindowMs : startWindowMs;
   const ids = new Set();
-  const closed = Promise.withResolvers();
+  const closed = /** @type {PromiseWithResolvers<void>} */ (Promise.withResolvers());
   let timer;
   let finishing = false;
   let stopped = false;

@@ -205,6 +205,8 @@ async function finishTools(context, options, cursor) {
   await options.save(cursor);
 }
 
+/** @typedef {{messages: object[], step?: any, results?: any[], pending?: boolean}} AssistantCursor */
+
 /**
  * @typedef {object} AssistantOptions
  * @property {{provider: string, endpoint: string, model: string, key?: string}} [config]
@@ -214,11 +216,11 @@ async function finishTools(context, options, cursor) {
  * @property {(name: string, args: unknown) => Promise<unknown>} [call]
  * @property {(text: string) => void} [onText]
  * @property {(name: string) => void} [onTool]
- * @property {(receipt: object) => void} [onReceipt]
+ * @property {(receipt: {name: string, args: any, output: any}) => void} [onReceipt]
  * @property {() => Promise<unknown>} [beforeStep]
  * @property {typeof fetch} [fetcher]
  * @property {import('./model-request.js').RequestModel} [request]
- * @property {object} [resume]
+ * @property {AssistantCursor} [resume]
  * @property {(cursor: object) => Promise<void>} [save]
  */
 
@@ -242,7 +244,10 @@ export async function runAssistant({ capabilities }, /** @type {AssistantOptions
   }
 }
 
-/** @param {AssistantOptions} options */
+/**
+ * @param {AssistantOptions} options
+ * @returns {AssistantCursor}
+ */
 function assistantCursor(adapter, options) {
   const { resume, history = [], prompt } = options;
   return resume ?? { messages: [...history, adapter.user(prompt)] };

@@ -379,6 +379,7 @@ function closeClient(clients, { owner }, bridge) {
   client.end({ type: 'unavailable', error: 'This browser session was stopped.' });
 }
 
+/** @returns {Promise<void>} */
 function listenOnce(server, socket) {
   return new Promise((resolve, reject) => {
     function onListening() {
