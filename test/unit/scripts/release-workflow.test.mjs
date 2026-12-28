@@ -24,4 +24,7 @@ test('tag releases pass the repository checks before building and grant write ac
   assert.doesNotMatch(publish, /if:\s*always\(\)|npm .*build|actions\/checkout/);
   assert.match(publish, /uses: actions\/download-artifact@v4/);
   assert.match(publish, /gh release upload/);
+  assert.match(publish, /^ {6}actions: read$/m);
+  const ciGate = publish.indexOf('gh run list --workflow ci.yml --commit "$GITHUB_SHA" --status success');
+  assert.ok(ciGate >= 0 && ciGate < publish.indexOf('gh release'), 'CI must pass before anything is published');
 });
