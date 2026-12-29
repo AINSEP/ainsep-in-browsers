@@ -79,7 +79,7 @@ This file is the supported way for host apps and agent plugins to find the compa
 {
   "schema": 1,
   "node": "/absolute/path/to/node",
-  "entry": "/home/alex/.local/share/ainsep/companion/0.7.0/bridge-23/src/companion/ainsep.mjs",
+  "entry": "/home/alex/.local/share/ainsep/companion/0.7.0/bridge-24/src/companion/ainsep.mjs",
   "version": "0.7.0",
   "bridgeVersion": 24,
   "browsers": [

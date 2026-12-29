@@ -31,6 +31,25 @@ function takePicture({ call }, input) {
   return call('browser_screenshot', input);
 }
 
+test('explicit screenshot masks use current refs grouped by their documents', async (t) => {
+  const screenshot = t.mock.fn(async () => masked);
+  const env = await controllerFixture(t, { capture: { screenshot } });
+  await assert.rejects(takePicture(env, { maskRefs: [ref] }), /Stale or unknown/);
+  assert.equal(screenshot.mock.callCount(), 0);
+  await env.call('browser_snapshot');
+  await takePicture(env, { maskRefs: [] });
+  assert.equal(screenshot.mock.calls[0].arguments[0].maskRefs, undefined);
+  await takePicture(env, { maskRefs: [ref, childRef, ref] });
+  const masks = screenshot.mock.calls[1].arguments[0].maskRefs;
+  assert.deepEqual(
+    [...masks],
+    [
+      ['root', new Set([ref])],
+      ['child', new Set([childRef])],
+    ],
+  );
+});
+
 // Aborts while the controller inspects the target, before any input is sent.
 function abortOnNextProbe(browser, abort) {
   const probe = browser.runInPage;

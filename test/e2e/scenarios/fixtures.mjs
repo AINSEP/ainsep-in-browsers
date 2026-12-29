@@ -815,7 +815,7 @@ const pages = new Map([
       <input data-private="card number in a plain field" value="4111111111111111">
       <button aria-label="API key">Open</button>
       <iframe data-private="password in a frame" srcdoc="<style>body { margin: 0 } input { box-sizing: border-box; width: 104px; height: 26px; border: 0; background: red }</style><input type=password>"></iframe>
-      <iframe data-public="frame without secrets" srcdoc="<style>body { margin: 0; background: red }</style>"></iframe>
+      <iframe data-public="frame without secrets" srcdoc="<style>body { margin: 0 } button { width: 104px; height: 26px; background: red }</style><button>Frame preview</button>"></iframe>
       <canvas></canvas>
     </div>
     <p><span data-private="card first half" data-text>4111 1111 </span><span data-private="card second half" data-text>1111 1111</span></p>

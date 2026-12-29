@@ -1059,6 +1059,15 @@ test('viewport masking accepts exactly 10,000 disjoint private boxes', (t) => {
     'one more disjoint private box exceeds the mask budget');
 });
 
+test('explicit masks share the capture mask rectangle budget', (t) => {
+  const { operate, get } = capturePage(t, '<button id="target">Preview</button>');
+  const rects = manyBoxes();
+  get('target').getClientRects = () => rects;
+  const { elements: [{ ref }] } = operate('snapshot', { snapshotId: 'fixture', maxElements: 1 });
+  rects.push(box(60, 0, 61, 1));
+  assert.equal(operate('mask', { maskRefs: [ref] }).error, 'Too many visible regions to mask reliably.');
+});
+
 test('passing the box budget refuses at once, before a later box can swallow the earlier ones', (t) => {
   const { operate } = capturePage(t);
   const halves = [inline('b', ['4111 1111 ']), inline('b', ['1111 1111'])];

@@ -1,5 +1,6 @@
 import { maxInlineBytes } from '../bounded-text.js';
 import { BrowserToolError, staleRefError, toolFailures } from '../../protocol/errors.js';
+import { defaultPageWaitMs } from '../../protocol/limits.js';
 import { withReadDeadline } from '../browser-deadline.js';
 import { summarizeVitals } from '../performance-summary.js';
 import { matchesUrl, safeUrl, webUrl } from '../urls.js';
@@ -197,12 +198,9 @@ export async function pageMetrics(context, owner, { input: { tabId, vitals } }) 
 const waitPollMs = 200;
 // A quiet interval separates the last request in a group from a momentary gap between requests.
 const quietNetworkMs = 500;
-// Allows a visible asynchronous transition while keeping a default wait short.
-const defaultWaitMs = 4000;
-
 export async function waitForPage(context, owner, { input, signal }) {
   const { now } = context;
-  const { tabId, until = 'present', timeoutMs = defaultWaitMs } = input;
+  const { tabId, until = 'present', timeoutMs = defaultPageWaitMs } = input;
   const deadline = now() + timeoutMs;
   if (until === 'download_started') return waitForStartedDownload(context, owner, { input, signal, deadline });
   const timeout = new Error('The page wait timed out.');
