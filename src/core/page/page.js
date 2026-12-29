@@ -2928,8 +2928,19 @@ export function operateOnDocument(operation) {
       ref, role: info.role, label: info.sensitive ? 'Sensitive field' : label(el, labelPreviewChars, true),
       disabled: info.disabled, manual: info.sensitive,
       ...(requiredField(el) && { required: true }),
+      ...(!info.sensitive && snapshotControlMetadata(el)),
       ...(!info.sensitive && info.choices ? { options: info.choices.map(([label]) => label) } : {}),
       ...(!info.sensitive && info.checked !== undefined ? { checked: info.checked } : {}),
+    };
+  }
+
+  function snapshotControlMetadata(el) {
+    const fieldName = el.matches('button, input, select, textarea, output') && clean(el.getAttribute('name'));
+    return {
+      tag: el.localName,
+      ...(el instanceof HTMLInputElement && { inputType: el.type }),
+      ...(fieldName && { fieldName }),
+      submitsForm: Boolean(el.form) && submitControl(el),
     };
   }
 

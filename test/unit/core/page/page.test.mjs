@@ -109,6 +109,37 @@ test('selector waits observe visibility and enabled state and reference a matche
   assert.deepEqual(check('visible', '['), { error: 'Invalid CSS selector.' });
 });
 
+test('snapshots report native control metadata and keep it out of sensitive entries', (t) => {
+  const { snapshot } = domPage(
+    t,
+    `
+    <form id="form">
+      <label>Search <input name="q" type="search"></label>
+      <label>Password <input name="secret" type="password"></label>
+      <label>Notes <textarea name="notes"></textarea></label>
+      <button type="button">Preview</button>
+      <input type="image" alt="Image submit">
+    </form>
+    <button name="action" form="form">Send</button>
+    <button>Standalone</button>
+    <a href="/more">More</a>
+  `,
+  );
+  const { elements } = snapshot();
+  const byLabel = (label) => elements.find((entry) => entry.label === label);
+  const metadata = ({ tag, inputType, fieldName, submitsForm }) => [tag, inputType, fieldName, submitsForm];
+  assert.deepEqual(metadata(byLabel('Search')), ['input', 'search', 'q', false]);
+  assert.deepEqual(metadata(byLabel('Notes')), ['textarea', undefined, 'notes', false]);
+  assert.deepEqual(metadata(byLabel('Preview')), ['button', undefined, undefined, false]);
+  assert.deepEqual(metadata(byLabel('Image submit')), ['input', 'image', undefined, true]);
+  assert.deepEqual(metadata(byLabel('Send')), ['button', undefined, 'action', true]);
+  assert.deepEqual(metadata(byLabel('Standalone')), ['button', undefined, undefined, false]);
+  assert.deepEqual(metadata(byLabel('More')), ['a', undefined, undefined, false]);
+  const secret = byLabel('Sensitive field');
+  assert.equal(secret.manual, true);
+  for (const key of ['tag', 'inputType', 'fieldName', 'submitsForm']) assert.equal(Object.hasOwn(secret, key), false);
+});
+
 test('the focused keyboard probe finds a sensitive field inside shadow roots and same-origin frames', (t) => {
   const { document, get, run } = domPage(t, '<iframe id="frame"></iframe>');
   const frame = get('frame');
