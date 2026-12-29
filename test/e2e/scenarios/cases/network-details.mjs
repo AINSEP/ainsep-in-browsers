@@ -187,12 +187,39 @@ async function verifyNavigationPage({ fixture, mcp, waitFor }, { page, tabId }) 
   assert.equal(final.pageref, document.id);
 }
 
+async function verifyStartup({ fixture, mcp, waitFor }, { page, tabId }) {
+  await page.evaluate(`Promise.all([
+    new Promise((resolve) => {
+      const iframe = document.createElement('iframe');
+      addEventListener('message', ({ data }) => { if (data === 'startup-frame') resolve(); });
+      iframe.src = ${JSON.stringify(fixture.otherUrl('/startup-network-frame'))};
+      document.body.append(iframe);
+    }),
+    new Promise((resolve, reject) => {
+      const script = ${JSON.stringify(`fetch(${JSON.stringify(fixture.url('/network-har?mode=startup-worker'))}).then(response => response.text()).then(postMessage);`)};
+      const url = URL.createObjectURL(new Blob([script], { type: 'application/javascript' }));
+      window.startupWorker = new Worker(url);
+      startupWorker.onmessage = resolve;
+      startupWorker.onerror = reject;
+    }),
+  ]).then(() => true)`);
+  const entries = await waitFor(async () => {
+    const result = await mcp.call('browser_network', { tabId, urlPattern: 'mode=startup-' });
+    return result.entries.filter(({ status }) => status === 200).length >= 2 && result.entries;
+  }, 'the first request sent by both the cross-site frame and the dedicated worker');
+  assert.deepEqual(entries.map(({ url }) => new URL(url).search).sort(), [
+    '?mode=startup-frame',
+    '?mode=startup-worker',
+  ]);
+}
+
 async function run(context) {
   const { mcp, openFixture, fixture } = context;
   const tab = await openFixture();
   const path = '/network-details';
   const input = { tabId: tab.tabId, urlPattern: path, detail: true };
   assert.equal((await mcp.call('browser_network', input)).total, 0);
+  if (context.browser === 'chrome') await verifyStartup(context, tab);
   await verifyRequest(context, tab, { url: fixture.url(path) });
   await verifyRequest(context, tab, { url: fixture.otherUrl(path) });
   const embedded = {

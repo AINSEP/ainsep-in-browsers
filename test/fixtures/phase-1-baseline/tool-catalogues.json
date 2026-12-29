@@ -2241,7 +2241,7 @@
     },
     {
       "name": "browser_network",
-      "description": "List recorded requests, look up one request by ID, or export a redacted HAR 1.2 file. Tracking starts on the first call. Chrome may miss requests made at startup by a cross-site frame or worker while it attaches to the target. Lists cover the whole tab, newest last; when truncated, pass nextOffset as offset for older requests. List detail includes available headers and redacted JSON, form and text bodies. Long results are stored whole for browser_artifact. urlPattern matches a literal part of the displayed URL. Install tab-scoped rules to block requests, fulfill them with a fixture, or replace response bodies.",
+      "description": "List recorded requests, look up one request by ID, or export a redacted HAR 1.2 file. Tracking starts on the first call. Chrome can list startup request metadata from cross-site frames and workers while it attaches. Bodies can be unavailable for those requests. Lists cover the whole tab, newest last; when truncated, pass nextOffset as offset for older requests. List detail includes available headers and redacted JSON, form and text bodies. Long results are stored whole for browser_artifact. urlPattern matches a literal part of the displayed URL. Install tab-scoped rules to block requests, fulfill them with a fixture, or replace response bodies.",
       "inputSchema": {
         "type": "object",
         "properties": {

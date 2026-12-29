@@ -67,6 +67,115 @@ const request = (requestId, extra = {}) => ({
   ...extra,
 });
 
+test('tab-scoped browser network events fill the child startup gap and are matched to debugger requests', async () => {
+  const { api, emit, onDetach, calls } = fakeChrome();
+  const onBeforeRequest = eventSource();
+  const onCompleted = eventSource();
+  const onErrorOccurred = eventSource();
+  const onBeforeRedirect = eventSource();
+  api.webRequest = { onBeforeRequest, onCompleted, onErrorOccurred, onBeforeRedirect };
+  const addListener = onBeforeRequest.addListener;
+  onBeforeRequest.addListener = (listener, filter) => {
+    assert.deepEqual(filter, { tabId, urls: ['<all_urls>'] });
+    addListener(listener);
+  };
+  const log = createPageLog(api);
+  await log.start({ ...scope, getFrames: api.webNavigation.getAllFrames });
+  const query = { kind: 'network', detail: true };
+  await log.read(tabId, query);
+  assert.equal(calls.find(([method]) => method === 'Target.setAutoAttach')[1].waitForDebuggerOnStart, false);
+
+  const start = (id, changes) => ({
+    requestId: id,
+    initiator: origin,
+    url: `${origin}/${id}`,
+    type: 'xmlhttprequest',
+    method: 'POST',
+    timeStamp: 10_000,
+    ...changes,
+  });
+  const browserFirst = start('browser-first');
+  const debuggerFirst = start('debugger-first');
+  const startup = start('startup', { initiator: 'http://frame.test', url: `${foreign}/startup?token=secret` });
+  onBeforeRequest.emit(browserFirst);
+  emit('Network.requestWillBeSent', request('browser-first', { wallTime: 10 }));
+  emit('Network.requestWillBeSent', request('debugger-first', { wallTime: 10 }));
+  onBeforeRequest.emit(debuggerFirst);
+  emit('Network.requestWillBeSent', request('navigation', { type: 'Document' }));
+  onBeforeRequest.emit(start('main-frame', { type: 'main_frame' }));
+  onBeforeRequest.emit(start('sub-frame', { type: 'sub_frame' }));
+  onBeforeRequest.emit(start('no-initiator', { initiator: undefined }));
+  onBeforeRequest.emit(start('not-web', { initiator: 'chrome-extension://extension' }));
+  onCompleted.emit({ requestId: 'browser-first', timeStamp: 10_030, statusCode: 204 });
+  onCompleted.emit({ requestId: 'debugger-first', timeStamp: 10_030, statusCode: 204 });
+  onBeforeRequest.emit(startup);
+  const redirectUrl = `${foreign}/startup-next`;
+  onBeforeRedirect.emit({ requestId: 'startup', timeStamp: 10_010, statusCode: 307, redirectUrl });
+  onBeforeRedirect.emit({ requestId: 'missing' });
+  onBeforeRequest.emit({ ...startup, type: 'script', url: redirectUrl, timeStamp: 10_011 });
+  onErrorOccurred.emit({ requestId: 'startup', timeStamp: 10_010, error: 'net::ERR_ABORTED' });
+  const observed = await log.networkRecords(tabId, {});
+  assert.equal(observed.length, 5);
+  assert.equal(observed.find(({ url }) => url.endsWith('/browser-first')).type, 'Fetch');
+  const first = observed.find(({ status }) => status === 307);
+  const second = observed.find(({ redirectFrom }) => redirectFrom === first.requestId);
+  assert.match(first.url, /token=/);
+  assert.doesNotMatch(first.url, /secret/);
+  assert.equal(first.redirectUrl, redirectUrl);
+  assert.equal(first.durationMs, 10);
+  assert.equal(second.failed, 'net::ERR_ABORTED');
+  assert.equal(second.complete, true);
+  assert.equal(second.type, 'Other');
+
+  // A similar request outside the pairing window is independent, even if its URL and method agree.
+  emit('Network.requestWillBeSent', request('later', { wallTime: 15 }));
+  onBeforeRequest.emit(start('later', { timeStamp: 16_000 }));
+  assert.equal((await log.networkRecords(tabId, { urlPattern: '/later' })).length, 2);
+
+  onDetach.emit({ tabId });
+  assert.equal(onBeforeRequest.size() + onCompleted.size() + onBeforeRedirect.size() + onErrorOccurred.size(), 0);
+});
+
+test('a partially registered browser network observer cleans up when registration fails', async () => {
+  const { api } = fakeChrome();
+  const onBeforeRequest = eventSource();
+  const onBeforeRedirect = eventSource();
+  onBeforeRedirect.addListener = () => {
+    throw new Error('network observation unavailable');
+  };
+  api.webRequest = { onBeforeRequest, onBeforeRedirect, onCompleted: eventSource(), onErrorOccurred: eventSource() };
+  const log = createPageLog(api);
+  await log.start({ ...scope, getFrames: api.webNavigation.getAllFrames });
+  assert.equal(log.tracking(tabId), true);
+  assert.equal(onBeforeRequest.size(), 0);
+  await log.stop(tabId);
+});
+
+test('startup metadata bounds unfinished requests, browser observations, and redirects', async () => {
+  const { api } = fakeChrome();
+  const onBeforeRequest = eventSource();
+  const onBeforeRedirect = eventSource();
+  api.webRequest = { onBeforeRequest, onBeforeRedirect, onCompleted: eventSource(), onErrorOccurred: eventSource() };
+  const log = createPageLog(api);
+  await log.start({ ...scope, getFrames: api.webNavigation.getAllFrames });
+  const event = (requestId) => ({
+    requestId,
+    initiator: origin,
+    url: `${origin}/${requestId}`,
+    method: 'GET',
+    timeStamp: 10,
+  });
+  for (let index = 0; index <= maxEntries; index++) {
+    onBeforeRequest.emit(event(`redirect-${index}`));
+    onBeforeRedirect.emit({ requestId: `redirect-${index}`, timeStamp: 10, redirectUrl: `${origin}/next` });
+    onBeforeRequest.emit(event(`unfinished-${index}`));
+  }
+  const { total, discarded } = await log.read(tabId, { kind: 'network', limit: 1 });
+  assert.equal(total, maxEntries);
+  assert.equal(discarded, maxEntries + 2);
+  await log.stop(tabId);
+});
+
 test('tracking starts once and records replayed console messages from the shared site', async () => {
   const { api, calls, methods, onEvent, emit } = fakeChrome((method, emitEvent) => {
     if (method !== 'Runtime.enable') return;
