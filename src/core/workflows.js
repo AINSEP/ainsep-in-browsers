@@ -330,7 +330,7 @@ function createRecordingCommands({ activeShared, documentAt, store, recorder, ne
       const entry = await documentAt(tabId, { origin: url.origin, signal });
       await arm(draft, entry.documentId);
       signal?.throwIfAborted();
-      if (state.recording !== draft) disarm(draft);
+      if (state.recording !== draft) throw new Error('The workflow recording ended before it could start.');
     } catch (error) {
       if (state.recording === draft) state.recording = undefined;
       disarm(draft);

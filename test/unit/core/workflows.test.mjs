@@ -522,7 +522,7 @@ test('workflow arming handles cancellation before and during its page probe', as
   await looking.promise;
   workflows.cancelRecording();
   initial.resolve();
-  await starting;
+  await assert.rejects(starting, /The workflow recording ended before it could start/);
   assert.deepEqual(probes, [], 'never arm after a cancelled document lookup');
 
   browser.frames = frames;
@@ -539,7 +539,7 @@ test('workflow arming handles cancellation before and during its page probe', as
   await arming.promise;
   workflows.cancelRecording();
   armed.resolve();
-  await pending;
+  await assert.rejects(pending, /The workflow recording ended before it could start/);
   assert.deepEqual(probes.map(({ kind }) => kind), ['record-start', 'record-stop', 'record-stop', 'record-stop'],
     'disarm after cancellation and again after the in-flight arm settles');
 
