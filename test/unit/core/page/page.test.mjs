@@ -1469,6 +1469,29 @@ test('embedded screenshot geometry uses the normal masked-element selection guar
   assert.match(capture().error, /unzoomed viewport/);
 });
 
+test('explicit screenshot masks cover current elements and keep the automatic masks', (t) => {
+  const { document, get, run, snapshot } = domPage(
+    t,
+    `
+    <button id="public">Preview</button><input id="secret" type="password"><button>Other</button>
+  `,
+  );
+  layout(document, [
+    [get('public'), rect([20, 30, 28, 40])],
+    [get('secret'), rect([44, 56, 60, 68])],
+  ]);
+  const { ref } = snapshot().elements[0];
+  const mask = () => run('mask', { maskRefs: [ref] });
+  assert.deepEqual(mask().rects, [
+    [44, 56, 16, 12],
+    [20, 30, 8, 10],
+  ]);
+  get('public').textContent = 'Changed';
+  assert.match(mask().error, /element changed.*fresh snapshot/i);
+  get('public').remove();
+  assert.match(mask().error, /no longer visible.*fresh snapshot/i);
+});
+
 test('privileged element shadow access distinguishes closed and light DOM hosts', (t) => {
   const { get, run } = domPage(t, '<app-root id="light"></app-root><div id="closed"></div>');
   globalThis.chrome = undefined;

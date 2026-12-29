@@ -26,15 +26,22 @@ function screenshotPixels(panel, { data }, points) {
   })()`);
 }
 
-async function run({ mcp, openFixture, panel }) {
-  const { tabId, page } = await openFixture('/large-private');
-  await mcp.call('browser_tab', { tabId, action: 'focus' });
-  const points = await samplePoints(page);
+async function assertMaskPixels({ mcp, panel }, { tabId, maskRefs }, points) {
   const region = { x: 0, y: 0, width: 400, height: 260 };
-  const raw = await mcp.callRaw('browser_screenshot', { tabId, region, format: 'png', scale: 'css' });
+  const raw = await mcp.callRaw('browser_screenshot', {
+    tabId,
+    region,
+    format: 'png',
+    scale: 'css',
+    ...(maskRefs && { maskRefs }),
+  });
   assert.notEqual(raw.isError, true, raw.content?.[0]?.text);
   const { regionsMasked } = toolContent('browser_screenshot', raw);
-  assert.equal(regionsMasked, points.filter(({ secret }) => secret).length, 'only the secrets are masked');
+  assert.equal(
+    regionsMasked,
+    points.filter(({ secret }) => secret).length,
+    'each requested or automatic mask is counted',
+  );
   const image = raw.content.find(({ type }) => type === 'image');
   const pixels = await screenshotPixels(panel, image, points);
   points.forEach(({ field, secret }, index) => {
@@ -42,6 +49,22 @@ async function run({ mcp, openFixture, panel }) {
     if (secret) assert.deepEqual(pixels[index], [20, 32, 30, 255], field);
     else assert.notDeepEqual(pixels[index], [20, 32, 30, 255], field);
   });
+}
+
+async function run(session) {
+  const { mcp, openFixture } = session;
+  const { tabId, page } = await openFixture('/large-private');
+  await mcp.call('browser_tab', { tabId, action: 'focus' });
+  const points = await samplePoints(page);
+  await assertMaskPixels(session, { tabId }, points);
+  const main = await mcp.call('browser_find', { tabId, selector: 'input[data-public="text field"]' });
+  const child = await mcp.call('browser_find', { tabId, query: 'Frame preview' });
+  assert.equal(main.best.frameId, 0);
+  assert.ok(child.best.frameId > 0);
+  const maskRefs = [main.best.ref, child.best.ref];
+  const selected = new Set(['text field', 'frame without secrets']);
+  const masked = points.map((point) => ({ ...point, secret: point.secret || selected.has(point.field) }));
+  await assertMaskPixels(session, { tabId, maskRefs }, masked);
 }
 
 export const largePageMasks = {
