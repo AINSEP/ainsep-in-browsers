@@ -218,18 +218,24 @@ async function fillField(context, owner, { field, main, refs, signal }) {
   if (field.ref && !entry)
     return { dispatched: false, error: 'Stale or unknown form reference.', errorDetails: toolFailures.staleRef };
   const progress = { dispatched: false };
-  // One dialog opening covers both the write and the scope check that follows it.
+  const attempt = new AbortController();
+  // A modal can block either scope validation or the write itself.
   const opening = context.dialogs?.opening(tabId);
   try {
-    const scope = await fieldScope(context, owner, { main, entry });
-    signal?.throwIfAborted();
-    const documentId = entry?.documentId ?? scope.documentId;
-    const write = writeField(context, { tabId, documentId, scope, field, progress });
+    const write = async () => {
+      const scope = await fieldScope(context, owner, { main, entry });
+      attempt.signal.throwIfAborted();
+      signal?.throwIfAborted();
+      const documentId = entry?.documentId ?? scope.documentId;
+      return writeField(context, { tabId, documentId, scope, field, progress });
+    };
     const waiting = () => waitingForPerson(context, tabId);
     return await answeredWrite(context, { write, opening, signal, waiting });
   } catch (error) {
     return fieldFailure(error, { state: context.tabs.get(tabId), signal, dispatched: progress.dispatched });
   } finally {
+    // A scope check that finishes later must not dispatch the abandoned field.
+    attempt.abort();
     opening?.close();
   }
 }
@@ -300,7 +306,7 @@ async function answeredWrite({ setTimer, clearTimer }, { write, opening, signal,
   let timer = setTimer(expire, fillResponseMs);
   signal?.addEventListener('abort', cancel, { once: true });
   try {
-    return await Promise.race([write, interrupted, ...(opening ? [dialogInterruption(opening)] : [])]);
+    return await Promise.race([write(), interrupted, ...(opening ? [dialogInterruption(opening)] : [])]);
   } finally {
     clearTimer(timer);
     signal?.removeEventListener('abort', cancel);

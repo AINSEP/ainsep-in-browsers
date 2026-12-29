@@ -270,15 +270,37 @@ async function commitShare(
   const grant = tabs.get(tabId);
   // An adoption still awaiting its opener check cannot grant a different tab on replacement.
   grant.opening = opened;
+  const watching = watchSharedDialogs(context, tabId, grant);
   if (panel !== owner) requests.delete(owner);
   record(context, 'activityTabShared', { origin: url.origin, agent: clients.get(owner) });
   const grouped = opened ? await markOpenActivity(context, { tabId, owner }) : false;
+  await watching;
   grant.opening = false;
   if (opened && (!canCommit() || tabs.get(tabId) !== grant)) {
     releaseIfCurrent(context, tabId, grant);
     return false;
   }
   return { tab: current, grouped, grant };
+}
+
+async function watchSharedDialogs(context, tabId, state) {
+  const { dialogs } = context;
+  if (!dialogs) return;
+  const { owner, developer } = state;
+  const {
+    features,
+    lifetime: { signal },
+  } = developer;
+  const check = async () => {
+    signal.throwIfAborted();
+    await getSharedForNavigation(context, owner, tabId);
+    signal.throwIfAborted();
+  };
+  try {
+    await dialogs.watch({ tabId, features, signal, check });
+  } catch {
+    // A tab can still be shared when Chrome denies debugger access or its grant ends during startup.
+  }
 }
 
 function shareDestination(current, { opened, origin }) {
@@ -346,6 +368,7 @@ export function replaceShare(context, tabId, replacement) {
   const { owner, origin, popups, downloadIds, handoff } = state;
   saveShare(context, { ...state.tab, id: replacement }, { tabId: replacement, owner, origin });
   const next = context.tabs.get(replacement);
+  void watchSharedDialogs(context, replacement, next);
   // Follow must treat the replacement as the same tab, or the agent's next call pulls the user back to it.
   if (context.follow.tabs.get(owner) === tabId) context.follow.tabs.set(owner, replacement);
   next.popups = popups;

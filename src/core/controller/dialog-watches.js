@@ -36,7 +36,7 @@ function endWithPage(temporary, { features, pageSignal }) {
 }
 
 export function bindDialogWatches(dialogs, tabs) {
-  // Watches opened only for a leave prompt, so stopping one never ends a watch the agent asked for.
+  // Only watches opened for a leave prompt end when the page goes away.
   const temporary = new WeakMap();
   return {
     ...dialogs,

@@ -306,7 +306,9 @@ const records = `<title>AINSEP records fixture</title>
 
 const formDialog = `<title>AINSEP form dialog fixture</title>
   <h1>Form dialog</h1>
+  <p><label>Before dialog <input id="before-dialog"></label></p>
   <p><label>Watched <input id="watched" name="watched"></label></p>
+  <p><label>After dialog <input id="after-dialog"></label></p>
   <p><label>Unwatched <input id="unwatched" name="unwatched"></label></p>
   <output id="watched-outcome">Waiting</output>
   <output id="unwatched-outcome">Waiting</output>

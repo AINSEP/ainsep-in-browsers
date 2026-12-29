@@ -296,18 +296,18 @@ test('a replacement dialog watch waits for the old grant to detach', async (t) =
   assert.equal(tracker.status(tabId).watching, true, 'successful startup detaches from the call');
   controller.release(tabId);
   await detaching.promise;
-  await share();
-  const next = call('browser_dialog', { action: 'watch' });
+  const next = share();
   await nextTurn();
   assert.equal(attached(calls), 1, 'do not open a new debugger session during old-grant teardown');
   detached.resolve();
-  assert.equal((await next).watching, true);
+  await next;
+  assert.equal((await call('browser_dialog', { action: 'status' })).watching, true);
   assert.equal(attached(calls), 2);
 });
 
-test('a dialog watch outlasts page loads and ends with the tab share', async () => {
+test('the automatic dialog watch outlasts page loads and ends with the tab share', async () => {
   const { controller, tracker, call } = await sharedController();
-  await call('browser_dialog', { action: 'watch' });
+  assert.equal((await call('browser_dialog', { action: 'status' })).watching, true);
   controller.tabChanged(tabId, { status: 'loading' });
   controller.frameChanged({ tabId, frameId: 0, documentId: 'b' });
   assert.equal(tracker.status(tabId).watching, true);
@@ -363,7 +363,7 @@ async function inputController(t, { watch = true } = {}) {
   const call = (name, args) => controller.call(owner, name, { args: { tabId, ...args } });
   controller.connect(owner, 'Fixture');
   await controller.share({ tabId, origin, owner, panel: owner });
-  if (watch) await call('browser_dialog', { action: 'watch' });
+  if (watch === false) await call('browser_dialog', { action: 'stop' });
   const { frames } = await call('browser_snapshot');
   const [ref, childRef] = frames.map((frame) => frame.elements[0].ref);
   return { ...env, browser, controller, call, ref, childRef, probes, owner };
