@@ -110,6 +110,7 @@ test('opening a tab does not grant it after the parent tab is released', async (
   let resume;
   const waiting = new Promise((resolve) => { checkChild = resolve; });
   const held = new Promise((resolve) => { resume = resolve; });
+  const grouped = [];
   const controller = createController({
     browser: {
       tab: async (id) => id === child.id ? child : parent,
@@ -121,7 +122,7 @@ test('opening a tab does not grant it after the parent tab is released', async (
         return true;
       },
       openTab: async () => child,
-      groupTab: async () => assert.fail('The released tab operation must not group the child.'),
+      groupTab: async (id) => { grouped.push(id); },
     },
   });
   controller.connect('panel', 'Sidebar');
@@ -134,6 +135,7 @@ test('opening a tab does not grant it after the parent tab is released', async (
   assert.equal(result.opened, true);
   assert.equal(result.shared, false);
   assert.deepEqual((await controller.call('panel', 'browser_list_tabs')).tabs, []);
+  assert.deepEqual(grouped, [], 'the released parent does not group its child tab');
 });
 
 test('native framing and MCP advertise and route validated calls', async (t) => {
