@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
+import fs from 'node:fs/promises';
 import { syncBuiltinESMExports } from 'node:module';
 import net from 'node:net';
 import { PassThrough } from 'node:stream';
@@ -210,13 +211,30 @@ test('MCP does not write when its just-connected socket has already been destroy
 
 test('MCP drops a browser error that is still being explained at shutdown', async (t) => {
   const { tool, channels, mcp, replies } = fixture(t);
-  tool(1);
-  channels[0].destroy();
-  await settle();
-  mcp.close();
-  // Long enough for the look for a version difference to finish.
-  await delay(50);
-  assert.equal(replies.has(1), false);
+  const lookup = Promise.withResolvers();
+  const lstat = t.mock.method(fs, 'lstat', (file) => {
+    if (file === '/bridge.sock') return lookup.promise;
+    return Promise.reject(Object.assign(new Error('No version note or socket directory'), { code: 'ENOENT' }));
+  });
+  syncBuiltinESMExports();
+  try {
+    tool(1);
+    channels[0].destroy();
+    await settle();
+    assert.deepEqual(
+      lstat.mock.calls.map(({ arguments: args }) => args),
+      [['/bridge.sock']],
+    );
+    assert.equal(replies.has(1), false, 'the error is still waiting for its explanation');
+    mcp.close();
+    lookup.resolve({ isSocket: () => false });
+    // All filesystem calls are stubbed, so the explanation finishes by the next turn.
+    await settle();
+    assert.equal(replies.has(1), false, 'a completed explanation cannot send a reply after shutdown');
+  } finally {
+    lstat.mock.restore();
+    syncBuiltinESMExports();
+  }
 });
 
 test('MCP destroys a socket that opens after shutdown and suppresses connection failures', async (t) => {
