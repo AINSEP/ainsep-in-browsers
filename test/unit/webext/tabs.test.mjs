@@ -114,6 +114,23 @@ test('adjacent active tabs share one short yellow group until the last tab idles
   assert.deepEqual(groups.get(42), { title: 'AINSEP', color: 'yellow' });
 });
 
+test('a live group does not accumulate closed tabs in its restart record', async () => {
+  const { actions, add, records, tabs } = fixture();
+  const anchor = add(1, 0);
+  await actions.groupTab(anchor, 'owner');
+  for (const id of [2, 3, 4]) {
+    const temporary = add(id, 1);
+    assert.equal(await actions.groupTab(temporary, 'owner'), true);
+    assert.equal(temporary.groupId, anchor.groupId);
+    assert.deepEqual(records()[0].members, [anchor.id, id]);
+    await actions.ungroupTab(id);
+    tabs.delete(id);
+  }
+  await actions.followTabAddress(anchor.id);
+  assert.deepEqual(records()[0].members, [anchor.id]);
+  assert.deepEqual(records()[0].urls, [anchor.url]);
+});
+
 test('existing user groups, pinned tabs, other clients and gaps never move', async () => {
   const { actions, calls, add } = fixture();
   const first = add(1, 0);
@@ -384,16 +401,18 @@ test('records follow a member’s navigation and never keep a private address', 
   const { actions, add, records, tabs } = fixture();
   const tab = add(1, 0);
   const hidden = add(2, 0, { windowId: 3, incognito: true });
+  const loading = add(3, 1, { url: undefined });
   await actions.groupTab(tab, 'one');
   await actions.groupTab(hidden, 'two');
+  await actions.groupTab(loading, 'one');
   tab.url = 'https://fixture.test/next';
   await actions.followTabAddress(99);
   await actions.followTabAddress(tab.id);
-  assert.deepEqual(records().map(({ urls }) => urls), [['https://fixture.test/next'], [null]]);
-  // A member that closed has no address left to record.
+  assert.deepEqual(records().map(({ urls }) => urls), [['https://fixture.test/next', null], [null]]);
+  // A member that closed is dropped even though a private open tab also has no recorded address.
   tabs.delete(hidden.id);
   await actions.followTabAddress(hidden.id);
-  assert.deepEqual(records().map(({ urls }) => urls)[1], [null]);
+  assert.deepEqual(records().map(({ urls }) => urls)[1], []);
 });
 
 test('after a restart, a still loading tab counts by its pending address, and a record without one by nothing', async () => {

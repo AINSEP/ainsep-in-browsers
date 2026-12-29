@@ -160,24 +160,26 @@ async function memberUrl(api, id) {
   try {
     const { url, incognito } = await api.tabs.get(id);
     // Private addresses are never written to disk; private groups do not outlive the browser anyway.
-    return incognito ? null : url;
+    return incognito ? null : (url ?? null);
   } catch {
-    return null;
+    return undefined;
   }
+}
+
+async function liveRecord(api, { id, members, title, windowId, color }) {
+  const addresses = await Promise.all([...members].map(async (member) => [member, await memberUrl(api, member)]));
+  const urls = [];
+  for (const [member, url] of addresses) {
+    // Idle tabs can stay grouped, but tabs that closed no longer belong in the restart record.
+    if (url === undefined) members.delete(member);
+    else urls.push(url);
+  }
+  return { id, members: [...members], title, windowId, color, urls };
 }
 
 async function saveLiveRecords({ api, storage, groups }) {
   if (!storage) return;
-  const records = await Promise.all(
-    [...groups.values()].map(async ({ id, members, title, windowId, color }) => ({
-      id,
-      members: [...members],
-      title,
-      windowId,
-      color,
-      urls: await Promise.all([...members].map((member) => memberUrl(api, member))),
-    })),
-  );
+  const records = await Promise.all([...groups.values()].map((group) => liveRecord(api, group)));
   // Grouping still works for the current background lifetime if local storage is unavailable.
   await storage.set({ [recordKey]: records }).catch(() => {});
 }
