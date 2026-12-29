@@ -7,6 +7,7 @@ import test from 'node:test';
 import { setTimeout as delay, setImmediate as settle } from 'node:timers/promises';
 import { serveMcp } from '../../../src/companion/mcp.mjs';
 import { encodeMessage, readMessages } from '../../../src/companion/wire.mjs';
+import { maxMessageBytes } from '../../../src/protocol/tools.js';
 import { FakeSocket } from '../../fixtures/companion-sockets.mjs';
 
 const offline = 'Open the Ainsep side panel and connect the local companion.';
@@ -236,7 +237,7 @@ test('MCP destroys a socket that opens after shutdown and suppresses connection 
   assert.equal(replies.has(2), false, 'connection errors from late input are also silent after shutdown');
 });
 
-for (const event of ['input end', 'output error']) {
+for (const event of ['input end', 'input close', 'output error', 'output close']) {
   test(`MCP shuts down on ${event}`, async (t) => {
     const { input, output, tool, channels, replies, expectOutputError } = fixture(t);
     tool(1);
@@ -245,6 +246,8 @@ for (const event of ['input end', 'output error']) {
     await settle();
     tool(2);
     if (event === 'input end') input.emit('end');
+    else if (event === 'input close') input.destroy();
+    else if (event === 'output close') output.destroy();
     else {
       expectOutputError();
       output.emit('error', new Error('output closed'));
@@ -256,6 +259,23 @@ for (const event of ['input end', 'output error']) {
     assert.equal(channel.sent.length, 1, 'shutdown wins before the second call writes');
   });
 }
+
+test('an MCP tool error keeps the request ID when only a compact JSON-RPC error fits', async (t) => {
+  const { tool, channels, replies } = fixture(t);
+  const request = { jsonrpc: '2.0', id: '', method: 'tools/call', params: { name: 'browser_list_tabs' } };
+  const id = 'x'.repeat(maxMessageBytes - Buffer.byteLength(JSON.stringify(request)));
+  tool(id);
+  const [channel] = channels;
+  channel.emit('connect');
+  await settle();
+  channel.receive({ id: channel.sent[0].id, error: 'The fixture browser returned this error for its test call.' });
+  await answer(replies, id);
+  assert.deepEqual(replies.get(id)?.error, {
+    code: -32603,
+    message: 'Reply too large.',
+  });
+  assert.equal(replies.has(null), false);
+});
 
 test('MCP reports an internal dispatch failure only for requests with an ID on a live session', async (t) => {
   const { input, output, mcp, replies, send } = fixture(t);

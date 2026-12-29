@@ -70,7 +70,7 @@ async function waitForNetworkAndNavigation({ mcp, fixture, waitFor }, { tabId, p
 async function waitForFile({ mcp, fixture, openFixture }, tabId) {
   const other = await openFixture('/form');
   const url = fixture.url('/fixture-download.txt');
-  const { downloadId } = await assertOutcome(
+  const { downloadId, fileId } = await assertOutcome(
     mcp,
     { name: 'browser_download', args: { tabId, url, startOnly: true } },
     (receipt) => {
@@ -81,6 +81,10 @@ async function waitForFile({ mcp, fixture, openFixture }, tabId) {
         downloadId: receipt.downloadId,
         started: true,
         fileId: receipt.fileId,
+        filename: 'ainsep-fixture-download.txt',
+        mimeType: 'text/plain',
+        bytes: Buffer.byteLength(downloadContent),
+        complete: false,
       });
     },
   );
@@ -97,17 +101,36 @@ async function waitForFile({ mcp, fixture, openFixture }, tabId) {
       until,
       conditionMet: true,
       downloadId,
+      fileId,
       path: receipt.path,
       filename: basename(receipt.path),
       bytes: Buffer.byteLength(downloadContent),
+      mimeType: 'text/plain',
+      complete: true,
     });
     assert.equal(await readFile(receipt.path, 'utf8'), downloadContent);
   });
 }
 
+function checkPendingDownload({ first, downloadId }, tabId) {
+  const { filename, mimeType, bytes, ...progress } = first;
+  if (filename !== undefined) assert.ok(filename);
+  if (mimeType !== undefined) assert.ok(mimeType);
+  if (bytes !== undefined) assert.equal(bytes, Buffer.byteLength(downloadContent));
+  assert.deepEqual(progress, {
+    tabId,
+    until: 'download_complete',
+    conditionMet: false,
+    timedOut: true,
+    scanLimited: false,
+    downloadId,
+    complete: false,
+  });
+}
+
 // browser_download buffers the fetch before handing a blob to the browser. Use a real HTTP
 // download and restore its ID through the packaged sidebar path to control the final byte.
-async function waitForSlowFile({ fixture, panel }, tabId) {
+async function waitForSlowFile({ browser, fixture, panel }, tabId) {
   const url = fixture.url('/slow-download.txt');
   const pending = await panel.evaluate(`(async () => {
     const api = globalThis.browser ?? globalThis.chrome;
@@ -129,10 +152,12 @@ async function waitForSlowFile({ fixture, panel }, tabId) {
     return { first, downloadId };
   })()`);
   const until = 'download_complete';
-  assert.deepEqual(pending.first, { tabId, until, conditionMet: false, timedOut: true, scanLimited: false });
+  checkPendingDownload(pending, tabId);
   fixture.finishDownload();
   const receipt = await panel.evaluate('window.slowFile');
   assert.ok(isAbsolute(receipt.path));
+  // Chrome identifies the saved text from its bytes. Firefox keeps the fixture's declared type.
+  const savedMimeType = browser === 'chrome' ? 'text/plain' : 'application/octet-stream';
   assert.deepEqual(receipt, {
     tabId,
     until,
@@ -141,6 +166,8 @@ async function waitForSlowFile({ fixture, panel }, tabId) {
     path: receipt.path,
     filename: basename(receipt.path),
     bytes: Buffer.byteLength(downloadContent),
+    mimeType: savedMimeType,
+    complete: true,
   });
   assert.equal(await readFile(receipt.path, 'utf8'), downloadContent);
 }

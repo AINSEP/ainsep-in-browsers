@@ -1,7 +1,7 @@
 import net from 'node:net';
 import { randomUUID } from 'node:crypto';
 import { dirname } from 'node:path';
-import { fitsMessage, fitToolReply } from '../protocol/replies.js';
+import { fitsMessage, fitToolReply, replySizeError } from '../protocol/replies.js';
 import { developerEvent, loggingLevels, loggingNotification } from '../protocol/developer-events.js';
 import { developerEventWriter } from './developer-events.mjs';
 import { readToolFailure } from '../protocol/errors.js';
@@ -20,6 +20,8 @@ const protocolVersions = ['2024-11-05', '2025-03-26', '2025-06-18', '2025-11-25'
 const currentProtocolVersion = protocolVersions.at(-1);
 // Structured tool results first appeared in the June 2025 MCP revision.
 const structuredResultsVersion = '2025-06-18';
+// JSON-RPC reserves this code for requests the server accepted but could not complete.
+const internalErrorCode = -32603;
 const browserInstructions = [
   'The browser extension connects to its registered companion automatically without opening the sidebar.',
   'Use list_connected_browsers and select_browser to choose a connected browser and profile. Switch back to use its previous tab shares.',
@@ -344,11 +346,49 @@ function createRouting({ browser, profile, socket, socketDirectory }, connection
   return { current, call, destroy: () => connections.forEach((connection) => connection.destroy()) };
 }
 
+function bindToolError(state, send, error) {
+  const outcome = (text, details = undefined) => ({
+    isError: true,
+    content: [{ type: 'text', text }],
+    ...(state.structured && details && { structuredContent: details }),
+  });
+  const fits = (id, result) => fitsMessage({ jsonrpc: '2.0', id, result });
+  return (id, text, details) => {
+    const result = outcome(text, details);
+    if (fits(id, result)) return send(id, result);
+    const fallback = outcome(replySizeError);
+    if (fits(id, fallback)) return send(id, fallback);
+    // A compact JSON-RPC error leaves more room to echo the client's request ID.
+    return error(id, internalErrorCode, 'Reply too large.');
+  };
+}
+
+function bindMcpStreams(input, output, { close, dispatch, error, state }) {
+  input.on('end', close);
+  input.once('close', close);
+  output.on('error', close);
+  output.once('close', close);
+  readMessages(input, {
+    onError: close,
+    onMessage: (request) => {
+      if (state.stopped) return;
+      dispatch(request).catch(() => {
+        if (!state.stopped && request?.id !== undefined) error(request.id, internalErrorCode, 'Ainsep could not process the request.');
+      });
+    },
+  });
+}
+
 /** @param {import('./companion.mjs').CompanionEndpointOptions} [options] */
 export function serveMcp({ input = process.stdin, output = process.stdout, profile, browser = 'chrome',
   socketDirectory, socket = socketPath(profile, socketDirectory, browser) } = {}) {
   const pending = new Map();
-  const state = { initialized: false, stopped: false, structured: false, logLevel: 'debug' };
+  let stopped = false;
+  const state = {
+    initialized: false, structured: false, logLevel: 'debug',
+    // The destroyed flag changes before the close event, while a pending write may resume in between.
+    get stopped() { return stopped || input.destroyed || output.destroyed; },
+  };
   const write = (message) => output.write(encodeMessage({ jsonrpc: '2.0', ...message }));
   const send = (id, result) => write({ id, result });
   const error = (id, code, message) => {
@@ -356,9 +396,7 @@ export function serveMcp({ input = process.stdin, output = process.stdout, profi
     if (!fitsMessage(reply)) reply.id = null;
     output.write(encodeMessage(reply));
   };
-  const toolError = (id, text, details) => send(id, {
-    isError: true, content: [{ type: 'text', text }], ...(state.structured && details && { structuredContent: details }),
-  });
+  const toolError = bindToolError(state, send, error);
 
   const respond = (id, metadata) => send(id, { content: [{ type: 'text', text: JSON.stringify(metadata) }], ...(state.structured && { structuredContent: metadata }) });
   const emit = developerEventWriter(output, (event) => {
@@ -377,22 +415,12 @@ export function serveMcp({ input = process.stdin, output = process.stdout, profi
   const dispatch = bindDispatch({ routing, pending, state, send, error, toolError, write });
 
   function close() {
-    state.stopped = true;
+    stopped = true;
     input.pause();
     routing.destroy();
     for (const call of pending.keys()) forgetCall(pending, call);
   }
 
-  input.on('end', close);
-  output.on('error', close);
-  readMessages(input, {
-    onError: close,
-    onMessage: (request) => {
-      if (state.stopped) return;
-      dispatch(request).catch(() => {
-        if (!state.stopped && request?.id !== undefined) error(request.id, -32603, 'Ainsep could not process the request.');
-      });
-    },
-  });
+  bindMcpStreams(input, output, { close, dispatch, error, state });
   return { close };
 }

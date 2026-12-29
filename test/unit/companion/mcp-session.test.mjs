@@ -122,11 +122,13 @@ test('MCP cancellation, disconnect, and recovery never replay pending writes', a
   const ref = '00000000-0000-4000-8000-000000000000:1';
   tool(3, 'browser_click', { tabId: 7, ref });
   const write = await find(() => messages.find(({ type, name }) => type === 'call' && name === 'browser_click'));
-  await host.close();
+  // A broken native pipe can close without emitting a readable end.
+  host.input.destroy();
   assert.equal(replies.has(2), false);
   const disconnected = (await result(3)).result;
   assert.equal(disconnected.isError, true);
   assert.match(disconnected.content[0].text, /disconnected.*before retrying/i);
+  await host.closed;
   const offline = (await request(4, 'tools/call', { name: 'browser_list_tabs' })).result;
   assert.equal(offline.isError, true);
   assert.match(offline.content[0].text, /connect the local companion/);
@@ -138,6 +140,27 @@ test('MCP cancellation, disconnect, and recovery never replay pending writes', a
   restored.reply({ type: 'result', id: read.id, result: { tabs: [] } });
   assert.deepEqual((await result(5)).result.structuredContent, { tabs: [] });
   assert.equal(messages.filter(({ name }) => name === 'browser_click').length, 1);
+});
+
+test('a stopped session releases its browser owner after flushing the reply to a half-open peer', async (t) => {
+  const { start, messages, socket } = await fixture(t);
+  const host = await start();
+  const peer = net.createConnection({ path: socket, allowHalfOpen: true });
+  t.after(() => peer.destroy());
+  const replies = [];
+  readMessages(peer, { onError: assert.fail, onMessage: (reply) => replies.push(reply) });
+  peer.write(encodeMessage({ type: 'session' }));
+  const { owner } = await find(() => messages.find(({ type }) => type === 'session-start'));
+  host.reply({ type: 'session-stop', owner });
+  assert.deepEqual(await find(() => replies[0]), {
+    type: 'unavailable',
+    error: 'This browser session was stopped.',
+  });
+  assert.deepEqual(await find(() => messages.find(({ type }) => type === 'session-end')), {
+    type: 'session-end',
+    owner,
+  });
+  assert.equal(peer.writableEnded, false, 'only the server ended its writable side');
 });
 
 test('MCP reports invalid request shapes and a named offline connection without replying to cancelled calls', async (t) => {
@@ -605,6 +628,29 @@ test('MCP reports the size error when a non-compound reply cannot fit its envelo
   const { result } = await session.result(2);
   assert.equal(result.isError, true);
   assert.match(result.content[0].text, /exceeds the companion message size limit/);
+});
+
+test('an error that fits the native frame still receives a bounded MCP reply on the same connection', async (t) => {
+  const { start, request, tool, result, messages, received } = await fixture(t);
+  const host = await start();
+  await request(1, 'initialize');
+  tool(2, 'browser_list_tabs', {});
+  const first = await find(() => messages.find(({ type }) => type === 'call'));
+  const native = { type: 'result', id: first.id, error: '' };
+  native.error = 'x'.repeat(maxMessageBytes - Buffer.byteLength(JSON.stringify(native)));
+  assert.equal(encodeMessage(native, true).length - 4, maxMessageBytes);
+  host.reply(native);
+  assert.deepEqual((await result(2)).result, {
+    isError: true,
+    content: [{ type: 'text', text: 'The browser result exceeds the companion message size limit.' }],
+  });
+
+  tool(3, 'browser_list_tabs', {});
+  const next = await find(() => messages.find(({ type, id }) => type === 'call' && id !== first.id));
+  host.reply({ type: 'result', id: next.id, result: { tabs: [] } });
+  assertStructured(await result(3), { tabs: [] });
+  assert.equal(next.owner, first.owner, 'the browser session stays connected');
+  assert.equal(received.filter(({ id }) => id === 2).length, 1, 'the failed tool receives one reply');
 });
 
 test('the native request envelope reports a size error without dropping the connection', async (t) => {

@@ -30,8 +30,11 @@ async function exportPdf(api, scope, verify) {
   if (active?.id !== scope.tabId) throw new Error('Firefox could not bring the shared tab to the front to save it.');
   await verify(scope);
   const status = await savePdf(api.tabs, scope.signal);
+  const complete = savedStatuses.has(status);
   return {
-    saved: savedStatuses.has(status),
+    saved: complete,
+    complete,
+    mimeType: 'application/pdf',
     status,
     observed: 'Firefox asked the user where to save the PDF in a file dialog and reported the dialog result.',
   };

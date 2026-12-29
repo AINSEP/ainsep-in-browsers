@@ -1004,7 +1004,7 @@
     },
     {
       "name": "browser_record",
-      "description": "Start a masked clip on a shared tab, stop it, then export the file. Choose GIF or WebM, a viewport CSS region, pointer and click markers, and a caption when starting.",
+      "description": "Start a masked clip on a shared tab, stop it, then export the file. Choose GIF or WebM, a viewport CSS region, pointer and click markers, and a caption when starting. Export returns the completed download ID, absolute path, filename, MIME type and byte count.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1582,7 +1582,7 @@
     },
     {
       "name": "browser_wait",
-      "description": "Wait up to timeoutMs for text, an element state, a URL change or match, a committed top-level document, a download, or network idle. A query looks in the main document and every readable frame; frameId narrows it to one, with 0 for the main document. absent succeeds only when all of them were read, and a timeout can list unreadFrames from the last completed scan. Use selector for a visible, hidden, or enabled element in the main document or frameId; the element or frame may appear later, and a match returns a fresh ref when available. For url_changed, supply an optional starting URL. For url_matches, supply the destination URL, with * for any part that varies. For navigation_committed, supply an optional destination URL or wait for a new document. For download_started, supply the downloadWatchId from an earlier click as watchId. For download_complete, use a downloadId from this tab.",
+      "description": "Wait up to timeoutMs for text, an element state, a URL change or match, a committed top-level document, a download, or network idle. A query looks in the main document and every readable frame; frameId narrows it to one, with 0 for the main document. absent succeeds only when all of them were read, and a timeout can list unreadFrames from the last completed scan. Use selector for a visible, hidden, or enabled element in the main document or frameId; the element or frame may appear later, and a match returns a fresh ref when available. For url_changed, supply an optional starting URL. For url_matches, supply the destination URL, with * for any part that varies. For navigation_committed, supply an optional destination URL or wait for a new document. For download_started, supply the downloadWatchId from an earlier click as watchId. For download_complete, use a downloadId from this tab. A completed receipt includes the absolute path, filename, MIME type and byte count.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1841,7 +1841,7 @@
     },
     {
       "name": "browser_pdf",
-      "description": "Save a PDF of the shared page in Chrome downloads. Returns the completed file’s absolute local path and byte count.",
+      "description": "Save a PDF of the shared page in Chrome downloads. Returns the download ID, filename, MIME type, byte count, completion state and absolute path once saved.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1862,7 +1862,7 @@
     },
     {
       "name": "browser_download",
-      "description": "Save a file from an exact URL using browser downloads. A #fragment is ignored and redirects are followed. Returns the completed file’s absolute local path and byte count, or pending with a downloadId while a slow download continues. Set startOnly to receive the downloadId after the browser starts saving, then use browser_wait download_complete.",
+      "description": "Save a file from an exact URL using browser downloads. A #fragment is ignored and redirects are followed. Returns downloadId, filename, mimeType, bytes, complete and a reusable fileId. When complete is true, path is the absolute local path and filename is the final filename. Set startOnly for a receipt as soon as the browser starts saving, then use browser_wait download_complete with the downloadId.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -4464,7 +4464,7 @@
     },
     {
       "name": "browser_wait",
-      "description": "Wait up to timeoutMs for text, an element state, a URL change or match, a committed top-level document, a download, or network idle. A query looks in the main document and every readable frame; frameId narrows it to one, with 0 for the main document. absent succeeds only when all of them were read, and a timeout can list unreadFrames from the last completed scan. Use selector for a visible, hidden, or enabled element in the main document or frameId; the element or frame may appear later, and a match returns a fresh ref when available. For url_changed, supply an optional starting URL. For url_matches, supply the destination URL, with * for any part that varies. For navigation_committed, supply an optional destination URL or wait for a new document. For download_started, supply the downloadWatchId from an earlier click as watchId. For download_complete, use a downloadId from this tab.",
+      "description": "Wait up to timeoutMs for text, an element state, a URL change or match, a committed top-level document, a download, or network idle. A query looks in the main document and every readable frame; frameId narrows it to one, with 0 for the main document. absent succeeds only when all of them were read, and a timeout can list unreadFrames from the last completed scan. Use selector for a visible, hidden, or enabled element in the main document or frameId; the element or frame may appear later, and a match returns a fresh ref when available. For url_changed, supply an optional starting URL. For url_matches, supply the destination URL, with * for any part that varies. For navigation_committed, supply an optional destination URL or wait for a new document. For download_started, supply the downloadWatchId from an earlier click as watchId. For download_complete, use a downloadId from this tab. A completed receipt includes the absolute path, filename, MIME type and byte count.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -4695,7 +4695,7 @@
     },
     {
       "name": "browser_pdf",
-      "description": "Save a PDF of the shared page. Firefox brings the tab to the front and opens its save dialog so the user chooses the file. The call waits for the dialog and returns its result.",
+      "description": "Save a PDF of the shared page. Firefox brings the tab to the front and opens its save dialog so the user chooses the file. The call waits for the dialog and returns its status, completion state and MIME type.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -4716,7 +4716,7 @@
     },
     {
       "name": "browser_download",
-      "description": "Save a file from an exact URL using browser downloads. A #fragment is ignored and redirects are followed. Returns the completed file’s absolute local path and byte count, or pending with a downloadId while a slow download continues. Set startOnly to receive the downloadId after the browser starts saving, then use browser_wait download_complete.",
+      "description": "Save a file from an exact URL using browser downloads. A #fragment is ignored and redirects are followed. Returns downloadId, filename, mimeType, bytes, complete and a reusable fileId. When complete is true, path is the absolute local path and filename is the final filename. Set startOnly for a receipt as soon as the browser starts saving, then use browser_wait download_complete with the downloadId.",
       "inputSchema": {
         "type": "object",
         "properties": {

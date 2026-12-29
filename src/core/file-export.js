@@ -32,6 +32,11 @@ function downloadName(url) {
   return `ainsep-${downloadBasename(decoded)}`;
 }
 
+export function downloadFilename(path) {
+  // The browser reports the saved absolute path with the host OS's separator.
+  return path.split(/[\\/]/).at(-1);
+}
+
 function downloadBasename(value) {
   const basename = value
     // Replace characters that the download APIs treat as path separators or forbid in filenames.
@@ -306,7 +311,7 @@ export class DownloadInterruptedError extends Error {
 
 async function finishDownload(downloadId, completion, downloads) {
   if ((await completion) === 'interrupted') throw new DownloadInterruptedError(downloadId);
-  return { downloadId, ...(await downloads.readCompletedFile(downloadId)) };
+  return { downloadId, ...(await downloads.readCompletedFile(downloadId)), complete: true };
 }
 
 async function withCompletionDeadline(completion, downloadId, { setTimer, clearTimer, signal }) {
@@ -393,7 +398,7 @@ async function downloadFile(scope, { fetcher, verify, save, setTimer, clearTimer
   const privateTab = await findPrivateTab?.(scope.tabId);
   const deadline = fetchDeadline(privateTab, scope.signal, { setTimer, clearTimer });
   const { response, file } = await fetchFile(privateTab?.fetch ?? fetcher, url, deadline);
-  // The browser may rename a saved file to match its type, so only the artifact keeps the type the site declared.
+  // Use a generic blob to keep the browser from renaming the file to match the site's declared MIME type.
   const receipt = await save({ ...scope, privateTab }, file, {
     filename: downloadName(url),
     mimeType: 'application/octet-stream',
@@ -408,7 +413,7 @@ async function downloadFile(scope, { fetcher, verify, save, setTimer, clearTimer
 }
 
 function declaredType(response) {
-  return response.headers.get('content-type')?.split(';')[0].trim();
+  return response.headers.get('content-type')?.split(';')[0].trim() || undefined;
 }
 
 export function generatedFileReceipt({ fileId, filename, mimeType, bytes, downloadId, complete }) {
@@ -418,15 +423,7 @@ export function generatedFileReceipt({ fileId, filename, mimeType, bytes, downlo
 async function saveGeneratedFile(save, scope, { file, format }) {
   const filename = downloadBasename(format.filename);
   const result = await save(scope, file, { ...format, filename });
-  const receipt = generatedFileReceipt({
-    fileId: result.fileId ?? null,
-    filename: result.filename ?? filename,
-    mimeType: format.contentType ?? format.mimeType,
-    bytes: result.bytes ?? file.bytes,
-    downloadId: result.downloadId,
-    complete: !(scope.startOnly || result.pending),
-  });
-  return { ...result, ...receipt };
+  return { fileId: null, ...result };
 }
 
 async function verifyDownloadScope(scope, verify) {
@@ -469,19 +466,20 @@ export function createFileExports(
     const { downloadId, revoke } = await startDownload(scope, { chunks, bytes }, { filename, mimeType, services });
     const artifactId = scope.artifact?.started({ filename, mimeType: contentType, downloadId });
     const reference = artifactId && { fileId: artifactId };
+    const started = { downloadId, filename, mimeType: contentType, bytes, complete: false, ...reference };
     const finished = finishDownload(downloadId, track(downloadId, revoke), downloads);
     // The download can finish after this call stops waiting, so its artifact follows the download itself.
     void finished.then(
       (receipt) => scope.artifact?.completed(artifactId, { ...receipt, chunks, mimeType: contentType }),
       (error) => scope.artifact?.failed(artifactId, error),
     );
-    if (scope.startOnly) return { downloadId, started: true, ...reference };
+    if (scope.startOnly) return { ...started, started: true };
     try {
       const receipt = await withinDeadline(finished, downloadId, scope.signal);
-      return { ...receipt, ...reference };
+      return { ...receipt, mimeType: contentType, ...reference };
     } catch (error) {
       // A slow download is not a failed one. The caller can wait for it by its ID.
-      if (error.failure?.code === toolFailures.timeout.code) return { ...pendingDownload(downloadId), ...reference };
+      if (error.failure?.code === toolFailures.timeout.code) return { ...started, ...pendingDownload(downloadId) };
       scope.artifact?.failed(artifactId, error);
       throw error;
     }

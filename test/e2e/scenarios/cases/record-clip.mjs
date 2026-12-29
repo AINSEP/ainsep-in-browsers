@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { assertOutcome } from './helpers.mjs';
 import { readFile } from 'node:fs/promises';
+import { basename, isAbsolute } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 
 async function saveClip(mcp, options) {
@@ -16,6 +17,10 @@ async function saveClip(mcp, options) {
     mcp,
     { name: 'browser_record', args: { action: 'export', recordingId } },
     async (receipt) => {
+      assert.ok(Number.isInteger(receipt.downloadId));
+      assert.equal(receipt.complete, true);
+      assert.ok(isAbsolute(receipt.path));
+      assert.equal(receipt.filename, basename(receipt.path));
       bytes = await readFile(receipt.path);
       assert.ok(bytes.length > 0);
       assert.equal(bytes.length, receipt.bytes);

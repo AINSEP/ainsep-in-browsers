@@ -240,7 +240,14 @@ test('download checks the exact destination before fetch and sanitizes names fro
     );
     assert.deepEqual(
       result,
-      { downloadId: 42, path: '/fixture/' + filename, filename, bytes: 2 },
+      {
+        downloadId: 42,
+        path: '/fixture/' + filename,
+        filename,
+        bytes: 2,
+        mimeType: 'application/octet-stream',
+        complete: true,
+      },
       'save only the nonempty bytes under a safe name',
     );
     assert.deepEqual(env.prepareUrl.mock.calls[0].arguments[0], [bytes], 'ignore empty reader chunks');
@@ -360,7 +367,14 @@ test('file exports use the default fetch and timers when options are omitted', a
   });
   assert.deepEqual(
     await files.download({ origin, url }),
-    { downloadId: 42, path: '/fixture/ainsep-file', filename: 'ainsep-file', bytes: 2 },
+    {
+      downloadId: 42,
+      path: '/fixture/ainsep-file',
+      filename: 'ainsep-file',
+      bytes: 2,
+      mimeType: 'application/octet-stream',
+      complete: true,
+    },
     'download through the default fetch',
   );
   assert.equal(fetcher.mock.callCount(), 1, 'fetch once');
@@ -607,6 +621,7 @@ test('a completed save records an artifact from start to final receipt', async (
         bytes: 2,
         chunks: [bytes],
         mimeType: 'text/plain',
+        complete: true,
       },
     ],
   ]);
@@ -657,6 +672,7 @@ test('startOnly records its artifact even after the prepared URL expires', async
             bytes: 2,
             chunks: [bytes],
             mimeType: 'text/plain',
+            complete: true,
           },
         ],
       ]);
@@ -755,11 +771,12 @@ test('a generated download with no session artifact returns a null file ID in bo
   late.changeState(42, 'complete');
 });
 
-test('a downloaded artifact keeps the type the site declared without changing how the browser saves the file', async (t) => {
+test('download receipts and artifacts keep the declared type while the browser saves a generic blob', async (t) => {
   const url = origin + '/report';
   for (const [type, expected] of [
     ['image/png; charset=binary', 'image/png'],
     [null, 'application/octet-stream'],
+    ['; charset=binary', 'application/octet-stream'],
   ]) {
     const env = fixture(t, { response: reply(url, { type }) });
     const types = [];
@@ -770,7 +787,9 @@ test('a downloaded artifact keeps the type the site declared without changing ho
       },
       completed: (_id, { mimeType }) => types.push(mimeType),
     };
-    await env.exports.download({ origin, url, artifact });
+    const receipt = await env.exports.download({ origin, url, artifact });
+    assert.equal(receipt.mimeType, expected);
+    assert.equal(receipt.complete, true);
     assert.deepEqual(types, [expected, expected]);
     assert.equal(env.prepareUrl.mock.calls[0].arguments[2], 'application/octet-stream');
   }

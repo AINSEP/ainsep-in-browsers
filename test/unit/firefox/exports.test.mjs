@@ -35,6 +35,8 @@ test('Firefox brings the shared tab to the front and saves it through the PDF di
   const { files, steps, getFrames } = fixture(t);
   assert.deepEqual(await files.exportPdf(scope), {
     saved: true,
+    complete: true,
+    mimeType: 'application/pdf',
     status: 'saved',
     observed: 'Firefox asked the user where to save the PDF in a file dialog and reported the dialog result.',
   });
@@ -54,7 +56,8 @@ test('Firefox reports a replaced, cancelled or unsaved PDF dialog result', async
     ['not_saved', false],
   ]) {
     const { files } = fixture(t, { status });
-    assert.deepEqual([(await files.exportPdf(scope)).saved, (await files.exportPdf(scope)).status], [saved, status]);
+    const receipt = await files.exportPdf(scope);
+    assert.deepEqual([receipt.saved, receipt.complete, receipt.status], [saved, saved, status]);
   }
 });
 

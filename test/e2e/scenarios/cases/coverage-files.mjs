@@ -2,13 +2,22 @@ import assert from 'node:assert/strict';
 import { readFile, writeFile } from 'node:fs/promises';
 import { basename, isAbsolute, join } from 'node:path';
 import { panelRequest } from '../../panel-request.mjs';
-import { downloadContent, pageDownloadContent, reportDownloadContent, scriptDownloadContent } from '../fixtures.mjs';
+import {
+  concurrentDownloadContent,
+  downloadContent,
+  pageDownloadContent,
+  reportDownloadContent,
+  scriptDownloadContent,
+} from '../fixtures.mjs';
 import { firefoxPdfPath } from '../firefox-pdf.mjs';
 import { assertOutcome, assertToolError, elementRef, mainFrame } from './helpers.mjs';
 
 const chooserUnavailable = 'Argument "chooser" is unavailable in this browser.';
 
-async function readSaved(receipt) {
+async function readSaved(receipt, mimeType) {
+  assert.ok(Number.isInteger(receipt.downloadId));
+  assert.equal(receipt.complete, true);
+  assert.equal(receipt.mimeType, mimeType);
   assert.ok(isAbsolute(receipt.path), 'The receipt must contain an absolute path.');
   assert.equal(receipt.filename, basename(receipt.path));
   const bytes = await readFile(receipt.path);
@@ -19,12 +28,12 @@ async function readSaved(receipt) {
 async function checkDownloads({ mcp }, { tabId, url }) {
   const args = { tabId, url };
   const first = await assertOutcome(mcp, { name: 'browser_download', args }, async (receipt) =>
-    assert.equal((await readSaved(receipt)).toString(), downloadContent),
+    assert.equal((await readSaved(receipt, 'text/plain')).toString(), downloadContent),
   );
   await assertOutcome(mcp, { name: 'browser_download', args }, async (receipt) => {
     assert.notEqual(receipt.path, first.path, 'A same-name download must return the uniquified path.');
-    assert.equal((await readSaved(receipt)).toString(), downloadContent);
-    assert.equal((await readSaved(first)).toString(), downloadContent);
+    assert.equal((await readSaved(receipt, 'text/plain')).toString(), downloadContent);
+    assert.equal((await readSaved(first, 'text/plain')).toString(), downloadContent);
   });
 }
 
@@ -34,17 +43,30 @@ async function clickDownload(session, tabId, { label, content, gesture }) {
   await assertOutcome(session.mcp, { name: 'browser_click', args }, async (receipt) => {
     assert.equal(receipt.dispatched, true, 'The download click was not dispatched.');
     assert.ok(receipt.download, 'The click receipt did not include the page-started download.');
-    assert.equal((await readSaved(receipt.download)).toString(), content);
+    assert.equal((await readSaved(receipt.download, 'text/plain')).toString(), content);
   });
 }
 
 async function checkConcurrentDownloads(session, tabId) {
   const ref = elementRef(await mainFrame(session, tabId), 'Download two files');
-  await assertOutcome(session.mcp, { name: 'browser_click', args: { tabId, ref } }, (receipt) => {
+  const { mcp } = session;
+  const { download } = await assertOutcome(mcp, { name: 'browser_click', args: { tabId, ref } }, (receipt) => {
     const evidence = `Competing downloads must not report one file as the outcome: ${JSON.stringify(receipt)}`;
     assert.equal(receipt.download?.uncertain, true, evidence);
     assert.equal(receipt.download.downloadIds.length, 2, 'Report every download started by the action.');
   });
+  const contents = [];
+  for (const downloadId of download.downloadIds) {
+    await assertOutcome(
+      mcp,
+      { name: 'browser_wait', args: { tabId, until: 'download_complete', downloadId } },
+      async (receipt) => {
+        assert.equal(receipt.downloadId, downloadId);
+        contents.push((await readSaved(receipt, 'text/plain')).toString());
+      },
+    );
+  }
+  assert.deepEqual(contents.sort(), [pageDownloadContent, concurrentDownloadContent].sort());
 }
 
 async function checkPageDownloads(session) {
@@ -68,9 +90,30 @@ async function checkPdf({ browser, mcp, scratch }, tabId) {
       assert.equal(receipt.status, 'saved');
       assert.equal(receipt.saved, true);
     }
-    const bytes = browser === 'firefox' ? await readFile(firefoxPdfPath(scratch)) : await readSaved(receipt);
+    assert.equal(receipt.complete, true);
+    assert.equal(receipt.mimeType, 'application/pdf');
+    const bytes =
+      browser === 'firefox' ? await readFile(firefoxPdfPath(scratch)) : await readSaved(receipt, 'application/pdf');
     assert.equal(bytes.subarray(0, 5).toString(), '%PDF-');
     assert.ok(bytes.subarray(-32).toString().includes('%%EOF'), 'Expected a complete PDF.');
+  });
+}
+
+async function readUpload(page) {
+  return page.evaluate(`(async () => {
+    const [file] = document.querySelector('input[type=file]').files;
+    return { name: file.name, mimeType: file.type, text: await file.text() };
+  })()`);
+}
+
+async function checkLocalUpload(session, { tabId, page }) {
+  const name = 'local-fixture.txt';
+  const path = join(session.scratch, name);
+  await writeFile(path, downloadContent);
+  const ref = elementRef(await mainFrame(session, tabId), 'Fixture upload');
+  const args = { tabId, ref, paths: [path] };
+  await assertOutcome(session.mcp, { name: 'browser_upload', args }, async () => {
+    assert.deepEqual(await readUpload(page), { name, mimeType: 'text/plain', text: downloadContent });
   });
 }
 
@@ -96,11 +139,7 @@ async function checkAttachment(session, { tabId, page }) {
   });
   const ref = elementRef(await mainFrame(session, tabId), 'Fixture upload');
   await assertOutcome(mcp, { name: 'browser_upload', args: { tabId, ref, fileIds: [files[0].id] } }, async () => {
-    const value = await page.evaluate(`(async () => {
-      const [file] = document.querySelector('input[type=file]').files;
-      return { name: file.name, text: await file.text() };
-    })()`);
-    assert.deepEqual(value, { name, text: downloadContent });
+    assert.deepEqual(await readUpload(page), { name, mimeType, text: downloadContent });
   });
 }
 
@@ -124,13 +163,11 @@ async function checkArtifact(session, { tabId, page, url }) {
     assert.equal(text, downloadContent);
   });
   const ref = elementRef(await mainFrame(session, tabId), 'Fixture upload');
-  await assertOutcome(mcp, { name: 'browser_upload', args: { tabId, ref, fileIds: [saved.fileId] } }, async () => {
-    const value = await page.evaluate(`(async () => {
-      const [file] = document.querySelector('input[type=file]').files;
-      return { name: file.name, text: await file.text() };
-    })()`);
-    assert.deepEqual(value, { name: saved.filename, text: downloadContent });
-  });
+  for (const source of [{ fileIds: [saved.fileId] }, { paths: [saved.path] }]) {
+    await assertOutcome(mcp, { name: 'browser_upload', args: { tabId, ref, ...source } }, async () => {
+      assert.deepEqual(await readUpload(page), { name: saved.filename, mimeType: 'text/plain', text: downloadContent });
+    });
+  }
 }
 
 async function checkArtifactFormats(session, { tabId, url }) {
@@ -230,6 +267,7 @@ export const coverageFiles = {
   pdfPicker: true,
   async run(session) {
     const tab = await session.openFixture('/tool-input');
+    await checkLocalUpload(session, tab);
     await checkAttachment(session, tab);
     await checkChooserUpload(session, tab);
     await checkFileDrop(session, tab);

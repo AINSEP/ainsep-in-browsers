@@ -73,9 +73,15 @@ test('navigation waits tolerate provisional pages while other tab waits keep the
 });
 
 test('download waits track exact IDs on the owning tab and report completion, timeouts and failures', async (t) => {
-  const file = { path: '/fixture/report.csv', filename: 'report.csv', bytes: 8 };
+  const file = {
+    path: '/fixture/report.csv',
+    filename: 'report.csv',
+    bytes: 8,
+    mimeType: 'application/octet-stream',
+    complete: true,
+  };
   const id = 7;
-  let downloadState = { state: 'in_progress' };
+  let downloadState = { state: 'in_progress', filename: file.filename };
   const files = {
     download: t.mock.fn(async () => ({ downloadId: id, started: true })),
     readDownload: t.mock.fn(async () => downloadState),
@@ -95,13 +101,30 @@ test('download waits track exact IDs on the owning tab and report completion, ti
   await assert.rejects(wait(id + 1), /downloadId from browser_download or a click receipt in this shared tab/);
   const elapsed = wait(id, 50);
   await poll(env);
-  assert.deepEqual(await elapsed, { tabId, conditionMet: false, until, timedOut: true, scanLimited: false });
+  assert.deepEqual(await elapsed, {
+    tabId,
+    conditionMet: false,
+    until,
+    timedOut: true,
+    scanLimited: false,
+    downloadId: id,
+    filename: file.filename,
+    complete: false,
+  });
 
   const pending = wait();
   await setImmediate();
   downloadState = { state: 'complete', ...file };
   await poll(env);
   assert.deepEqual(await pending, { tabId, conditionMet: true, until, downloadId: id, ...file });
+  const mimeType = 'text/csv';
+  files.download.mock.mockImplementationOnce(async ({ artifact }) => ({
+    downloadId: id,
+    fileId: artifact.started({ filename: file.filename, mimeType, downloadId: id }),
+  }));
+  const { fileId } = await call('browser_download', { url: origin + '/file', startOnly: true });
+  assert.ok(fileId);
+  assert.deepEqual(await wait(), { tabId, conditionMet: true, until, downloadId: id, ...file, fileId, mimeType });
   assert.ok(files.readDownload.mock.calls.every(({ arguments: args }) => args[0] === id));
   downloadState = { state: 'interrupted' };
   await assert.rejects(wait(), { message: 'Download 7 was interrupted.' });

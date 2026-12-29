@@ -86,17 +86,20 @@ test('menus tolerate missing vendor APIs and retry a refused rebuild', async (t)
   removeAll.mock.mockImplementationOnce(async () => {
     throw new Error('Menus closed');
   });
+  const created = [];
   const menu = createShareMenu(
     {
       runtime: {},
       i18n: { getUILanguage: () => 'en' },
-      contextMenus: { create() {}, removeAll },
+      contextMenus: { create: ({ id }) => created.push(id), removeAll },
     },
     { get: async () => ({}) },
   );
   await menu.update([first]);
+  assert.deepEqual(created, [], 'a refused rebuild leaves no half-built menu');
   await menu.update([first]);
   assert.equal(removeAll.mock.callCount(), 2);
+  assert.deepEqual(created, [shareId, 'ainsep-send-page-picture'], 'the retry repopulates both menus');
 });
 
 test('a refused rebuild does not invalidate a newer queued menu', async (t) => {
@@ -104,11 +107,23 @@ test('a refused rebuild does not invalidate a newer queued menu', async (t) => {
   removeAll.mock.mockImplementationOnce(async () => {
     throw new Error('Old menus closed');
   });
-  const menu = createShareMenu({ runtime: {}, contextMenus: { create() {}, removeAll } }, { get: async () => ({}) });
+  const created = [];
+  const menu = createShareMenu(
+    { runtime: {}, contextMenus: { create: ({ id }) => created.push(id), removeAll } },
+    { get: async () => ({}) },
+  );
   void menu.update([first]);
   await menu.update([first, second]);
   await menu.update([first, second]);
   assert.equal(removeAll.mock.callCount(), 2);
+  assert.deepEqual(created, [
+    shareId,
+    'ainsep-send-page-picture',
+    first.id,
+    `ainsep-send-page-picture:${first.id}`,
+    second.id,
+    `ainsep-send-page-picture:${second.id}`,
+  ]);
 });
 
 test('a menu language change reads localized titles from the package', async (t) => {

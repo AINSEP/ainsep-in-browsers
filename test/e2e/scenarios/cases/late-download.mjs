@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { isAbsolute } from 'node:path';
 import { reportDownloadContent } from '../fixtures.mjs';
 import { assertOutcome, waitForPage } from './helpers.mjs';
 
@@ -36,11 +38,17 @@ export const lateDownload = {
     const downloadId = started.download.downloadId;
     const saved = await mcp.call(name, { tabId, until: 'download_complete', downloadId });
     assert.deepEqual(
-      [saved.conditionMet, saved.filename, saved.bytes],
-      [true, 'late-report.txt', Buffer.byteLength(reportDownloadContent)],
+      [saved.conditionMet, saved.complete, saved.downloadId, saved.filename, saved.mimeType, saved.bytes],
+      [true, true, downloadId, 'late-report.txt', 'text/plain', Buffer.byteLength(reportDownloadContent)],
     );
+    assert.ok(isAbsolute(saved.path));
+    assert.equal(await readFile(saved.path, 'utf8'), reportDownloadContent);
     const historical = await mcp.call(name, { tabId, until: 'download_started', watchId: click.downloadWatchId });
     assert.equal(historical.download.downloadId, downloadId);
+    assert.equal(historical.download.complete, true);
+    assert.equal(historical.download.path, saved.path);
+    assert.equal(historical.download.mimeType, saved.mimeType);
+    assert.equal(historical.download.bytes, saved.bytes);
     const unrelated = await mcp.call(name, {
       tabId,
       until: 'download_started',

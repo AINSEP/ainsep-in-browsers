@@ -231,7 +231,8 @@ function bindClients(state, clients, bridge) {
     let closing = false;
     function end(message) {
       closing = true;
-      connection.end(encodeMessage(message));
+      // Flush the final reply and close both sides even if the client keeps its write side open.
+      connection.end(encodeMessage(message), () => connection.destroy());
     }
     connection.once('close', () => {
       state.connections.delete(connection);
@@ -530,6 +531,7 @@ export async function startCompanion({ input = process.stdin, output = process.s
 
   await listen(server, socket, close);
   input.once('end', close);
+  input.once('close', close);
   output.on('error', close);
   output.once('close', close);
   readMessages(input, {
