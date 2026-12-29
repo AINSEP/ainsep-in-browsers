@@ -397,6 +397,32 @@ test('a cancelled operation still reports a reply that arrives while it is closi
   await assert.rejects(running, /may have received a button press/);
 });
 
+test('cancellation before the reply waiter subscribes still starts the grace period', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { api, acquire, transportCalls } = fixture();
+  const watch = await acquire('watch');
+  const started = Promise.withResolvers();
+  const reply = Promise.withResolvers();
+  const abort = new AbortController();
+  const reason = new Error('The page changed before Chrome answered.');
+  const running = withDebugger(api, { tabId, kind: 'operation', signal: abort.signal }, () => {
+    abort.abort(reason);
+    started.resolve();
+    return reply.promise;
+  });
+  await started.promise;
+  t.mock.timers.tick(1000);
+  const outcome = Promise.race([running.catch((error) => error), new Promise((resolve) => setImmediate(resolve))]);
+  try {
+    assert.equal(await outcome, reason, 'the operation should reject while the shared debugger remains attached');
+    assert.deepEqual(transportCalls(), [['attach', target, '1.3']]);
+  } finally {
+    reply.resolve();
+    await running.catch(() => {});
+    await watch.close();
+  }
+});
+
 test('shared debugger recovery coalesces across leases and accepts follow-up calls after detach', async () => {
   const { acquire, pending, transportCalls } = fixture();
   const log = await acquire('log');
