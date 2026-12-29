@@ -77,7 +77,8 @@ export async function startSession(options) {
     return { endpoint: { browser: views.target, profile: views.profile ?? '' }, panel: views.panel };
   }
   const { entry, target, profile } = views;
-  const openMcp = () => startMcp(context, { entry, target, profile, version: manifest.version });
+  const openMcp = (capabilities) =>
+    startMcp(context, { entry, target, profile, version: manifest.version, capabilities });
   const mcp = await openMcp();
   const tools = packageFiles.platformTools(browser).map(({ name }) => name);
   assert.deepEqual(

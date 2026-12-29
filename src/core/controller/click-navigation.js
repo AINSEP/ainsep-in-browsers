@@ -50,7 +50,7 @@ export function noticeClickNavigation(clickNavigations, tabId, url) {
 }
 
 export function noticePopupOpened(clickNavigations, openerTabId, tabId) {
-  clickNavigations.get(openerTabId)?.({ childTabId: tabId });
+  clickNavigations.get(openerTabId)?.({ childTabId: tabId, openerTabId });
 }
 
 export async function clickReceipt(result, navigation) {
@@ -62,7 +62,8 @@ export async function clickReceipt(result, navigation) {
       ...result,
       dispatched: true,
       childTabId: outcome.childTabId,
-      observed: 'The page opened a child tab. Use browser_tab with adopt_popup to share it.',
+      openerTabId: outcome.openerTabId,
+      observed: 'The page opened a child tab. Check browser_tab with list_popups for its share status.',
     };
   }
   return {

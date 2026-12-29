@@ -78,6 +78,7 @@ export function disconnect(context, owner, { stopped = false } = {}) {
   const { clients, requests, tabs, onChange, artifacts } = context;
   endSession(context, owner, { stopped });
   clients.delete(owner);
+  context.clientApprovals.delete(owner);
   resumeTask(context, owner);
   context.onDisconnect(owner);
   context.agentSteps.delete(owner);

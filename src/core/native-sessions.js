@@ -118,9 +118,11 @@ function postSessionStop(channel, owner, channelLost) {
   }
 }
 
-function startSession({ label }, { owner, controller, owners, number }) {
+function startSession({ label, clientApprovals }, { owner, controller, owners, number }) {
   const generic = `MCP session ${number}`;
-  controller.connect(owner, (typeof label === 'string' && label.trim()) || generic);
+  controller.connect(owner, (typeof label === 'string' && label.trim()) || generic, {
+    clientApprovals: clientApprovals === true,
+  });
   owners.add(owner);
 }
 

@@ -161,7 +161,14 @@ async function confirmRequest(context, owner, { tabId, method, destination, sign
   const pays = !readingMethods.has(method) && paymentAddress.test(destination.pathname + destination.search);
   if (method !== 'DELETE' && !pays) return;
   const description = `${method} ${safeUrl(destination.href)}`;
-  await confirmAction(context, { owner, tabId, origin: destination.origin, description, signal });
+  await confirmAction(context, {
+    owner,
+    tabId,
+    origin: destination.origin,
+    description,
+    signal,
+    clientMayApprove: !pays,
+  });
 }
 
 export async function fetchPage(context, owner, { input, signal }) {

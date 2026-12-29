@@ -728,3 +728,18 @@ test('MCP discards a malformed unsolicited event on its socket without dropping 
   assert.deepEqual(response.result.structuredContent, { tabs: [] });
   assert.equal(received.some(({ method }) => method === 'notifications/message'), false);
 });
+
+test('an unnamed MCP client can declare its own approval cards', async (t) => {
+  const session = await fixture(t);
+  const host = await session.start();
+  await session.request(1, 'initialize', {
+    capabilities: { experimental: { 'com.ainsep.tool-approvals': { enabled: true } } },
+  });
+  session.tool(2, 'browser_list_tabs');
+  const call = await find(() => session.messages.find(({ type }) => type === 'call'));
+  assert.deepEqual(session.messages.find(({ type }) => type === 'session-start'), {
+    type: 'session-start', owner: call.owner, label: '', clientApprovals: true,
+  });
+  host.reply({ type: 'result', id: call.id, result: { tabs: [] } });
+  assertStructured(await session.result(2), { tabs: [] });
+});

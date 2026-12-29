@@ -364,7 +364,12 @@ const payment = `<title>AINSEP payment fixture</title>
   <p><label>CVC <input id="cvc" autocomplete="cc-csc"></label></p>
   <button id="pay" type="button" aria-label="Review total"><span>Pay</span> <span>now</span></button>
   <output id="payment">Waiting</output>
+  <button id="delete-draft" type="button">Delete draft</button>
+  <output id="draft">Draft exists</output>
   <script>
+    document.querySelector('#delete-draft').onclick = () => {
+      document.querySelector('#draft').textContent = 'Draft deleted';
+    };
     document.querySelector('#pay').onclick = () => {
       document.querySelector('#payment').textContent = 'Payment button clicked';
     };

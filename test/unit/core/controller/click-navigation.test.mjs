@@ -87,7 +87,8 @@ test('a child tab opened by the watched tab completes the receipt with its ID', 
   assert.deepEqual(await pending, {
     dispatched: true,
     childTabId: 9,
-    observed: 'The page opened a child tab. Use browser_tab with adopt_popup to share it.',
+    openerTabId: 5,
+    observed: 'The page opened a child tab. Check browser_tab with list_popups for its share status.',
   });
   assert.equal(context.clickNavigations.size, 0);
 });
