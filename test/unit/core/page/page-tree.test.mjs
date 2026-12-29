@@ -745,8 +745,8 @@ test('engine DOM anchors bind refs and independently verify names and values', (
       'Act',
       'Go',
       'Contact',
-      undefined,
-      undefined,
+      'Password',
+      'Card number',
       'Notes',
       undefined,
       undefined,
@@ -760,6 +760,14 @@ test('engine DOM anchors bind refs and independently verify names and values', (
   );
   assert.deepEqual(facts.map(({ value }) => value).filter(Boolean), ['Public', '[masked]']);
   assert.deepEqual(facts.map(({ manual }) => manual).filter(Boolean), [true, true, true]);
+  assert.deepEqual(
+    [facts[5], facts[6]].map(({ actionable, value }) => [actionable, value]),
+    [
+      [true, undefined],
+      [true, undefined],
+    ],
+    'sensitive fields can take a reference, without their values',
+  );
   assert.equal(facts[3].href, `${origin}/next`);
   assert.deepEqual(facts[12], {});
   assert.deepEqual(facts[14], {});

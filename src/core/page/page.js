@@ -4557,15 +4557,25 @@ export function operateOnDocument(operation) {
   function engineNodeFacts(node, { name, value, splitText }) {
     if (node === document) return { name: verifiedEngineText(name, document.title, splitText) };
     if (!node?.isConnected) return {};
-    const el = node.nodeType === 1 ? node : composedParent(node);
+    if (node.nodeType === 1) return engineElementFacts(node, { name, value, splitText });
+    const el = composedParent(node);
     if (insideSensitive(el)) return { manual: true };
     // The engine can include a control's value in another node's name. Verify both strings through the DOM reader.
-    if (node !== el) return { name: closestComposed(el, privateText) ? undefined : verifiedEngineText(name, node.nodeValue, splitText) };
+    return { name: closestComposed(el, privateText) ? undefined : verifiedEngineText(name, node.nodeValue, splitText) };
+  }
+
+  function engineElementFacts(el, { name, value, splitText }) {
+    if (insideSensitive(composedParent(el))) return { manual: true };
+    const actionable = (el.matches(treeActionable) || svgLink(el)) && visible(el);
+    // As in the DOM reader, a sensitive field keeps its label and reference. Its value and content are left out.
+    if (sensitive(el)) {
+      return { manual: true, actionable, name: verifiedEngineText(name, treeName(el, false).text, splitText) };
+    }
     return {
       name: verifiedEngineText(name, treeName(el, true).text, splitText),
       value: verifiedEngineText(value, treeValue(el), splitText),
       href: linkHref(el),
-      actionable: (el.matches(treeActionable) || svgLink(el)) && visible(el),
+      actionable,
     };
   }
 

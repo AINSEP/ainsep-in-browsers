@@ -33,7 +33,7 @@ function projectNode({ index, ignored, node }, facts, { parent, filter, depth })
 }
 
 function publicEntry({ role, state, level }, { name, value, href, manual, actionable }) {
-  if (manual) return { node: { role, name: 'Sensitive field', manual: true } };
+  if (manual) return { actionable, node: { role, name: name || 'Sensitive field', manual: true } };
   return {
     actionable,
     node: {

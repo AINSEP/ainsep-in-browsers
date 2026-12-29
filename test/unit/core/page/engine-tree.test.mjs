@@ -17,7 +17,7 @@ test('the engine’s ignored wrappers pass through descendants, except inside pr
     { name: 'Fixture' },
     {},
     { name: 'Action', value: 'Checked text', href: 'https://fixture.test/', actionable: true },
-    { manual: true },
+    { manual: true, actionable: true, name: 'Password' },
     { name: 'Protected text' },
     {},
   ];
@@ -36,17 +36,25 @@ test('the engine’s ignored wrappers pass through descendants, except inside pr
         href: 'https://fixture.test/',
       },
     },
-    { index: 3, depth: 1, node: { role: 'textbox', name: 'Sensitive field', manual: true } },
+    { index: 3, depth: 1, actionable: true, node: { role: 'textbox', name: 'Password', manual: true } },
     { index: undefined, depth: 1, actionable: undefined, node: { role: 'image' } },
   ]);
   assert.deepEqual(
     projectEngineTree(entries, facts, { filter: 'interactive' }).map(({ depth, index }) => ({ depth, index })),
-    [{ depth: 0, index: 2 }],
+    [
+      { depth: 0, index: 2 },
+      { depth: 0, index: 3 },
+    ],
   );
   assert.deepEqual(
     projectEngineTree(entries, facts, { filter: 'all', depth: 1 }).map(({ index }) => index),
     [0],
   );
+});
+
+test('a protected node without a verified name says that it is sensitive', () => {
+  const [{ node }] = projectEngineTree([entry('StaticText', 0, { index: 0 })], [{ manual: true }], { filter: 'all' });
+  assert.deepEqual(node, { role: 'StaticText', name: 'Sensitive field', manual: true });
 });
 
 test('a reference scopes the engine read and names an AX node before projection', () => {

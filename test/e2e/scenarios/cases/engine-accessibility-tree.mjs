@@ -39,7 +39,11 @@ async function checkMainRead(mcp, tabId) {
       const nodes = flatten(result.tree);
       assert.equal(nodes.find(({ name }) => name === 'Engine tree fixture').level, 2);
       assert.equal(nodes.find(({ name, role }) => name === 'Contact' && role === 'textbox')?.value, 'Public contact');
-      assert.ok(nodes.some(({ manual, ref }) => manual && ref === undefined));
+      for (const label of ['Password', 'Card number']) {
+        const field = nodes.find(({ name, role }) => name === label && role === 'textbox');
+        assert.ok(field?.manual && field.ref, label);
+        assert.equal(field.value, undefined, label);
+      }
       assert.doesNotMatch(
         JSON.stringify(result),
         /fictional-password-value|4111111111111111|fictional-sensitive-editor/,
