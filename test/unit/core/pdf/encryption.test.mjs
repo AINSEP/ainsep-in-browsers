@@ -9,8 +9,8 @@ const tools = { subtle: crypto.subtle };
 const read = (source, options = {}) => readFixture(source, undefined, { ...tools, ...options });
 
 // Each of these generated fixtures holds one page, with only a text line and a document title.
-for (const name of ['permission-only', 'permission-only-r5']) {
-  test(`reads an empty-password PDF with extraction permission from ${name}`, async () => {
+for (const name of ['permission-only', 'permission-only-r5', 'extraction-disabled']) {
+  test(`reads an empty-password PDF from ${name}`, async () => {
     const { title, total, pages, problems } = await read(await loadPdfFixture(name));
     assert.equal(title, 'Fixture text report');
     assert.equal(total, 1);
@@ -19,10 +19,9 @@ for (const name of ['permission-only', 'permission-only-r5']) {
   });
 }
 
-test('password-protected, extraction-disabled and legacy encryption each explain why they are unreadable', async () => {
+test('password-protected and legacy encryption each explain why they are unreadable', async () => {
   for (const [fixture, message] of [
     ['requires-password', 'This PDF requires a password to open, so its text cannot be read.'],
-    ['extraction-disabled', 'This PDF does not allow text extraction.'],
     ['legacy-encryption', 'This PDF uses encryption that the text reader does not support.'],
   ]) {
     await assert.rejects(read(await loadPdfFixture(fixture)), { message });

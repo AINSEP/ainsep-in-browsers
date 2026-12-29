@@ -97,8 +97,7 @@ async function validatePermissions(aes, key, { bytes, permissions, metadata }) {
   if (words.getInt32(0, true) !== permissions || reserved !== -1 || flags !== marker) {
     throw new Error('This PDF has invalid encryption permissions.');
   }
-  // Bit 5 grants copying and extraction. The empty user password opens the file under its user permissions.
-  if (!(permissions & 16)) throw new Error('This PDF does not allow text extraction.');
+  // The flags are checked for damage only and are not enforced: a file that opens without a password is readable.
 }
 
 function cipherFor(file, dictionary, name) {
