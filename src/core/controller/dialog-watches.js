@@ -38,14 +38,34 @@ function endWithPage(temporary, { features, pageSignal }) {
 export function bindDialogWatches(dialogs, tabs) {
   // Only watches opened for a leave prompt end when the page goes away.
   const temporary = new WeakMap();
+  const automatic = new WeakMap();
+
+  async function watch(scope) {
+    temporary.get(scope.features)?.();
+    const open = (signal) => dialogs.watch({ ...scope, pageSignal: undefined, signal });
+    const { value, opened } = await startWatch(dialogs, scope, { open });
+    return opened ? value : { watching: true };
+  }
+
+  async function recover(scope) {
+    // An interrupted Page.enable can still be settling and clearing its feature slot after detach.
+    await scope.features.get('dialog-watch').catch(() => {});
+    return watch(scope);
+  }
+
   return {
     ...dialogs,
     opening: (tabId) => dialogs.opening(tabId),
-    async watch(scope) {
-      temporary.get(scope.features)?.();
-      const open = (signal) => dialogs.watch({ ...scope, pageSignal: undefined, signal });
-      const { value, opened } = await startWatch(dialogs, scope, { open });
-      return opened ? value : { watching: true };
+    watch,
+    watchShared(scope) {
+      const abort = new AbortController();
+      automatic.set(scope.features, abort);
+      const active = {
+        ...scope,
+        signal: AbortSignal.any([scope.signal, abort.signal]),
+        onRecovered: () => recover(active),
+      };
+      return watch(active);
     },
     async watchLeaving(scope) {
       const { features, pageSignal } = scope;
@@ -55,10 +75,13 @@ export function bindDialogWatches(dialogs, tabs) {
       });
       return temporary.has(features) ? features.disposer('dialog-watch') : undefined;
     },
-    stop: (tabId) => disposer(tabId)?.(),
+    stop(tabId) {
+      const features = tabs.get(tabId)?.developer.features;
+      if (!features) return;
+      // The old watch may have lost its feature slot while a recovery is still queued.
+      automatic.get(features)?.abort();
+      automatic.delete(features);
+      return features.disposer('dialog-watch')?.();
+    },
   };
-
-  function disposer(tabId) {
-    return tabs.get(tabId)?.developer.features.disposer('dialog-watch');
-  }
 }

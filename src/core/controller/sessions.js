@@ -10,6 +10,9 @@ import { createTabFeatures, pointerHoldDisposer } from './tab-features.js';
 import { endSession } from './session-keys.js';
 import { claimTurn, untilTurn } from './tab-turns.js';
 
+// Give responsive pages a chance to enable dialog events without making a busy renderer hold up sharing.
+const dialogWatchGraceMs = 1000;
+
 const siteInActivitySentence = new Set([
   'activityTabShared',
   'activityTabReleased',
@@ -271,7 +274,7 @@ async function commitShare(
   const grant = tabs.get(tabId);
   // An adoption still awaiting its opener check cannot grant a different tab on replacement.
   grant.opening = opened;
-  const watching = watchSharedDialogs(context, tabId, grant);
+  const watching = waitForDialogWatch(context, watchSharedDialogs(context, tabId, grant));
   if (panel !== owner) requests.delete(owner);
   record(context, 'activityTabShared', { origin: url.origin, agent: clients.get(owner) });
   const grouped = opened ? await markOpenActivity(context, { tabId, owner }) : false;
@@ -282,6 +285,17 @@ async function commitShare(
     return false;
   }
   return { tab: current, grouped, grant };
+}
+
+async function waitForDialogWatch({ setTimer, clearTimer }, watching) {
+  if (!watching) return;
+  const { promise, resolve } = Promise.withResolvers();
+  const timer = setTimer(resolve, dialogWatchGraceMs);
+  try {
+    await Promise.race([watching, promise]);
+  } finally {
+    clearTimer(timer);
+  }
 }
 
 function watchSharedDialogs(context, tabId, state) {
@@ -297,11 +311,9 @@ function watchSharedDialogs(context, tabId, state) {
     await getSharedForNavigation(context, owner, tabId);
     signal.throwIfAborted();
   };
-  const ready = Promise.resolve()
-    .then(() => dialogs.watch({ tabId, features, signal, check }))
-    .catch(() => {
-      // A tab can still be shared when Chrome denies debugger access or its grant ends during startup.
-    });
+  const ready = dialogs.watchShared({ tabId, features, signal, check }).catch(() => {
+    // A tab can still be shared when Chrome denies debugger access or its grant ends during startup.
+  });
   // A replaced grant can be awaiting completion of a callback that re-shares the tab.
   if (!context.retiringGrants.has(tabId)) return ready;
 }
