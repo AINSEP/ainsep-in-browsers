@@ -38,6 +38,7 @@ function scopeContext(t, { browser, notifications } = {}) {
     approvalWatchers: new Set(),
     tabs: new Map(),
     clients: new Map([[owner, 'Sidebar']]),
+    clientApprovals: new Set(),
     taskPauses: new Map(),
     paused: false,
     now: () => 0,
@@ -298,4 +299,34 @@ test('a field write that waits on a card is not treated as stalled', async (t) =
   );
   controller.finishApproval(card.id, true);
   assert.equal((await filled).complete, true);
+});
+
+test('client approvals are scoped to the declaring connection and a payment still waits for the sidebar', async (t) => {
+  const { controller, panel, browser, share } = await keyboardFixture(t);
+  const agent = 'agent:with-cards';
+  const ordinary = JSON.stringify(['Delete', '', true]);
+  const press = () => controller.call(agent, 'browser_keyboard', { args: { tabId, keys: 'Enter' } });
+
+  controller.connect(agent, 'Client with cards', { clientApprovals: true });
+  await share({ owner: agent, panel: agent, transfer: true });
+  browser.runInPage = guardedPage(ordinary).run;
+  assert.equal((await press()).dispatched, true);
+  assert.deepEqual(panel().approvals, []);
+
+  browser.runInPage = guardedPage().run;
+  const payment = press();
+  const [pay] = await approvals(panel);
+  assert.equal(pay.description, 'Pay now');
+  controller.finishApproval(pay.id, true);
+  await payment;
+
+  controller.disconnect(agent);
+  controller.connect(agent, 'Client without cards');
+  await share({ owner: agent, panel: agent });
+  browser.runInPage = guardedPage(ordinary).run;
+  const deletion = press();
+  const [card] = await approvals(panel);
+  assert.equal(card.description, 'Delete');
+  controller.finishApproval(card.id, true);
+  await deletion;
 });

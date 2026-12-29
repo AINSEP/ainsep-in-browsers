@@ -325,3 +325,22 @@ test('every DELETE request waits for approval, one card for each', async (t) => 
     assert.equal((await deleting).text, 'gone');
   }
 });
+
+test('client approvals cover ordinary HTTP deletes and leave payment addresses to the sidebar', async (t) => {
+  const answer = { format: 'text', text: 'gone', contentType: 'text/plain', status: 200, ok: true };
+  const pageOperation = t.mock.fn(async () => answer);
+  const { controller, panel, share } = await controllerFixture(t, { browser: { pageOperation } });
+  const agent = 'agent:with-cards';
+  controller.connect(agent, 'Client with cards', { clientApprovals: true });
+  await share({ owner: agent, panel: agent, transfer: true });
+  const remove = (url) => controller.call(agent, 'browser_fetch', { args: { tabId, url, method: 'DELETE' } });
+
+  await remove('/notes/1');
+  assert.deepEqual(panel().approvals, []);
+  const payment = assert.rejects(remove('/payments/1'), /declined this action/);
+  const [card] = await approvals(panel);
+  assert.equal(card.description, `DELETE ${origin}/payments/1`);
+  assert.equal(pageOperation.mock.callCount(), 1);
+  controller.finishApproval(card.id, false);
+  await payment;
+});

@@ -883,10 +883,11 @@ test('native sessions accept a trimmed client label and use a generic label for 
     isCurrent: (candidate) => candidate === channel,
     lost: () => assert.fail('The channel is live'),
   });
-  sessions.receive(channel, { type: 'session-start', owner: 'first', label: ' Research client ' });
+  sessions.receive(channel, { type: 'session-start', owner: 'first', label: ' Research client ', clientApprovals: true });
   sessions.receive(channel, { type: 'session-start', owner: 'second', label: ' ' });
   assert.deepEqual(controller.connect.mock.calls.map((call) => call.arguments), [
-    ['agent:first', 'Research client'], ['agent:second', 'MCP session 2'],
+    ['agent:first', 'Research client', { clientApprovals: true }],
+    ['agent:second', 'MCP session 2', { clientApprovals: false }],
   ]);
   assert.equal(channel.post.mock.callCount(), 0);
   sessions.clear(false);

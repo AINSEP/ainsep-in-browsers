@@ -133,6 +133,7 @@ test('Enter retains activation results separately from the successful type', asy
     navigated: true,
     url: 'https://fixture.test/next',
     childTabId: 8,
+    openerTabId: 7,
     download: { downloadId: 5 },
   };
   const { call, finishReceipt } = await typing(t, { synthetic: true, enterResult: result });
@@ -140,6 +141,7 @@ test('Enter retains activation results separately from the successful type', asy
   await finishReceipt();
   const reply = await pending;
   assert.deepEqual(reply.enter, { dispatched: true });
+  assert.equal(reply.openerTabId, 7);
   assert.deepEqual([reply.navigated, reply.url, reply.childTabId, reply.download.downloadId], [true, result.url, 8, 5]);
 });
 

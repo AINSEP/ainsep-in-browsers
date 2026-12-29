@@ -470,10 +470,19 @@ export function operateOnDocument(operation) {
     return el instanceof HTMLSelectElement ? options(el).map((option) => [clean(option.label), option.value]) : undefined;
   }
 
-  function needsManualAction(label) {
+  function actionCaption(label) {
     // Zero-width characters could otherwise split a phrase that still reads as one.
-    label = label.replace(/[\u200B-\u200D\u2060\uFEFF]/g, '');
-    return /\b(pay now|buy now|place order|send money|(?:confirm|make|submit) (?:a )?payment|(?:confirm|complete) (?:purchase|checkout)|grant access|authorize app)\b/i.test(label);
+    return label.replace(/[\u200B-\u200D\u2060\uFEFF]/g, '');
+  }
+
+  function pays(label) {
+    // Match complete phrases, so text about an unrelated action still runs normally.
+    return /\b(pay now|buy now|place order|send money|(?:confirm|make|submit) (?:a )?payment|(?:confirm|complete) (?:purchase|checkout))\b/i.test(actionCaption(label));
+  }
+
+  function grantsAccess(label) {
+    // A single word such as "authorize" can refer to an ordinary sign-in action.
+    return /\b(grant access|authorize app)\b/i.test(actionCaption(label));
   }
 
   function captionDisplayed(el) {
@@ -533,21 +542,24 @@ export function operateOnDocument(operation) {
     return says(clean(parts.join(' '), 240)) || says(clean(parts.join(''), 240));
   }
 
-  // manualAction marks a payment, delete or permission target: the person approves it on a card first. Only a secret field is sensitive here.
   function actionTarget(el, info = description(el)) {
     // Submitting a form that holds a card field pays, whatever the button says.
     const paysCard = submitControl(el) && holdsCard(el.form ?? el.closest('form'));
+    const payment = paysCard || pays(info.label) || captionSays(el, pays);
+    const ordinaryAction = !payment && (grantsAccess(info.label) || captionSays(el, grantsAccess) || deletes(el));
     return {
       ...info,
       sensitive: info.sensitive && el.matches(valueFields),
-      manualAction: needsManualAction(info.label) || captionSays(el, needsManualAction) || paysCard || deletes(el),
+      manualAction: payment || ordinaryAction,
+      ordinaryAction,
     };
   }
 
-  // The controller asks the person about this target, then repeats the operation with its key in `approved`.
-  function approvalError({ manualAction, label, destination }) {
+  // The controller repeats the operation with its exact target key in `approved`.
+  function approvalError({ manualAction, label, destination, ordinaryAction = false }) {
     if (!manualAction) return;
-    const key = JSON.stringify([label, destination]);
+    // Only the ordinary action key can use the MCP client's approval. Payment keys still repeat as before.
+    const key = JSON.stringify(ordinaryAction ? [label, destination, true] : [label, destination]);
     if (!operation.approved?.includes(key)) return approvalMarker + key;
   }
 

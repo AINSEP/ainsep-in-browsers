@@ -240,12 +240,13 @@ test('browser_tab open shares a child at its committed origin, then focuses and 
   browser.closeTab = t.mock.fn();
   assert.deepEqual(await call('browser_tab', { action: 'open', url: 'https://redirect.test/child' }), {
     tabId: child.id,
+    openerTabId: tabId,
     opened: true,
     shared: true,
     grouped: false,
   });
   const listed = await controller.call(owner, 'browser_list_tabs');
-  assert.deepEqual(listed.tabs.at(-1), { tabId: child.id, url: child.url });
+  assert.deepEqual(listed.tabs.at(-1), { tabId: child.id, url: child.url, openerTabId: tabId });
   assert.equal((await call('browser_tab', { tabId: child.id, action: 'focus' })).focused, true);
   assert.equal((await call('browser_tab', { tabId: child.id, action: 'close' })).disposed, true);
   assert.deepEqual(browser.focusTab.mock.calls[0].arguments, [child.id]);

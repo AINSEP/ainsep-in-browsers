@@ -256,10 +256,10 @@ test('a child tab with a committed web URL can share before it finishes loading'
     },
   });
   const opened = await call('browser_tab', { action: 'open', url: child.url });
-  assert.deepEqual(opened, { tabId: child.id, opened: true, shared: true, grouped: false }, 'return the share receipt');
+  assert.deepEqual(opened, { tabId: child.id, openerTabId: tabId, opened: true, shared: true, grouped: false }, 'return the share receipt');
   assert.deepEqual(operations, ['open', 'lookup', 'lookup'], 'look up the child and recheck access before sharing');
   const shared = await control.call(owner, 'browser_list_tabs');
-  assert.deepEqual(shared.tabs, [{ tabId, url: tab.url }, { tabId: child.id, url: child.url }], 'share both tabs');
+  assert.deepEqual(shared.tabs, [{ tabId, url: tab.url }, { tabId: child.id, url: child.url, openerTabId: tabId }], 'share both tabs');
 });
 
 test('a child tab is left unshared after a failed lookup or expired polling window', async (t) => {
@@ -280,6 +280,7 @@ test('a child tab is left unshared after a failed lookup or expired polling wind
     const opened = await call('browser_tab', { action: 'open', url: origin + '/child' });
     assert.deepEqual(opened, {
       tabId: childId,
+      openerTabId: tabId,
       opened: true,
       shared: false,
       observed: 'The browser opened the tab but could not share it. Share the tab directly if access is still needed.',
