@@ -69,7 +69,7 @@ export async function clickReceipt(result, navigation, onCommit = undefined) {
   if (outcome.committed) onCommit?.();
   return {
     ...result,
-    ...(outcome.committed && { dispatched: true }),
+    dispatched: true,
     navigated: true,
     url: outcome.url,
     observed: outcome.committed ? 'Navigation committed after the action.' : 'The tab URL changed after the action.',
