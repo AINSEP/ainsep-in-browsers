@@ -172,6 +172,7 @@ const sharedAdditions = [
   'core/controller/clipboard.js',
   // Added for the accessibility tree read.
   'core/controller/tree.js',
+  'core/page/engine-tree.js',
   'core/frame-chain.js',
   // Added after the Phase 1 baseline: Chrome's extensions page uses a 48 px icon.
   'core/icons/48.png',
@@ -270,6 +271,8 @@ const chromeChanges = {
     'platform/console-values.js',
     'platform/debugger-domains.js',
     'platform/debugger-targets.js',
+    'platform/accessibility-nodes.js',
+    'platform/accessibility-tree.js',
     'platform/evaluate.js',
     'platform/emulation.js',
     'platform/performance-trace.js',

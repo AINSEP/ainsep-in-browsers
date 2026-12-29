@@ -688,3 +688,92 @@ test('a page-wide search skips the text of frames that are not displayed', (t) =
   assert.equal(embedded({ ...top, innerWidth: 0 }), false);
   assert.equal(embedded({ ...top, innerHeight: 0 }), false);
 });
+
+test('engine DOM anchors bind refs and independently verify names and values', (t) => {
+  const { document, get, read } = treePage(
+    t,
+    `<title>Fixture</title><button id="action">Act</button>
+      <a id="link" href="/next">Go</a>
+      <label>Contact <input id="contact" value="Public"></label>
+      <label>Password <input id="password" type="password" value="fake-test-value"></label>
+      <input id="card" aria-label="Card number" value="4111111111111111">
+      <div id="editor" contenteditable aria-label="Notes">Private editor child</div>
+      <div id="secret" contenteditable aria-label="API key"><span>fake-test-key</span></div>
+      <button id="other" aria-labelledby="secret">Other</button>
+      <input id="masked" aria-label="Public details" value="4111111111111111">
+      <p id="split">4111<span style="display:inline">1111</span>1111<span style="display:inline">1111</span></p>
+      <svg><a id="svg-link" xlink:href="/svg">Vector link</a></svg>
+      <p id="detached">Detached</p>`,
+  );
+  Object.defineProperty(get('svg-link'), 'href', { value: { baseVal: '/svg' } });
+  const key = '__ainsepAx_test';
+  const run = (kind, options) => operateOnDocument({ origin, kind, key, ...options });
+  const ref = read().tree.find(({ name }) => name === 'Act').ref;
+  assert.deepEqual(run('engine-tree-open'), {});
+  assert.match(run('engine-tree-open', { ref: `${readId}:999` }).error, /no longer available/);
+  const { index } = run('engine-tree-open', { ref });
+  assert.equal(document[key][index], get('action'));
+  const at = (node) => document[key].indexOf(node);
+  const node = (id) => at(get(id));
+  const detachedIndex = node('detached');
+  get('detached').remove();
+  const { facts } = run('engine-tree-facts', {
+    entries: [
+      { index: 0, name: 'Fixture' },
+      { index, name: 'Act' },
+      { index: at(get('action').firstChild), name: 'Act' },
+      { index: node('link'), name: 'Go' },
+      { index: node('contact'), name: 'Contact', value: 'Public' },
+      { index: node('password'), name: 'Password', value: 'fake-test-value' },
+      { index: node('card'), name: 'Card number', value: '4111111111111111' },
+      { index: node('editor'), name: 'Notes', value: 'Private editor child' },
+      { index: at(get('editor').firstChild), name: 'Private editor child' },
+      { index: at(get('secret').querySelector('span').firstChild), name: 'fake-test-key' },
+      { index: node('other'), name: 'fake-test-key' },
+      { index: node('masked'), name: 'Public details', value: '4111111111111111' },
+      { index: detachedIndex, name: 'Detached' },
+      { index: at(get('split').firstChild), name: '4111' },
+      {},
+      { index: node('svg-link'), name: 'Vector link' },
+    ],
+  });
+  assert.deepEqual(
+    facts.map(({ name }) => name),
+    [
+      'Fixture',
+      'Act',
+      'Act',
+      'Go',
+      'Contact',
+      undefined,
+      undefined,
+      'Notes',
+      undefined,
+      undefined,
+      undefined,
+      'Public details',
+      undefined,
+      '[masked]',
+      undefined,
+      'Vector link',
+    ],
+  );
+  assert.deepEqual(facts.map(({ value }) => value).filter(Boolean), ['Public', '[masked]']);
+  assert.deepEqual(facts.map(({ manual }) => manual).filter(Boolean), [true, true, true]);
+  assert.equal(facts[3].href, `${origin}/next`);
+  assert.deepEqual(facts[12], {});
+  assert.deepEqual(facts[14], {});
+  assert.equal(facts[15].actionable, true);
+  assert.equal(facts[15].href, '/svg');
+  const engineEntries = [
+    { depth: 0, index, node: { role: 'button', name: 'Act' }, actionable: facts[1].actionable },
+    { depth: 0, index: at(get('action').firstChild), node: { role: 'StaticText', name: 'Act' } },
+    { depth: 0, node: { role: 'image' } },
+  ];
+  const output = read({ engineEntries, key, boxes: true });
+  assert.deepEqual(output.refs, [ref]);
+  assert.equal(output.tree[0].ref, ref);
+  assert.deepEqual(output.tree.slice(1), [{ role: 'StaticText', name: 'Act' }, { role: 'image' }]);
+  assert.deepEqual(run('engine-tree-close'), {});
+  assert.equal(document[key], undefined);
+});

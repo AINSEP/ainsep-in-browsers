@@ -242,3 +242,40 @@ test('page tree refuses a stale ref and a frame without host access', async (t) 
   await assert.rejects(call('browser_read_page', { ref: `${id(99)}:1` }), /Stale or unknown/);
   await assert.rejects(call('browser_read_page', { frameId: child.frameId }), /frame is no longer readable/);
 });
+
+test('engine reads select the optional port and keep the source on both kinds of continuation', async (t) => {
+  const { browser, state, root, child, call } = await controllerFixture(t);
+  state.frames = [root, child];
+  const operations = treeReads(browser, [{ refs: [1], nextOffset: 1 }, { refs: [2] }, { refs: [3] }]);
+  const capture = t.mock.fn((scope, operation) => browser.runInPage(scope.tabId, scope.documentId, operation));
+  browser.readAccessibilityTree = capture;
+  const request = new AbortController();
+  const first = await call('browser_read_page', { source: 'engine' }, request.signal);
+  assert.equal(first.source, 'engine');
+  assert.match(first.refSupport, /Only nodes with a ref/);
+  assert.equal(capture.mock.calls.length, 1);
+  assert.equal(capture.mock.calls[0].arguments[0].documentId, root.documentId);
+  assert.equal(capture.mock.calls[0].arguments[0].frameId, 0);
+  request.abort();
+  assert.equal(capture.mock.calls[0].arguments[0].signal.reason, request.signal.reason);
+  const second = await call('browser_read_page', { cursor: first.nextCursor });
+  assert.equal(second.source, 'engine');
+  assert.equal(capture.mock.calls.length, 1);
+  assert.deepEqual(operations[1].cursor, { id: operations[0].snapshotId, offset: 1 });
+  const third = await call('browser_read_page', { cursor: second.nextCursor });
+  assert.equal(third.source, 'engine');
+  assert.equal(capture.mock.calls[1].arguments[0].documentId, child.documentId);
+  assert.equal(capture.mock.calls[1].arguments[0].frameId, child.frameId);
+  assert.equal((await call('browser_read_page', { source: 'dom' })).source, undefined);
+});
+
+test('a missing engine port returns an unsupported capability without reading a DOM tree', async (t) => {
+  const { browser, call } = await controllerFixture(t);
+  const operations = treeReads(browser, []);
+  await assert.rejects(call('browser_read_page', { source: 'engine' }), (error) => {
+    assert.equal(error.failure.code, 'UNSUPPORTED_CAPABILITY');
+    assert.match(error.message, /engine accessibility tree is unavailable/);
+    return true;
+  });
+  assert.equal(operations.length, 0);
+});

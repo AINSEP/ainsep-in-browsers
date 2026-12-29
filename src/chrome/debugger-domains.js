@@ -20,7 +20,8 @@ function runtimeContexts() {
     return [...contexts.values()].findLast(({ auxData }) => auxData?.isDefault && auxData.frameId === frameId)
       ?.uniqueId;
   }
-  return { receive, mainWorld, byId: (id) => contexts.get(id), clear: () => contexts.clear() };
+  const isolatedWorlds = () => [...contexts.values()].filter(({ auxData }) => auxData?.type === 'isolated');
+  return { receive, mainWorld, isolatedWorlds, byId: (id) => contexts.get(id), clear: () => contexts.clear() };
 }
 
 function domainState(name, { send, contextRegistry, active }) {

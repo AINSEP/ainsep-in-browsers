@@ -66,6 +66,7 @@ import { browserLibrary } from './browser-library.mjs';
 import { openSeveralPages } from './open-several-pages.mjs';
 import { openAndClick } from './open-and-click.mjs';
 import { pageActions } from './page-actions.mjs';
+import { engineAccessibilityTree } from './engine-accessibility-tree.mjs';
 import { parity } from './parity.mjs';
 import { partlyCoveredControls } from './partly-covered-controls.mjs';
 import { pauseTask } from './pause-task.mjs';
@@ -111,6 +112,7 @@ export const scenarios = [
   leavePrompt,
   firefoxLeavePrompt,
   pageActions,
+  engineAccessibilityTree,
   captureGeometry,
   zoomedScreenshots,
   screenshotFormats,

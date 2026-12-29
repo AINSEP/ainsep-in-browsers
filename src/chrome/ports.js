@@ -18,6 +18,7 @@ import { createVisualRecording } from './visual/visual-recording.js';
 import { createOffscreenDocument } from './offscreen/document.js';
 import { createRecordingFiles } from './visual/recording-files.js';
 import { createChromeExports } from './exports.js';
+import { readAccessibilityTree } from './accessibility-tree.js';
 
 function createDevtools(api, { frames: getFrames, pageOperation, evaluateElement }) {
   const readWorker = ({ tabId, documentId, origin }) =>
@@ -80,7 +81,15 @@ export function createChromePorts(api, options = {}) {
   let files;
   return {
     ...shared,
-    browser: { ...browser, tabIcon: (tab) => chromeTabIcon(api, tab) },
+    browser: {
+      ...browser,
+      tabIcon: (tab) => chromeTabIcon(api, tab),
+      readAccessibilityTree: (scope, operation) =>
+        readAccessibilityTree(api, scope, {
+          runInPage: browser.runInPage,
+          operation,
+        }),
+    },
     label: 'AINSEP in Chrome',
     capabilities,
     ui: {

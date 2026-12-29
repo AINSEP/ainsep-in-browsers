@@ -169,7 +169,7 @@ async function runCleanup(api, session, { cleanup, releaseResources }) {
   }
 }
 
-function leaseResources({ root, watch }, check) {
+function leaseResources({ root, watch, settleAttachments }, check) {
   const releases = new Set();
   const listeners = new Set();
   function hold(resource) {
@@ -192,7 +192,7 @@ function leaseResources({ root, watch }, check) {
       unbind();
     };
   }
-  const { mainWorld, byId } = root.domains.contextRegistry;
+  const { mainWorld, isolatedWorlds, byId } = root.domains.contextRegistry;
   return {
     stopListening() {
       for (const unbind of listeners) unbind();
@@ -201,12 +201,17 @@ function leaseResources({ root, watch }, check) {
     hasResources: () => releases.size > 0,
     releaseResources: () => Promise.allSettled([...releases].map((release) => release())),
     methods: {
-      contexts: { mainWorld, byId },
+      contexts: { mainWorld, isolatedWorlds, byId },
       acquireDomain(name) {
         check();
         return hold(root.domains.hold(name));
       },
       listen,
+      async settleTargets() {
+        check();
+        await settleAttachments();
+        check();
+      },
       watchTargets(types, visit) {
         check();
         return hold(watch(types, visit));
