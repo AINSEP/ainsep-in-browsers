@@ -134,6 +134,27 @@ test('MCP cancellation, disconnect, and recovery never replay pending writes', a
   assert.equal(messages.filter(({ name }) => name === 'browser_click').length, 1);
 });
 
+test('a stopped session releases its browser owner after flushing the reply to a half-open peer', async (t) => {
+  const { start, messages, socket } = await fixture(t);
+  const host = await start();
+  const peer = net.createConnection({ path: socket, allowHalfOpen: true });
+  t.after(() => peer.destroy());
+  const replies = [];
+  readMessages(peer, { onError: assert.fail, onMessage: (reply) => replies.push(reply) });
+  peer.write(encodeMessage({ type: 'session' }));
+  const { owner } = await find(() => messages.find(({ type }) => type === 'session-start'));
+  host.reply({ type: 'session-stop', owner });
+  assert.deepEqual(await find(() => replies[0]), {
+    type: 'unavailable',
+    error: 'This browser session was stopped.',
+  });
+  assert.deepEqual(await find(() => messages.find(({ type }) => type === 'session-end')), {
+    type: 'session-end',
+    owner,
+  });
+  assert.equal(peer.writableEnded, false, 'only the server ended its writable side');
+});
+
 test('MCP reports invalid request shapes and a named offline connection without replying to cancelled calls', async (t) => {
   const { request, send, tool, received } = await fixture(t, 'chrome', { profile: 'fixture' });
   send({ jsonrpc: '2.0', id: 1, method: null });

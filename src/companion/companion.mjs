@@ -226,7 +226,8 @@ function bindClients(state, clients, bridge) {
     let closing = false;
     function end(message) {
       closing = true;
-      connection.end(encodeMessage(message));
+      // Flush the final reply and close both sides even if the client keeps its write side open.
+      connection.end(encodeMessage(message), () => connection.destroy());
     }
     connection.once('close', () => {
       state.connections.delete(connection);

@@ -101,9 +101,12 @@ test('the host ends only the named stopped session and drops a client with a mal
   const [first, second] = messages.filter(({ type }) => type === 'session-start');
   native({ type: 'session-stop', owner: 'unknown-owner' });
   assert.deepEqual(stopped.sent, [], 'an unknown owner gets no reply');
+  const stoppedClosed = once(stopped, 'close');
   native({ type: 'session-stop', owner: first.owner });
   assert.deepEqual(stopped.sent, [{ type: 'unavailable', error: 'This browser session was stopped.' }]);
   assert.equal(stopped.ended, true, 'the stopped session is ended');
+  await stoppedClosed;
+  assert.deepEqual(messages.at(-1), { type: 'session-end', owner: first.owner });
   assert.equal(malformed.ended, false, 'another session stays open');
 
   call(malformed, 'pending');
