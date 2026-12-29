@@ -301,6 +301,7 @@ test('a replacement dialog watch waits for the old grant to detach', async (t) =
   assert.equal(attached(calls), 1, 'do not open a new debugger session during old-grant teardown');
   detached.resolve();
   await next;
+  await nextTurn();
   assert.equal((await call('browser_dialog', { action: 'status' })).watching, true);
   assert.equal(attached(calls), 2);
 });

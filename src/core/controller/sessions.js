@@ -283,7 +283,7 @@ async function commitShare(
   return { tab: current, grouped, grant };
 }
 
-async function watchSharedDialogs(context, tabId, state) {
+function watchSharedDialogs(context, tabId, state) {
   const { dialogs } = context;
   if (!dialogs) return;
   const { owner, developer } = state;
@@ -296,11 +296,13 @@ async function watchSharedDialogs(context, tabId, state) {
     await getSharedForNavigation(context, owner, tabId);
     signal.throwIfAborted();
   };
-  try {
-    await dialogs.watch({ tabId, features, signal, check });
-  } catch {
-    // A tab can still be shared when Chrome denies debugger access or its grant ends during startup.
-  }
+  const ready = Promise.resolve()
+    .then(() => dialogs.watch({ tabId, features, signal, check }))
+    .catch(() => {
+      // A tab can still be shared when Chrome denies debugger access or its grant ends during startup.
+    });
+  // A replaced grant can be awaiting completion of a callback that re-shares the tab.
+  if (!context.retiringGrants.has(tabId)) return ready;
 }
 
 function shareDestination(current, { opened, origin }) {
