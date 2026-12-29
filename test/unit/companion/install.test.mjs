@@ -168,6 +168,32 @@ test('discovery uses the per-user path on macOS and Windows', () => {
   );
 });
 
+test('failed uninstall restores the native manifest and launcher so the registration still works', async (t) => {
+  const home = await mkdtemp(join(tmpdir(), 'ainsep-install-'));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const plan = installPlan({ extensionId: 'a'.repeat(32), entry: '/fixture/ainsep.mjs', home });
+  await registerBrowser(plan);
+  const files = [plan.manifest, plan.launcher, plan.discovery];
+  const before = await Promise.all(files.map((file) => readFile(file, 'utf8')));
+  for (const failure of ['launcher removal', 'discovery write']) {
+    const fs = {
+      ...nodeFs,
+      async rm(file, options) {
+        if (failure === 'launcher removal' && file === plan.launcher) throw new Error(failure);
+        await nodeFs.rm(file, options);
+      },
+      async rename(from, to) {
+        if (failure === 'discovery write' && to === plan.discovery) throw new Error(failure);
+        await nodeFs.rename(from, to);
+      },
+    };
+    await assert.rejects(unregisterBrowser(plan, { fs }), { message: failure });
+    assert.deepEqual(await Promise.all(files.map((file) => readFile(file, 'utf8').catch(({ code }) => code))), before);
+  }
+  await unregisterBrowser(plan);
+  assert.deepEqual((await readCompanionDiscovery(plan.discovery)).browsers, []);
+});
+
 test('reading discovery reports incompatible schemas and I/O errors instead of treating them as missing', async () => {
   for (const text of ['null', '{"schema":2,"browsers":[]}', '{"schema":1}']) {
     const fs = { ...nodeFs, readFile: async () => text };

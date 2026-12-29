@@ -78,9 +78,9 @@ async function openRegularFile(file, open) {
   }
 }
 
-async function fill(handle, buffer) {
+async function fill(handle, buffer, isLive) {
   let filled = 0;
-  while (filled < buffer.length) {
+  while (filled < buffer.length && isLive()) {
     const { bytesRead } = await handle.read({ buffer, offset: filled, length: buffer.length - filled, position: null });
     if (!bytesRead) break;
     filled += bytesRead;
@@ -92,7 +92,7 @@ async function sendFile(file, handle, { index, send, isLive }) {
   await send({ type: 'upload-file', index, name: path.basename(file), mimeType: mimeType(file) });
   for (;;) {
     const buffer = Buffer.alloc(chunkBytes);
-    const filled = await fill(handle, buffer).catch((error) => {
+    const filled = await fill(handle, buffer, isLive).catch((error) => {
       throw readError(file, error);
     });
     if (!isLive()) return false;
@@ -108,7 +108,10 @@ async function sendFile(file, handle, { index, send, isLive }) {
 export async function sendFiles(paths, { send, isLive, open = openFile }) {
   const handles = [];
   try {
-    for (const file of paths) handles.push(await openRegularFile(file, open));
+    for (const file of paths) {
+      if (!isLive()) return false;
+      handles.push(await openRegularFile(file, open));
+    }
     for (const [index, handle] of handles.entries()) {
       if (!isLive() || !(await sendFile(paths[index], handle, { index, send, isLive }))) return false;
     }

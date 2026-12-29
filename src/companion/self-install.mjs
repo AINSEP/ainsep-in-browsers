@@ -70,6 +70,8 @@ async function download(url, fetcher) {
     const location = response.headers.get('location');
     // Only HTTP 3xx responses redirect a release download.
     if (response.status < 300 || response.status >= 400 || !location) {
+      // Release the response connection while preserving the original HTTP error.
+      await response.body?.cancel().catch(() => {});
       throw new Error(`Could not download ${url.pathname} (HTTP ${response.status}).`);
     }
     await response.body?.cancel();
