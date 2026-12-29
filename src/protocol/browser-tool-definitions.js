@@ -216,7 +216,7 @@ export const browserTools = {
   browser_tab: {
     name: 'browser_tab',
     description:
-      'Open a page in a shared tab, focus or close a shared tab, or discover tabs and popup windows opened by a shared page. Use list_popups with the opener tabId. Use adopt_popup with that opener tabId and a listed popupTabId, then use the returned tabId for page actions or close. When opening, tabId identifies the parent.',
+      'Open a page in a shared tab, focus or close a shared tab, or discover tabs and popup windows opened by a shared page. Page-opened tabs and popups are shared automatically with the opener’s agent. Use list_popups with the opener tabId to see each target and its openerTabId. Use adopt_popup with a listed popupTabId if it still needs sharing, then use that tabId for page actions or close. When opening, tabId identifies the parent.',
     inputSchema: body(
       { tabId, action: choice('open', 'focus', 'close', 'list_popups', 'adopt_popup'), url, popupTabId: tabId },
       ['tabId', 'action'],

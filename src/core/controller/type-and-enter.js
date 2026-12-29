@@ -25,13 +25,13 @@ async function finishEnter(context, target, { typed, signal, input }) {
   try {
     signal?.throwIfAborted();
     const result = await enterOriginalTarget(context, target, { input, signal });
-    const { navigated, url, childTabId, download, ...enter } = result;
+    const { navigated, url, childTabId, openerTabId, download, ...enter } = result;
     return {
       ...typed,
       typed: true,
       enter,
       ...(navigated && { navigated, url }),
-      ...(childTabId && { childTabId }),
+      ...(childTabId && { childTabId, openerTabId }),
       ...(download && { download }),
       ...(enter.dispatched !== true && { status: 'inspect_before_continuing' }),
     };

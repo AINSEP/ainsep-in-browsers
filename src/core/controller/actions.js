@@ -297,9 +297,10 @@ export async function changeTab(context, owner, { input: { tabId, action, url: d
   if (!canShare()) throw new Error('The parent tab changed before the action.');
   const opened = await browser.openTab(next.href, tab);
   const shared = await shareLoadedTab(context, owner, { tabId: opened.id, canShare, destination: next.href });
-  if (!shared) return unsharedTabReceipt(opened.id);
+  if (!shared) return { ...unsharedTabReceipt(opened.id), openerTabId: tabId };
   const { tab: child, grouped } = shared;
-  return { tabId: child.id, opened: true, shared: true, grouped };
+  context.tabOpeners.set(child.id, tabId);
+  return { tabId: child.id, openerTabId: tabId, opened: true, shared: true, grouped };
 }
 
 async function closeSharedTab(context, owner, { tabId, state, url, signal }) {

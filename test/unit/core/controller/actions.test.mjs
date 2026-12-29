@@ -174,18 +174,20 @@ test('a click receipt reports a page-opened child tab that stays unshared until 
   controller.popupOpened({ openerTabId: tabId, tabId: childId });
   const receipt = await pending;
   assert.equal(receipt.childTabId, childId);
+  assert.equal(receipt.openerTabId, tabId);
   assert.equal(receipt.navigated, undefined, 'a child tab is not a same-tab commit');
   assert.deepEqual((await call('browser_tab', { action: 'list_popups' })).popups, [
-    { tabId: childId, url: childUrl, windowId: 1, shared: false },
+    { tabId: childId, openerTabId: tabId, url: childUrl, windowId: 1, shared: false },
   ]);
   assert.deepEqual(await call('browser_tab', { action: 'adopt_popup', popupTabId: childId }), {
     tabId: childId,
+    openerTabId: tabId,
     url: childUrl,
     shared: true,
   });
   assert.deepEqual((await controller.call(owner, 'browser_list_tabs')).tabs, [
     { tabId, url: tab.url },
-    { tabId: childId, url: childUrl },
+    { tabId: childId, openerTabId: tabId, url: childUrl },
   ]);
 });
 
@@ -324,6 +326,7 @@ test('a newly opened tab stays unshared if parent identity changes during lookup
     return { id, url: origin + '/child', status: 'complete' };
   };
   const opened = await call('browser_tab', { action: 'open', url: origin + '/child' });
+  assert.equal(opened.openerTabId, tabId);
   assert.equal(opened.shared, false, 'stop before committing a child for an invalidated parent');
   await assert.rejects(
     call('browser_tab', { action: 'open', url: 'chrome://settings' }),
@@ -406,4 +409,16 @@ test('a click reports a page-started download that belongs to the action', async
   );
   assert.equal(finish.mock.callCount(), 1, 'wait for the started download once');
   assert.equal(stop.mock.callCount(), 1, 'stop the watch after the receipt');
+});
+
+test('opening a child via browser_tab reports its opener in the receipt and tab list', async (t) => {
+  const { browser, call, controller } = await controllerFixture(t);
+  const child = { id: 14, url: origin + '/child' };
+  browser.openTab = async () => child;
+  const lookup = browser.tab;
+  browser.tab = (id) => (id === child.id ? Promise.resolve(child) : lookup(id));
+  const receipt = await call('browser_tab', { action: 'open', url: child.url });
+  assert.deepEqual(receipt, { tabId: child.id, openerTabId: tabId, opened: true, shared: true, grouped: false });
+  const { tabs } = await controller.call(owner, 'browser_list_tabs');
+  assert.deepEqual(tabs.at(-1), { tabId: child.id, openerTabId: tabId, url: child.url });
 });

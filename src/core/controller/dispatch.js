@@ -26,7 +26,7 @@ import { manageTrace } from './performance-tools.js';
 import { pageText, resize } from './page-tools.js';
 import { openPages, readOpenedPage } from './open-pages.js';
 import { listOpenTabs, takeOpenTab, takeSessionTabs } from './open-tabs.js';
-import { popupAction } from './popups.js';
+import { openerField, pendingPopupShare, popupAction } from './popups.js';
 import { typeAndEnter } from './type-and-enter.js';
 import { extract, find, pageMetrics, readElement, verify, waitForPage } from './reads.js';
 import { snapshot } from './snapshot.js';
@@ -279,8 +279,8 @@ async function listTabs(context, owner) {
   for (const [tabId, tab] of context.tabs) {
     if (tab.owner !== owner) continue;
     try {
-      const { url } = await getShared(context, owner, tabId);
-      shared.push({ tabId, url: safeUrl(url.href) });
+      const { url, tab: current } = await getShared(context, owner, tabId);
+      shared.push({ tabId, url: safeUrl(url.href), ...openerField(context, current) });
     } catch {
       // Omit unavailable tabs, including tabs between documents that retain their share.
     }
@@ -297,6 +297,11 @@ function assertNoHandoff(state) {
 
 async function callOnTab(context, owner, request) {
   const { input } = request;
+  const pending = pendingPopupShare(context, owner, input.tabId);
+  if (pending) {
+    await pending;
+    request.signal?.throwIfAborted();
+  }
   const state = context.tabs.get(input.tabId);
   const ownedState = state?.owner === owner ? state : undefined;
   assertNoHandoff(ownedState);

@@ -48,6 +48,8 @@ export function createController(ports, options = {}) {
     busy: new Map(),
     iconWatchers: new Set(),
     clickNavigations: new Map(),
+    popupShares: new Map(),
+    tabOpeners: new Map(),
     loadFailures: new Map(),
     taskPauses: new Map(),
     agentSteps: new Map(),

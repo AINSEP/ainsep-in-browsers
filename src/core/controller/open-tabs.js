@@ -2,6 +2,7 @@ import { BrowserToolError, toolErrorFields, toolFailures } from '../../protocol/
 import { safeUrl, webUrl } from '../urls.js';
 import { followAgentTab } from './agent-glow.js';
 import { noteAgentStep } from './agent-steps.js';
+import { openerField } from './popups.js';
 import { continueSession } from './session-keys.js';
 import { record, share, TabReleasedError } from './sessions.js';
 import { wakeTab } from './sleeping-tabs.js';
@@ -45,16 +46,18 @@ function matches({ title = '', url }, words) {
 // Preserve window order when the browser provides no last-used timestamp.
 const lastUsed = ({ lastAccessed = 0 }) => lastAccessed;
 
-function describe({ tabs, clients }, owner, { id, title = '', url, windowId, active }) {
-  const holder = tabs.get(id)?.owner;
+function describe(context, owner, tab) {
+  const { id, title = '', url, windowId, active } = tab;
+  const holder = context.tabs.get(id)?.owner;
   return {
     tabId: id,
     title: title.slice(0, titleLength),
     url: safeUrl(url),
     windowId,
+    ...openerField(context, tab),
     ...(active && { active }),
     ...(holder === owner && { shared: true }),
-    ...(holder && holder !== owner && { sharedWith: clients.get(holder) }),
+    ...(holder && holder !== owner && { sharedWith: context.clients.get(holder) }),
   };
 }
 
@@ -64,7 +67,7 @@ export async function takeOpenTab(context, owner, { input: { tabId }, signal }) 
   const { tab } = claim;
   context.requests.delete(owner);
   if (claim.state.agent) followAgentTab(context, owner, tabId);
-  return { ...takenTab(tab), ...(tab.discarded && (await wakeTab(context, claim, signal))) };
+  return { ...takenTab(context, tab), ...(tab.discarded && (await wakeTab(context, claim, signal))) };
 }
 
 /** Takes back every tab the session had before its client restarted. A tab that is gone does not hold up the others. */
@@ -81,18 +84,22 @@ async function takeBack(context, owner, tabId) {
   try {
     // A sleeping tab is woken by the first tool that needs its page.
     const { tab } = await claimOpenTab(context, owner, { tabId });
-    return takenTab(tab);
+    return takenTab(context, tab);
   } catch (error) {
     return { tabId, shared: false, ...toolErrorFields(error) };
   }
 }
 
-const takenTab = ({ id, title = '', url }) => ({
-  tabId: id,
-  title: title.slice(0, titleLength),
-  url: safeUrl(url),
-  shared: true,
-});
+function takenTab(context, tab) {
+  const { id, title = '', url } = tab;
+  return {
+    tabId: id,
+    title: title.slice(0, titleLength),
+    url: safeUrl(url),
+    shared: true,
+    ...openerField(context, tab),
+  };
+}
 
 async function claimOpenTab(context, owner, { tabId, signal = undefined }) {
   const { browser, tabs, stopEpoch } = context;

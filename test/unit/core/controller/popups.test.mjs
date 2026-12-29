@@ -18,6 +18,7 @@ async function popupFixture(t) {
     if (!pages.has(id)) throw new Error('Tab closed');
     return pages.get(id);
   };
+  browser.openTabs = async () => [...pages.values()];
   browser.closeTab = t.mock.fn(async (id) => {
     pages.delete(id);
     controller.tabClosed(id);
@@ -38,9 +39,11 @@ test('discover only targets from the shared opener and close only the adopted ta
   await assert.rejects(adopt(unrelated.id), { message: 'This popup was not opened by the shared tab.' });
 
   report();
-  assert.deepEqual((await list()).popups, [{ tabId: popupTabId, url: popupUrl, windowId: 2, shared: false }]);
+  assert.deepEqual((await list()).popups, [
+    { tabId: popupTabId, openerTabId: tabId, url: popupUrl, windowId: 2, shared: false },
+  ]);
   await assert.rejects(call('browser_tab', { tabId: popupTabId, action: 'close' }), /not shared with your session/);
-  const receipt = { tabId: popupTabId, url: popupUrl, shared: true };
+  const receipt = { tabId: popupTabId, openerTabId: tabId, url: popupUrl, shared: true };
   assert.deepEqual(await adopt(), receipt);
   assert.deepEqual(await adopt(), receipt);
   assert.deepEqual((await list()).popups, [{ ...receipt, windowId: 2 }]);
@@ -67,7 +70,7 @@ test('a popup still blank after a second is shared as its own blank page', async
   timers.delete(timer);
   state.now += 1_000;
   expire();
-  assert.deepEqual(await pending, { tabId: popupTabId, url: 'about:blank', shared: true });
+  assert.deepEqual(await pending, { tabId: popupTabId, openerTabId: tabId, url: 'about:blank', shared: true });
   controller.release(popupTabId);
 });
 
@@ -78,8 +81,12 @@ test('a separate owner keeps the popup and an unreadable target is omitted', asy
   controller.connect(other, 'Other session');
   await controller.share({ owner: other, panel: other, tabId: popupTabId, origin: new URL(popupUrl).origin });
   await assert.rejects(adopt(), /The popup could not be shared/);
-  assert.deepEqual((await list()).popups, [{ tabId: popupTabId, url: popupUrl, windowId: 2, shared: false }]);
-  assert.deepEqual((await controller.call(other, 'browser_list_tabs')).tabs, [{ tabId: popupTabId, url: popupUrl }]);
+  assert.deepEqual((await list()).popups, [
+    { tabId: popupTabId, openerTabId: tabId, url: popupUrl, windowId: 2, shared: false },
+  ]);
+  assert.deepEqual((await controller.call(other, 'browser_list_tabs')).tabs, [
+    { tabId: popupTabId, openerTabId: tabId, url: popupUrl },
+  ]);
   pages.delete(popupTabId);
   assert.deepEqual((await list()).popups, []);
 });
@@ -153,7 +160,9 @@ test('popup replacement updates the opener without adopting the replacement auto
   report();
   pages.set(77, { ...popup, id: 77 });
   controller.tabClosed(popupTabId, 77);
-  assert.deepEqual((await list()).popups, [{ tabId: 77, url: popupUrl, windowId: 2, shared: false }]);
+  assert.deepEqual((await list()).popups, [
+    { tabId: 77, openerTabId: tabId, url: popupUrl, windowId: 2, shared: false },
+  ]);
 });
 
 test('a replacement inherits an adopted popup share and its children but no document references', async (t) => {
@@ -175,7 +184,9 @@ test('a replacement inherits an adopted popup share and its children but no docu
   controller.tabClosed(popupTabId, replacement);
   assert.deepEqual(controller.sidebarCheckpoint(owner).grants.find((grant) => grant.tabId === replacement).refs, []);
   assert.deepEqual(observed, [popupTabId, -popupTabId, replacement]);
-  assert.deepEqual((await list()).popups, [{ tabId: replacement, url: popupUrl, windowId: 2, shared: true }]);
+  assert.deepEqual((await list()).popups, [
+    { tabId: replacement, openerTabId: tabId, url: popupUrl, windowId: 2, shared: true },
+  ]);
   assert.equal((await call('browser_tab', { tabId: replacement, action: 'list_popups' })).popups[0].tabId, 31);
   await assert.rejects(call('browser_list_attachments', { tabId: popupTabId }), /not shared/);
   assert.equal((await adopt(replacement)).shared, true);
@@ -197,4 +208,57 @@ test('replacement preserves a manual handoff and never overwrites an existing ow
   await controller.share({ owner: 'other', panel: 'other', tabId: popupTabId, origin: new URL(popupUrl).origin });
   controller.tabClosed(77, popupTabId);
   assert.equal(controller.stateFor('other', popup).active.owner, 'other');
+});
+
+async function agentPopupFixture(t) {
+  const fixture = await popupFixture(t);
+  const { controller } = fixture;
+  const agent = 'agent:popup';
+  controller.connect(agent, 'Opener agent');
+  await controller.share({ owner: agent, panel: agent, tabId, origin, transfer: true });
+  const call = (name, args, signal) => controller.call(agent, name, { args, signal });
+  return { ...fixture, agent, call };
+}
+
+test('the opener agent can use its pending popup immediately across windows', async (t) => {
+  const { browser, call, controller, report } = await agentPopupFixture(t);
+  const finish = delayLookup(browser);
+  report();
+  report();
+  const args = { tabId: popupTabId };
+  const cancelled = new AbortController();
+  const stopped = call('browser_list_attachments', args, cancelled.signal);
+  const tools = [
+    call('browser_list_attachments', args),
+    call('browser_tab', { tabId, action: 'adopt_popup', popupTabId }),
+  ];
+  cancelled.abort(new Error('Cancelled while the popup opened'));
+  finish();
+  await assert.rejects(stopped, /Cancelled while the popup opened/);
+  const [attachments, adopted] = await Promise.all(tools);
+  assert.deepEqual(attachments, { files: [] });
+  assert.deepEqual(adopted, { ...args, openerTabId: tabId, url: popupUrl, shared: true });
+  const { tabs } = await call('browser_list_tabs', { all: true });
+  assert.equal(tabs.find((entry) => entry.tabId === popupTabId).openerTabId, tabId);
+  controller.connect('agent:peer', 'Peer agent');
+  await assert.rejects(controller.call('agent:peer', 'browser_list_attachments', { args }), /not shared/);
+});
+
+test('a popup that already has an owner or loses its opener stays with its current owner', async (t) => {
+  const { browser, call, controller, report, pages } = await agentPopupFixture(t);
+  const held = { ...popup, id: 22, openerTabId: tabId };
+  pages.set(held.id, held);
+  await controller.share({ owner, panel: owner, tabId: held.id, origin: new URL(held.url).origin });
+  report(tabId, held.id);
+  assert.equal(controller.stateFor(owner, held).active.owner, owner);
+  assert.deepEqual((await controller.call(owner, 'browser_list_tabs')).tabs, [
+    { tabId: held.id, url: held.url, openerTabId: tabId },
+  ]);
+
+  const finish = delayLookup(browser);
+  report();
+  const pending = call('browser_list_attachments', { tabId: popupTabId });
+  controller.release(tabId);
+  finish();
+  await assert.rejects(pending, /not shared/);
 });
