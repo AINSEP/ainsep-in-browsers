@@ -210,9 +210,13 @@ async function withReportedIcon({ iconWatchers }, tabId, run) {
 async function resolveGrant(context, owner, { tabId, allowBlank = false, latest }) {
   const { tabs, browser } = context;
   const state = requireSharedTab(context, owner, tabId);
+  const previousOrigin = state.origin;
   const { tab, url, provisional } = await readSharedTab(context, tabId, { state, allowBlank });
   const accessUrl = provisional ? new URL(state.origin) : url;
-  if (!accessUrl || !(await browser.hasAccess(accessUrl))) {
+  const allowed = accessUrl && (await browser.hasAccess(accessUrl));
+  if (state.origin !== previousOrigin)
+    throw new BrowserToolError('The page is still changing. Try again once it loads.', toolFailures.navigation);
+  if (!allowed) {
     releaseIfCurrent(context, tabId, state);
     throw new BrowserToolError(
       'The tab left the web or access was revoked. Share it again in AINSEP.',
@@ -260,10 +264,8 @@ async function commitShare(
   const { clients, requests, browser, tabs } = context;
   const startedAt = context.stopEpoch;
   assertShareConnection(context, { owner, panel }, 'That connection is no longer waiting.');
-  const current = await browser.tab(tabId);
-  const url = shareDestination(current, { opened, origin });
-  if (!url) return null;
-  if (!(await browser.hasAccess(url))) throw new Error('The selected tab changed or browser access was declined.');
+  const current = await readShareDestination(browser, tabId, { opened, origin });
+  if (!current) return null;
   if (canCommit && !canCommit()) return false;
   if (startedAt !== context.stopEpoch) throw new Error('Ainsep stopped while the share was pending.');
   assertCanTransfer(tabs.get(tabId), { owner, transfer });
@@ -276,7 +278,7 @@ async function commitShare(
   grant.opening = opened;
   const watching = waitForDialogWatch(context, watchSharedDialogs(context, tabId, grant));
   if (panel !== owner) requests.delete(owner);
-  record(context, 'activityTabShared', { origin: url.origin, agent: clients.get(owner) });
+  record(context, 'activityTabShared', { origin, agent: clients.get(owner) });
   const grouped = opened ? await markOpenActivity(context, { tabId, owner }) : false;
   await watching;
   grant.opening = false;
@@ -285,6 +287,17 @@ async function commitShare(
     return false;
   }
   return { tab: current, grouped, grant };
+}
+
+async function readShareDestination(browser, tabId, selection) {
+  const url = shareDestination(await browser.tab(tabId), selection);
+  if (!url) return null;
+  const allowed = await browser.hasAccess(url);
+  // Apply the permission result only if it still describes the tab we are about to share.
+  const current = await browser.tab(tabId);
+  if (!shareDestination(current, selection)) return null;
+  if (!allowed) throw new Error('The selected tab changed or browser access was declined.');
+  return current;
 }
 
 async function waitForDialogWatch({ setTimer, clearTimer }, watching) {
