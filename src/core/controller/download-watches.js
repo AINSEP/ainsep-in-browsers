@@ -72,8 +72,8 @@ async function downloadCandidates(files, observation, { collect, matched, signal
 }
 
 function downloadCandidate({ item, attribution }) {
-  const { id: downloadId, filename, state } = item;
-  return { downloadId, filename, state, attribution };
+  const { id: downloadId, path, filename, mimeType, bytes, complete, state } = item;
+  return { downloadId, path, filename, mimeType, bytes, complete, state, attribution };
 }
 
 function attributable({ attribution }) {

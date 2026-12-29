@@ -220,7 +220,19 @@ export async function waitForPage(context, owner, { input, signal }) {
   } catch (error) {
     if (error !== timeout) throw error;
   }
-  return { tabId, conditionMet: false, until, timedOut: true, scanLimited: limited, ...unreadReceipt(result) };
+  return {
+    tabId,
+    conditionMet: false,
+    until,
+    timedOut: true,
+    scanLimited: limited,
+    ...unreadReceipt(result),
+    ...downloadProgress(input.downloadId, result.receipt),
+  };
+}
+
+function downloadProgress(downloadId, receipt) {
+  return downloadId === undefined ? {} : { downloadId, complete: false, ...receipt };
 }
 
 const documentConditions = ['navigation_committed', 'url_matches'];
@@ -271,7 +283,7 @@ async function readTabDuringWait(context, owner, { tabId, until }) {
 async function makeTabProbe(context, { state, url }, { input, until }) {
   if (until === 'navigation_committed')
     return navigationProbe(context.browser, input.tabId, { url, target: input.url, state });
-  if (until === 'download_complete') return downloadProbe(context.files, state, input.downloadId);
+  if (until === 'download_complete') return downloadProbe(context, state, input.downloadId);
   if (until === 'url_changed') {
     // The comparison URL can be any prior location, including a local file.
     const start = input.url ?? url.href;
@@ -324,14 +336,16 @@ async function navigationProbe(browser, tabId, { url, target, state }) {
   };
 }
 
-function downloadProbe(files, state, downloadId) {
-  if (!state.downloadIds.has(downloadId))
+function downloadProbe({ files, artifacts }, { downloadIds, owner, tab }, downloadId) {
+  if (!downloadIds.has(downloadId))
     throw new Error('Use a downloadId from browser_download or a click receipt in this shared tab.');
+  const artifact = artifacts.list(owner).find((entry) => entry.downloadId === downloadId && entry.tabId === tab.id);
   return async () => {
     const { state, ...file } = await files.readDownload(downloadId);
     if (!state) throw new Error(`Download ${downloadId} is no longer available.`);
     if (state === 'interrupted') throw new Error(`Download ${downloadId} was interrupted.`);
-    return { matched: state === 'complete', receipt: { downloadId, ...file } };
+    const receipt = artifact ? { ...file, fileId: artifact.id, mimeType: artifact.mimeType } : file;
+    return { matched: state === 'complete', receipt: { downloadId, ...receipt } };
   };
 }
 

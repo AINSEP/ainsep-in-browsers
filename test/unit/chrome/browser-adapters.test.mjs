@@ -525,7 +525,14 @@ test('downloads fetch the exact URL across origins at any size', async () => {
     return Object.defineProperty(response, 'url', { value: address });
   } });
   const result = await exporter.download({ ...scope, url: url + '#fragment' });
-  assert.deepEqual(result, { downloadId: 1, path: '/downloads/ainsep-report name.csv', filename: 'ainsep-report name.csv', bytes: 7 });
+  assert.deepEqual(result, {
+    downloadId: 1,
+    path: '/downloads/ainsep-report name.csv',
+    filename: 'ainsep-report name.csv',
+    bytes: 7,
+    mimeType: 'text/plain',
+    complete: true,
+  });
   assert.equal(requests[0].address, url);
   assert.equal(requests[0].init.method, 'GET');
   assert.equal(requests[0].init.redirect, 'follow');

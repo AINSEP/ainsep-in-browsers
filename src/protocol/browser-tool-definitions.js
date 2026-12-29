@@ -190,7 +190,7 @@ export const browserTools = {
   browser_record: {
     name: 'browser_record',
     description:
-      'Start a masked clip on a shared tab, stop it, then export the file. Choose GIF or WebM, a viewport CSS region, pointer and click markers, and a caption when starting.',
+      'Start a masked clip on a shared tab, stop it, then export the file. Choose GIF or WebM, a viewport CSS region, pointer and click markers, and a caption when starting. Export returns the completed download ID, absolute path, filename, MIME type and byte count.',
     inputSchema: body(
       {
         action: choice('start', 'stop', 'export'),
@@ -257,14 +257,14 @@ export const browserTools = {
   browser_pdf: {
     name: 'browser_pdf',
     description:
-      'Save a PDF of the shared page in Chrome downloads. Returns the completed file’s absolute local path and byte count.',
+      'Save a PDF of the shared page in Chrome downloads. Returns the download ID, filename, MIME type, byte count, completion state and absolute path once saved.',
     inputSchema: body({ tabId }, ['tabId']),
     annotations: annotations(false),
   },
   browser_download: {
     name: 'browser_download',
     description:
-      'Save a file from an exact URL using browser downloads. A #fragment is ignored and redirects are followed. Returns the completed file’s absolute local path and byte count, or pending with a downloadId while a slow download continues. Set startOnly to receive the downloadId after the browser starts saving, then use browser_wait download_complete.',
+      'Save a file from an exact URL using browser downloads. A #fragment is ignored and redirects are followed. Returns downloadId, filename, mimeType, bytes, complete and a reusable fileId. When complete is true, path is the absolute local path and filename is the final filename. Set startOnly for a receipt as soon as the browser starts saving, then use browser_wait download_complete with the downloadId.',
     inputSchema: body({ tabId, url, startOnly: { type: 'boolean' } }, ['tabId', 'url']),
     annotations: annotations(false),
   },

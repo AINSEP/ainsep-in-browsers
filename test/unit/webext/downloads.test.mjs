@@ -54,22 +54,32 @@ test('downloads forward the save policy and normalize change and search results'
 });
 
 test('completed file data uses the final vendor path and size, never a provisional item', async () => {
-  const completed = { state: 'complete', filename: 'C:\\Downloads\\fixture (1).txt', fileSize: 17 };
+  const completed = { state: 'complete', filename: 'C:\\Downloads\\fixture (1).txt', fileSize: 17, mime: 'text/plain' };
   let item = completed;
   const port = createDownloadPort({ search: async () => (item ? [item] : []) });
   assert.deepEqual(await port.readCompletedFile(7), {
     path: completed.filename,
     filename: 'fixture (1).txt',
     bytes: 17,
+    mimeType: 'text/plain',
+    complete: true,
   });
   assert.deepEqual(await port.readDownload(7), {
     state: 'complete',
     path: completed.filename,
     filename: 'fixture (1).txt',
     bytes: 17,
+    mimeType: 'text/plain',
+    complete: true,
   });
-  item = { ...completed, state: 'in_progress' };
-  assert.deepEqual(await port.readDownload(7), { state: 'in_progress' });
+  item = { ...completed, state: 'in_progress', fileSize: -1, totalBytes: 17 };
+  assert.deepEqual(await port.readDownload(7), {
+    state: 'in_progress',
+    filename: 'fixture (1).txt',
+    bytes: 17,
+    mimeType: 'text/plain',
+    complete: false,
+  });
   item = undefined;
   assert.deepEqual(await port.readDownload(7), { state: undefined });
   for (const value of [
@@ -98,7 +108,13 @@ test('completed download sizes accept the exact safe integer boundaries', async 
   ]) {
     const port = createDownloadPort({ search: async () => [{ state: 'complete', filename, fileSize: size }] });
     if (accepted) {
-      assert.deepEqual(await port.readCompletedFile(7), { path: filename, filename: 'fixture.pdf', bytes: size });
+      assert.deepEqual(await port.readCompletedFile(7), {
+        path: filename,
+        filename: 'fixture.pdf',
+        bytes: size,
+        mimeType: 'application/octet-stream',
+        complete: true,
+      });
     } else
       await assert.rejects(port.readCompletedFile(7), {
         message: 'Could not read the final path and size for download 7.',
@@ -137,6 +153,8 @@ test('created downloads are normalized for the core and can be unobserved', (t) 
     byExtensionId: 'extension',
     filename: 'report.csv',
     state: 'in_progress',
+    mimeType: 'application/octet-stream',
+    complete: false,
   };
   assert.deepEqual(seen, [expected], 'forward the attribution fields and public download status');
   stop();
