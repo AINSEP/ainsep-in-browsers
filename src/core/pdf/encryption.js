@@ -91,13 +91,10 @@ async function validatePermissions(aes, key, { bytes, permissions, metadata }) {
   // The 16-byte /Perms block uses AES-ECB. One CBC block with a zero IV is equivalent.
   const clear = await aes.decryptBlocks(key, bytes);
   const words = new DataView(clear.buffer);
-  // The plain block stores /P, four FF bytes, a T or F metadata flag, and the marker adb.
   const marker = metadata ? 'Tadb' : 'Fadb';
-  if (
-    words.getInt32(0, true) !== permissions ||
-    words.getInt32(4, true) !== -1 ||
-    byteString(clear.subarray(8, 12)) !== marker
-  ) {
+  const reserved = words.getInt32(4, true); // The format fills bytes 4 through 7 with ones.
+  const flags = byteString(clear.subarray(8, 12)); // The metadata flag and the fixed marker follow the reserved word.
+  if (words.getInt32(0, true) !== permissions || reserved !== -1 || flags !== marker) {
     throw new Error('This PDF has invalid encryption permissions.');
   }
   // Bit 5 grants copying and extraction. The empty user password opens the file under its user permissions.
