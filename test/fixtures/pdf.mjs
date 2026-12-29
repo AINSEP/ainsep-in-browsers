@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import { deflateSync } from 'node:zlib';
 import { readPdfText } from '../../src/core/pdf/text.js';
 import { inflate } from '../../src/webext/inflate.js';
@@ -29,8 +30,16 @@ export function pdfWithPage(content, { font = helvetica, resources = '', objects
   );
 }
 
+/** A one-pixel image that can be drawn directly or through a form. */
+export const pixelImage = pdfStream(
+  '\x80',
+  '/Type /XObject /Subtype /Image /Width 1 /Height 1 /ColorSpace /DeviceGray /BitsPerComponent 8',
+);
+
 /** Reads a file with a clock that stands still, so only the size and page limits apply. */
 export const readFixture = (source, limits, tools = {}) =>
   readPdfText(source, { inflate, now: () => 0, ...tools }, limits);
 
 export const fileBytes = (source) => Uint8Array.from(source, (character) => character.charCodeAt(0));
+
+export const loadPdfFixture = (name) => readFile(new URL(`./pdf/${name}.pdf`, import.meta.url), 'latin1');

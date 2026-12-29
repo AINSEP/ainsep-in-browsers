@@ -8,7 +8,7 @@ function isEventStream(headers = []) {
 
 // Observe request lifetimes through the browser's host permissions, without retaining URLs or payloads.
 export function observeNetwork(api, tabId) {
-  const { onBeforeRequest, onHeadersReceived, onCompleted, onErrorOccurred } = api.webRequest;
+  const { onBeforeRequest, onHeadersReceived, onBeforeRedirect, onCompleted, onErrorOccurred } = api.webRequest;
   const open = new Map();
   let changedAt = Date.now();
   const filter = { tabId, urls: ['<all_urls>'] };
@@ -26,6 +26,7 @@ export function observeNetwork(api, tabId) {
   function stop() {
     onBeforeRequest.removeListener(start);
     onHeadersReceived.removeListener(headers);
+    onBeforeRedirect.removeListener(end);
     onCompleted.removeListener(end);
     onErrorOccurred.removeListener(end);
   }
@@ -37,6 +38,8 @@ export function observeNetwork(api, tabId) {
   try {
     onBeforeRequest.addListener(start, filter);
     onHeadersReceived.addListener(headers, filter, ['responseHeaders']);
+    // The destination starts its own observable request, if the browser can report it at all.
+    onBeforeRedirect.addListener(end, filter);
     onCompleted.addListener(end, filter);
     onErrorOccurred.addListener(end, filter);
   } catch (error) {

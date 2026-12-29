@@ -104,7 +104,10 @@ test('a queued call does not run after a take-over, Stop or release', { timeout:
     [(controller) => controller.release(tabId), /not shared/],
   ]) {
     const { controller, held, reached, snapshot } = await queueFixture(t);
-    const running = snapshot().catch(() => undefined);
+    const running = assert.rejects(snapshot(), {
+      message: 'The page changed during the snapshot.',
+      failure: { code: 'NAVIGATION_CHANGED', retryable: false },
+    });
     const queued = assert.rejects(snapshot(), message);
     await reached(1);
     await act(controller);

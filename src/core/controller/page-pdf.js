@@ -20,6 +20,7 @@ const problemTexts = {
   characters: `the file does not say which characters ${unknownMark} stands for`,
   format: 'a part uses a compression that is not supported',
   damaged: 'a part is damaged',
+  images: 'contains images and no text',
 };
 
 /**
@@ -59,14 +60,14 @@ async function fetchPdf({ browser, setTimer, clearTimer }, { href, tabId }, sign
 }
 
 async function pdfContent({ browser, now }, source, { href, signal }) {
-  const { title, total, pages, problems, limit } = await readPdfText(source, { inflate: browser.inflate, now, signal });
-  const reasons = [...new Set([...problems, ...pages.flatMap((page) => page.problems)])].map(
-    (name) => problemTexts[name],
-  );
-  if (limit) reasons.push(limit);
-  if (!pages.some(hasText)) {
-    throw new Error(`No text could be read from this PDF: ${reasons.join('; ') || 'its pages may be scanned images'}.`);
-  }
+  const { title, total, pages, problems, limit } = await readPdfText(source, {
+    inflate: browser.inflate,
+    subtle: browser.pdfCrypto,
+    now,
+    signal,
+  });
+  const issues = [...new Set([...problems, ...pages.flatMap((page) => page.problems)])];
+  if (!pages.some(hasText)) throw noTextError(issues, limit);
   const parts = pages.map(pageSection);
   // Pages of their own can be among the lost objects, so this note comes first.
   if (problems.length) parts.unshift(`[Some objects of the file could not be read: ${describe(problems)}]`);
@@ -76,8 +77,20 @@ async function pdfContent({ browser, now }, source, { href, signal }) {
     title: (title || new URL(href).pathname.split('/').at(-1)).slice(0, 300).toWellFormed(),
     text: parts.join('\n\n'),
     pages: total,
-    incomplete: reasons.length > 0,
+    incomplete: Boolean(limit) || issues.length > 0,
   };
+}
+
+function noTextError(issues, limit) {
+  if (issues.length === 1 && issues[0] === 'images' && !limit) {
+    return new Error('This PDF contains images and no text.');
+  }
+  const reasons = issues.map((name) =>
+    name === 'images' ? 'some pages contain images and no text' : problemTexts[name],
+  );
+  if (limit) reasons.push(limit);
+  const detail = reasons.length ? `: ${reasons.join('; ')}` : '';
+  return new Error(`No text could be read from this PDF${detail}.`);
 }
 
 const describe = (problems) => problems.map((name) => problemTexts[name]).join('; ');
@@ -85,6 +98,6 @@ const describe = (problems) => problems.map((name) => problemTexts[name]).join('
 const hasText = ({ text }) => text.replaceAll(unknownMark, '').trim() !== '';
 
 function pageSection({ text, problems }, index) {
-  const note = describe(problems) || (text ? '' : 'no text, it may be an image');
+  const note = describe(problems) || (text ? '' : 'no text');
   return `[Page ${index + 1}${note && `: ${note}`}]\n${text}`.trimEnd();
 }

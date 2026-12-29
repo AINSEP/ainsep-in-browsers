@@ -23,6 +23,18 @@ test('integer enums are enforced alongside normal integer validation', () => {
   assert.throws(() => validateToolArguments({ value: 2 }, schema), { message: 'Invalid value.' });
 });
 
+test('browser_find accepts a Unicode pattern at its advertised character limit', () => {
+  const pattern = '🌲'.repeat(20_000);
+  assert.deepEqual(validateCall('browser_find', { tabId: 1, pattern }), { tabId: 1, pattern });
+  assert.throws(() => validateCall('browser_find', { tabId: 1, pattern: `${pattern}x` }), /Invalid pattern/);
+});
+
+test('string minimum lengths also count code points', () => {
+  const schema = body({ text: { type: 'string', minLength: 2 } });
+  validateToolArguments({ text: '🌲x' }, schema);
+  assert.throws(() => validateToolArguments({ text: '🌲' }, schema), /Invalid text/);
+});
+
 test('property overrides remove required keys and reject hidden keys even in an open object', () => {
   const inner = { type: 'object', properties: { hidden: { type: 'boolean' } }, additionalProperties: true };
   const schema = body({ inner, hidden: { type: 'boolean' }, kept: { type: 'string' } }, ['hidden']);

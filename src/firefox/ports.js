@@ -78,7 +78,12 @@ export function createFirefoxPorts(api, options = {}) {
   let files;
   return {
     ...shared,
-    browser: { ...shared.browser, tabIcon: firefoxTabIcon, watchDeparture: (tabId) => watchDeparture(api, tabId) },
+    browser: {
+      ...shared.browser,
+      pdfCrypto: options.pdfCrypto,
+      tabIcon: firefoxTabIcon,
+      watchDeparture: (tabId) => watchDeparture(api, tabId),
+    },
     label: 'AINSEP in Firefox',
     capabilities,
     ui: {

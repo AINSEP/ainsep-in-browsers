@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { firefoxPdfPath } from '../firefox-pdf.mjs';
-import { assertOutcome, waitForPage } from './helpers.mjs';
+import { assertOutcome, assertToolError, waitForPage } from './helpers.mjs';
 
 /** Prints the page to a PDF, so each browser reads a file that its own PDF writer made. */
 async function printed({ browser, mcp, scratch }, tabId) {
@@ -26,6 +26,23 @@ function assertReport(result) {
   assert.match(second, /Closing notes\n+The end\./);
 }
 
+async function assertGeneratedPdfs({ fixture, mcp }, open, tabId) {
+  for (const name of ['permission-only', 'image-only']) {
+    const file = new URL(`../../../fixtures/pdf/${name}.pdf`, import.meta.url);
+    fixture.documents.set(`/${name}.pdf`, await readFile(file));
+  }
+  await open('/permission-only.pdf');
+  const secured = await mcp.call('browser_page_text', { tabId, format: 'markdown' });
+  assert.equal(secured.source, 'pdf');
+  assert.equal(secured.title, 'Fixture text report');
+  assert.equal(secured.text, '[Page 1]\nPDF fixture text');
+  assert.equal(secured.incomplete, false);
+
+  await open('/image-only.pdf');
+  const scanned = await mcp.callRaw('browser_page_text', { tabId });
+  assertToolError(scanned, 'This PDF contains images and no text.');
+}
+
 async function run(session) {
   const { mcp, fixture, waitFor } = session;
   const { tabId, page } = await session.openFixture();
@@ -42,6 +59,8 @@ async function run(session) {
   // A later part of the file is read by its offset, like a long page.
   const rest = await mcp.call('browser_page_text', { tabId, offset: 20 });
   assert.equal(rest.text, text.slice(20));
+
+  await assertGeneratedPdfs(session, open, tabId);
 
   // A page after the PDF is read as a page again.
   await open('/sparse');

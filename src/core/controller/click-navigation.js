@@ -44,16 +44,16 @@ export function watchClickNavigation({ clickNavigations, setTimer, clearTimer },
   };
 }
 
-export function noticeClickNavigation(clickNavigations, tabId, url) {
+export function noticeClickNavigation(clickNavigations, tabId, { url, committed = true }) {
   const destination = safeUrl(url);
-  if (destination) clickNavigations.get(tabId)?.({ url: destination });
+  if (destination) clickNavigations.get(tabId)?.({ url: destination, committed });
 }
 
 export function noticePopupOpened(clickNavigations, openerTabId, tabId) {
   clickNavigations.get(openerTabId)?.({ childTabId: tabId, openerTabId });
 }
 
-export async function clickReceipt(result, navigation) {
+export async function clickReceipt(result, navigation, onCommit = undefined) {
   if (!navigation || result.requiresDialog || result.dispatched === false) return result;
   const outcome = await navigation.wait();
   if (!outcome) return result;
@@ -66,11 +66,12 @@ export async function clickReceipt(result, navigation) {
       observed: 'The page opened a child tab. Check browser_tab with list_popups for its share status.',
     };
   }
+  if (outcome.committed) onCommit?.();
   return {
     ...result,
     dispatched: true,
     navigated: true,
     url: outcome.url,
-    observed: 'Navigation committed after the action.',
+    observed: outcome.committed ? 'Navigation committed after the action.' : 'The tab URL changed after the action.',
   };
 }

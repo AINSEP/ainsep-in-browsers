@@ -136,6 +136,7 @@ const sharedAdditions = [
   // Added for the text of PDF files.
   'core/controller/page-pdf.js',
   'core/pdf/content.js',
+  'core/pdf/encryption.js',
   'core/pdf/file.js',
   'core/pdf/fonts.js',
   'core/pdf/glyphs.js',

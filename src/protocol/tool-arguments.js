@@ -41,11 +41,14 @@ function matchesArray(value, schema) {
 }
 
 function matchesString(value, schema) {
+  const { minLength = 0, maxLength = Infinity, pattern } = schema;
+  // JSON Schema counts code points. Counting UTF-16 units suffices when neither bound can distinguish them.
+  const length = minLength > 1 || value.length > maxLength ? Array.from(value).length : value.length;
   return (
-    value.length >= (schema.minLength ?? 0) &&
-    value.length <= (schema.maxLength ?? Infinity) &&
+    length >= minLength &&
+    length <= maxLength &&
     // Schema patterns enforce formats that length checks cannot, such as refs and dates.
-    (!schema.pattern || new RegExp(schema.pattern).test(value))
+    (!pattern || new RegExp(pattern).test(value))
   );
 }
 

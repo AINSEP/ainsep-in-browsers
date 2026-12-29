@@ -162,3 +162,16 @@ test('verified but malformed archives cannot extract unsafe paths, links or trun
     await assert.rejects(invoke(), message);
   }
 });
+
+test('a failed installer download cancels the unread response body and keeps the HTTP error', async () => {
+  let cancelled = false;
+  const body = new ReadableStream({
+    cancel() {
+      cancelled = true;
+      throw new Error('response stream could not close cleanly');
+    },
+  });
+  const fetcher = async () => new Response(body, { status: 503 });
+  await assert.rejects(selfInstall(['--archive', 'https://fixture.test/archive'], { fetcher }), /HTTP 503/);
+  assert.equal(cancelled, true, 'the failed download must release its response body');
+});

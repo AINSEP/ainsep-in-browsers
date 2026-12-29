@@ -154,7 +154,7 @@ test('a call that ends during the transfer stops sending', async () => {
     'a call that already ended sends nothing',
   );
   assert.deepEqual(sent, []);
-  assert.equal(ended.opened[0].closed, 1, 'the unused handle closes');
+  assert.deepEqual(ended.opened, [], 'a call that already ended opens no file');
   const disk = fakeDisk({
     '/files/a.txt': fakeFile(Buffer.from('first')),
     '/files/b.txt': fakeFile(Buffer.from('second')),
@@ -194,4 +194,46 @@ test('a failure to send to the browser becomes a stable error', async () => {
     message: 'The companion could not send the files to the browser.',
   });
   assert.equal(disk.opened[0].closed, 1);
+});
+
+test('cancelling during upload preflight closes the current file and stops opening paths', async () => {
+  const first = fakeFile(Buffer.from('first'));
+  const opened = [];
+  let live = true;
+  const result = await sendFiles(['/files/a.txt', '/files/b.txt'], {
+    send: assert.fail,
+    isLive: () => live,
+    async open(file) {
+      opened.push(file);
+      live = false;
+      return first;
+    },
+  });
+  assert.equal(result, false);
+  assert.deepEqual(opened, ['/files/a.txt']);
+  assert.equal(first.closed, 1);
+});
+
+test('cancelling during a short upload read prevents the next read', async () => {
+  const file = fakeFile(Buffer.alloc(chunkBytes));
+  const read = file.read;
+  let live = true;
+  let reads = 0;
+  file.read = async (options) => {
+    reads++;
+    live = false;
+    return read(options);
+  };
+  const sent = [];
+  const result = await sendFiles(['/files/a.txt'], {
+    send: async (message) => {
+      sent.push(message.type);
+    },
+    isLive: () => live,
+    open: async () => file,
+  });
+  assert.equal(result, false);
+  assert.deepEqual(sent, ['upload-file']);
+  assert.equal(reads, 1);
+  assert.equal(file.closed, 1);
 });

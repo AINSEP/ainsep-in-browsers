@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { pdfStream, pdfWithPage, readFixture } from '../../../fixtures/pdf.mjs';
+import { pdfStream, pdfWithPage, pixelImage, readFixture } from '../../../fixtures/pdf.mjs';
 
 // A character of the fixture font is half as wide as the font size.
 async function pageText(content, options) {
@@ -66,4 +66,21 @@ test('forms draw their text with their own matrix and resources', async () => {
     9: form('/Loop Do'),
   };
   assert.equal(await pageText(content, { resources, objects }), 'Page\n\nForm\nForm');
+});
+
+test('recognizes drawn images even through a form and ignores unused image resources', async () => {
+  const resources = '/XObject << /Nested 6 0 R /Picture 7 0 R >>';
+  const objects = {
+    6: pdfStream('/Scan Do', '/Type /XObject /Subtype /Form /Resources << /XObject << /Scan 7 0 R >> >>'),
+    7: pixelImage,
+  };
+  const readPage = async (content) => (await readFixture(pdfWithPage(content, { resources, objects }))).pages[0];
+  for (const content of ['/Picture Do', '/Nested Do', 'BI /W 1 /H 1 /BPC 8 /CS /G ID \x80 EI']) {
+    assert.deepEqual(await readPage(content), { text: '', problems: ['images'] }, content);
+  }
+  for (const content of ['0 0 5 5 re f', 'BI /W 1 /H 1 ID \x80', 'ID \x80 EI']) {
+    assert.deepEqual(await readPage(content), { text: '', problems: [] }, content);
+  }
+  assert.deepEqual(await readPage(`/Picture Do ${start} (Caption) Tj ET`), { text: 'Caption', problems: [] });
+  assert.deepEqual(await readPage('/Picture Do BT (Unknown) Tj ET'), { text: '', problems: ['characters'] });
 });
