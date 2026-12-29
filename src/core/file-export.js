@@ -32,6 +32,11 @@ function downloadName(url) {
   return `ainsep-${downloadBasename(decoded)}`;
 }
 
+export function downloadFilename(path) {
+  // The browser reports the saved absolute path with the host OS's separator.
+  return path.split(/[\\/]/).at(-1);
+}
+
 function downloadBasename(value) {
   const basename = value
     // Replace characters that the download APIs treat as path separators or forbid in filenames.

@@ -1,4 +1,4 @@
-import { downloadFilename } from '../../webext/downloads.js';
+import { downloadFilename } from '../../core/file-export.js';
 
 const channel = 'ainsep-clip-encoder';
 

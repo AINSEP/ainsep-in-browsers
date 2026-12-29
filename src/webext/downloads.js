@@ -1,3 +1,5 @@
+import { downloadFilename } from '../core/file-export.js';
+
 export function createDownloadPort(downloads) {
   return {
     save: (url, filename) => downloads.download({ url, filename, conflictAction: 'uniquify', saveAs: false }),
@@ -41,11 +43,6 @@ function startedItem(item) {
     ...(item.state && { state: item.state }),
     ...downloadDetails(item),
   };
-}
-
-export function downloadFilename(path) {
-  // WebExtensions supplies an absolute path with the host OS's separator.
-  return path.split(/[\\/]/).at(-1);
 }
 
 function downloadDetails(file) {
