@@ -23,18 +23,19 @@ function matrixOf(values) {
 }
 
 /**
- * Runs page content and returns its text pieces in drawing order. Each piece has its text and height, the places where
- * it starts and ends, and the direction of its line.
+ * Runs page content and reports drawn images and text pieces in drawing order. Each text piece has its height,
+ * the places where it starts and ends, and the direction of its line.
  */
 export async function readPieces(file, source, resources) {
-  const context = { file, pieces: [], fonts: new Map(), depth: 0 };
+  const result = { pieces: [], images: false };
+  const context = { file, result, fonts: new Map(), depth: 0 };
   await run(context, { source, resources, matrix: identity });
-  return context.pieces;
+  return result;
 }
 
 async function run(context, { source, resources, matrix }) {
   const drawing = {
-    pieces: context.pieces,
+    pieces: context.result.pieces,
     work: context.file.work,
     // Text settings belong to the graphics state, so q and Q save and restore them with the matrix.
     state: { matrix, size: 0, character: 0, word: 0, stretch: 1, leading: 0, rise: 0 },
@@ -43,14 +44,22 @@ async function run(context, { source, resources, matrix }) {
     text: identity,
   };
   const reader = createReader(source);
+  let inlineImage = false;
   const loading = {
     Tf: async ([name, size]) => {
       const font = context.file.get(context.file.get(resources, '/Font'), name);
       if (!context.fonts.has(font)) context.fonts.set(font, await openFont(context.file, font));
       Object.assign(drawing.state, { font: context.fonts.get(font), size });
     },
-    Do: ([name]) => drawForm(context, { name, resources, matrix: drawing.state.matrix }),
-    ID: () => skipImage(reader),
+    Do: ([name]) => drawObject(context, { name, resources, matrix: drawing.state.matrix }),
+    BI: () => {
+      inlineImage = true;
+    },
+    ID: () => {
+      const ended = skipImage(reader);
+      if (inlineImage && ended) context.result.images = true;
+      inlineImage = false;
+    },
   };
   let operands = [];
   for (let value = readValue(reader); value !== undefined; value = readValue(reader)) {
@@ -65,10 +74,12 @@ async function run(context, { source, resources, matrix }) {
   }
 }
 
-async function drawForm(context, { name, resources, matrix }) {
-  const { file, depth } = context;
+async function drawObject(context, { name, resources, matrix }) {
+  const { file, depth, result } = context;
   const form = file.get(file.get(resources, '/XObject'), name);
-  if (depth === deepest || file.get(form?.dictionary, '/Subtype') !== '/Form') return;
+  const subtype = file.get(form?.dictionary, '/Subtype');
+  if (subtype === '/Image') result.images = true;
+  if (depth === deepest || subtype !== '/Form') return;
   const inner = {
     source: await file.content(form),
     resources: file.get(form.dictionary, '/Resources') ?? resources,

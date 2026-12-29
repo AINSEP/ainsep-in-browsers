@@ -1,12 +1,10 @@
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
 import test from 'node:test';
-import { readFixture } from '../../../fixtures/pdf.mjs';
+import { loadPdfFixture, readFixture } from '../../../fixtures/pdf.mjs';
 
 // Each file is named after the program that wrote it. Their text was written for these tests, and their fonts are free:
 // DejaVu, Liberation, Latin Modern, Computer Modern and Libertinus.
-const read = async (name) =>
-  readFixture(await readFile(new URL(`../../../fixtures/pdf/${name}.pdf`, import.meta.url), 'latin1'));
+const read = async (name) => readFixture(await loadPdfFixture(name), undefined, { subtle: crypto.subtle });
 
 const words = (text) => text.replaceAll(/\s+/g, ' ');
 const sentence =
@@ -23,6 +21,7 @@ const reports = {
   weasyprint: [`${report} ${letters}`, ending],
   libreoffice: [`${report} ${letters} ${ending}`],
   reportlab: [report, ending],
+  encrypted: [report, ending],
   typst: [`${report} Greek: Ωμέγα.`, ending],
 };
 
@@ -62,11 +61,10 @@ test('marks the headings that Ghostscript wrote with a font of unnamed pictures'
   assert.deepEqual({ ...second, text: words(second.text) }, { text: '\ufffd The end. 2', problems: ['characters'] });
 });
 
-test('says nothing about scanned pages and refuses an encrypted file', async () => {
+test('identifies scanned pages', async () => {
   const { pages } = await read('scanned');
   assert.deepEqual(pages, [
-    { text: '', problems: [] },
-    { text: '', problems: [] },
+    { text: '', problems: ['images'] },
+    { text: '', problems: ['images'] },
   ]);
-  await assert.rejects(read('encrypted'), /This PDF is encrypted, so its text cannot be read/);
 });
