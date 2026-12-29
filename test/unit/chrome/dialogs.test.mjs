@@ -219,8 +219,9 @@ test('stopping a watch disables its events while an operation keeps the attach a
 });
 
 
-async function sharedController() {
-  const { api, tracker, calls } = fixture();
+async function sharedController({ start = true, options } = {}) {
+  const env = fixture();
+  const { api, tracker } = env;
   const captureReady = Promise.withResolvers();
   const tab = { id: tabId, url: origin + '/' };
   const owner = 'fixture';
@@ -228,7 +229,7 @@ async function sharedController() {
   const controller = createController({
     dialogs: tracker,
     browser: {
-      tab: async () => tab,
+      tab: async (id) => ({ ...tab, id }),
       hasAccess: async () => access,
       frames: async () => [{ frameId: 0, documentLifecycle: 'active', documentId: 'a', url: tab.url }],
     },
@@ -243,12 +244,12 @@ async function sharedController() {
         }
       },
     },
-  });
+  }, options);
   const call = (name, args) => controller.call(owner, name, { args: { tabId, ...args } });
   const share = () => controller.share({ tabId, origin, owner, panel: owner });
   controller.connect(owner, 'Fixture');
-  await share();
-  return { api, controller, tracker, calls, call, share, captureReady, revoke: () => { access = false; } };
+  if (start) await share();
+  return { ...env, controller, call, share, captureReady, revoke: () => { access = false; } };
 }
 
 for (const invalidate of ['lost grant', 'release', 'Stop all']) {
@@ -275,6 +276,153 @@ for (const invalidate of ['lost grant', 'release', 'Stop all']) {
 
 const attached = (calls) => calls.filter(([method]) => method === 'attach').length;
 
+test('sharing returns after the injected grace period even if Page.enable never replies', async (t) => {
+  const setTimeout = t.mock.fn((run, delay) => ({ run, delay }));
+  const clearTimeout = t.mock.fn();
+  const { controller, state, share, tracker } = await sharedController({ start: false, options: { setTimeout, clearTimeout } });
+  t.after(() => controller.stop());
+  const enabling = Promise.withResolvers();
+  state.onCommand = (method) => {
+    if (method === 'Page.enable') {
+      enabling.resolve();
+      return new Promise(() => {});
+    }
+  };
+  let shared = false;
+  const sharing = share().then((grant) => {
+    shared = true;
+    return grant;
+  });
+  await enabling.promise;
+  await nextTurn();
+  assert.equal(shared, false, 'sharing is still waiting for the renderer or the grace period');
+  const timer = setTimeout.mock.calls[0]?.result;
+  assert.equal(timer?.delay, 1000, 'a silent renderer needs a deadline for sharing');
+  timer.run();
+  assert.equal((await sharing).tab.id, tabId);
+  assert.equal(clearTimeout.mock.calls[0].arguments[0], timer);
+  assert.equal(tracker.status(tabId).watching, true, 'the observation remains active while Chrome has yet to reply');
+});
+
+test('a watch that becomes ready after the share grace period still observes dialogs', async (t) => {
+  const setTimeout = t.mock.fn((run) => run);
+  const clearTimeout = t.mock.fn();
+  const { controller, state, share, tracker, open } = await sharedController({ start: false, options: { setTimeout, clearTimeout } });
+  t.after(() => controller.stop());
+  const enabling = Promise.withResolvers();
+  const enabled = Promise.withResolvers();
+  state.onCommand = (method) => {
+    if (method === 'Page.enable') {
+      enabling.resolve();
+      return enabled.promise;
+    }
+  };
+  const sharing = share();
+  await enabling.promise;
+  setTimeout.mock.calls[0].result();
+  await sharing;
+  const changes = state.changes;
+  enabled.resolve();
+  await nextTurn();
+  assert.equal(state.changes, changes + 1, 'Chrome completed the original watch in the background');
+  open();
+  assert.equal(tracker.observed(tabId).message, 'Continue?');
+});
+
+test('tab replacement keeps the new share usable when Page.enable never replies', async (t) => {
+  const { controller, state, tracker, open } = await sharedController();
+  t.after(() => controller.stop());
+  const replacement = tabId + 1;
+  const enabling = Promise.withResolvers();
+  state.onCommand = (method) => {
+    if (method === 'Page.enable') {
+      enabling.resolve();
+      return new Promise(() => {});
+    }
+  };
+  controller.tabClosed(tabId, replacement);
+  await enabling.promise;
+  const { tabs } = await controller.call('fixture', 'browser_list_tabs');
+  assert.deepEqual(tabs, [{ tabId: replacement, url: origin + '/' }]);
+  assert.equal(tracker.status(tabId).watching, false);
+  open({}, { tabId: replacement });
+  assert.equal(tracker.observed(replacement).message, 'Continue?');
+});
+
+for (const kind of ['log', 'routes']) {
+  test(`the automatic watch returns after ${kind} debugger recovery`, async (t) => {
+    const { api, controller, tracker, calls, open } = await sharedController();
+    t.after(() => controller.stop());
+    const lease = await acquireDebugger(api, { tabId, kind });
+    assert.deepEqual(await lease.recover(), ['watch', kind]);
+    await nextTurn();
+    assert.equal(attached(calls), 2, 'recovery reopened the debugger for the same share');
+    open();
+    assert.equal(tracker.observed(tabId).message, 'Continue?');
+  });
+}
+
+test('recovery can restore the watch while its first Page.enable is still pending', async (t) => {
+  const { api, controller, state, share, detach, calls, tracker, open } = await sharedController({ start: false });
+  t.after(() => controller.stop());
+  const enabling = Promise.withResolvers();
+  state.onCommand = (method) => {
+    if (method === 'Page.enable') {
+      state.onCommand = undefined;
+      enabling.resolve();
+      return new Promise(() => {});
+    }
+  };
+  const detachCommand = api.debugger.detach;
+  t.mock.method(api.debugger, 'detach', async (target) => {
+    await detachCommand(target);
+    detach();
+  });
+  const sharing = share();
+  await enabling.promise;
+  const routes = await acquireDebugger(api, { tabId, kind: 'routes' });
+  await routes.recover();
+  await sharing;
+  await nextTurn();
+  assert.equal(attached(calls), 2);
+  open();
+  assert.equal(tracker.observed(tabId).message, 'Continue?');
+});
+
+for (const end of ['stop', 'release']) {
+  test(`debugger recovery honors ${end} while detach is in flight`, async (t) => {
+    const { api, controller, tracker, calls, call } = await sharedController();
+    t.after(() => controller.stop());
+    const detaching = Promise.withResolvers();
+    const detached = Promise.withResolvers();
+    const detach = api.debugger.detach;
+    t.mock.method(api.debugger, 'detach', async (target) => {
+      detaching.resolve();
+      await detached.promise;
+      await detach(target);
+    });
+    const log = await acquireDebugger(api, { tabId, kind: 'log' });
+    const recovery = log.recover();
+    await detaching.promise;
+    if (end === 'stop') await call('browser_dialog', { action: 'stop' });
+    else controller.release(tabId);
+    detached.resolve();
+    await recovery;
+    await nextTurn();
+    assert.equal(attached(calls), 1);
+    assert.equal(tracker.status(tabId).watching, false);
+  });
+}
+
+test('an external debugger detach leaves the automatic watcher stopped', async (t) => {
+  const { controller, tracker, calls, detach } = await sharedController();
+  t.after(() => controller.stop());
+  detach();
+  await nextTurn();
+  assert.equal(attached(calls), 1);
+  assert.equal(tracker.status(tabId).watching, false);
+});
+
 test('a replacement dialog watch waits for the old grant to detach', async (t) => {
   const { api, controller, tracker, calls, call, share } = await sharedController();
   t.after(() => controller.stop());
@@ -296,18 +444,19 @@ test('a replacement dialog watch waits for the old grant to detach', async (t) =
   assert.equal(tracker.status(tabId).watching, true, 'successful startup detaches from the call');
   controller.release(tabId);
   await detaching.promise;
-  await share();
-  const next = call('browser_dialog', { action: 'watch' });
+  const next = share();
   await nextTurn();
   assert.equal(attached(calls), 1, 'do not open a new debugger session during old-grant teardown');
   detached.resolve();
-  assert.equal((await next).watching, true);
+  await next;
+  await nextTurn();
+  assert.equal((await call('browser_dialog', { action: 'status' })).watching, true);
   assert.equal(attached(calls), 2);
 });
 
-test('a dialog watch outlasts page loads and ends with the tab share', async () => {
+test('the automatic dialog watch outlasts page loads and ends with the tab share', async () => {
   const { controller, tracker, call } = await sharedController();
-  await call('browser_dialog', { action: 'watch' });
+  assert.equal((await call('browser_dialog', { action: 'status' })).watching, true);
   controller.tabChanged(tabId, { status: 'loading' });
   controller.frameChanged({ tabId, frameId: 0, documentId: 'b' });
   assert.equal(tracker.status(tabId).watching, true);
@@ -363,7 +512,7 @@ async function inputController(t, { watch = true } = {}) {
   const call = (name, args) => controller.call(owner, name, { args: { tabId, ...args } });
   controller.connect(owner, 'Fixture');
   await controller.share({ tabId, origin, owner, panel: owner });
-  if (watch) await call('browser_dialog', { action: 'watch' });
+  if (watch === false) await call('browser_dialog', { action: 'stop' });
   const { frames } = await call('browser_snapshot');
   const [ref, childRef] = frames.map((frame) => frame.elements[0].ref);
   return { ...env, browser, controller, call, ref, childRef, probes, owner };

@@ -228,10 +228,11 @@ test('a fail-fast batch keeps its completed receipts and reports the failed tool
 
 test('a dialog interrupts a typed field and stops the form fill before the next write', async (t) => {
   let opened = false;
+  const dialog = Promise.withResolvers();
   const dialogs = {
     observed: () => opened,
     opening: () => ({
-      result: Promise.resolve(),
+      result: dialog.promise,
       close: () => {
         opened = true;
       },
@@ -243,7 +244,10 @@ test('a dialog interrupts a typed field and stops the form fill before the next 
     assert.equal(opened, false, 'do not probe the blocked page after a dialog opens');
     return frames(id);
   };
-  browser.fillField = t.mock.fn(() => new Promise(() => {}));
+  browser.fillField = t.mock.fn(() => {
+    dialog.resolve();
+    return new Promise(() => {});
+  });
   const result = await call('browser_form_fill', {
     fields: [
       { label: 'First', value: 'a' },
@@ -348,6 +352,52 @@ test('a dialog opening during the post-write scope check interrupts the fill', a
   const result = await pending;
   assert.equal(result.requiresDialog, true, 'report the dialog interruption after the write');
   assert.match(result.entries[0].error, /dialog opened/);
+});
+
+test('a dialog opening during the pre-write scope check stops the form and abandons that field', async (t) => {
+  const dialog = Promise.withResolvers();
+  const scopeCheck = Promise.withResolvers();
+  const dialogs = { observed: () => undefined, opening: () => ({ result: dialog.promise, close() {} }) };
+  const { browser, call } = await controllerFixture(t, { dialogs });
+  const frames = browser.frames;
+  let reads = 0;
+  browser.frames = (id) => (++reads === 3 ? scopeCheck.promise : frames(id));
+  browser.fillField = t.mock.fn(async () => ({ dispatched: true, verified: true }));
+  const pending = call('browser_form_fill', { fields: [{ label: 'First', value: 'a' }] });
+  await setImmediate();
+  dialog.resolve();
+  const result = await pending;
+  assert.equal(result.requiresDialog, true);
+  assert.equal(result.entries[0].dispatched, false);
+  scopeCheck.resolve(await frames(tabId));
+  await setImmediate();
+  assert.equal(browser.fillField.mock.callCount(), 0);
+});
+
+test('a dialog already observed between fields stops the form before the next write', async (t) => {
+  let fields = 0;
+  const dialogs = {
+    observed: () => fields === 2,
+    opening() {
+      fields += 1;
+      return { result: new Promise(() => {}), close() {} };
+    },
+  };
+  const { browser, call } = await controllerFixture(t, { dialogs });
+  browser.fillField = t.mock.fn(async () => ({ dispatched: true, verified: true }));
+  const result = await call('browser_form_fill', {
+    fields: [
+      { label: 'First', value: 'a' },
+      { label: 'Second', value: 'b' },
+      { label: 'Third', value: 'c' },
+    ],
+  });
+  assert.equal(result.requiresDialog, true);
+  assert.deepEqual(
+    result.entries.map(({ dispatched }) => dispatched),
+    [true, false],
+  );
+  assert.equal(browser.fillField.mock.callCount(), 1);
 });
 
 test('typed form failures preserve page recovery details', async (t) => {

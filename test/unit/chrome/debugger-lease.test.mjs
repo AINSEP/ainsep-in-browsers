@@ -418,3 +418,29 @@ test('shared debugger recovery coalesces across leases and accepts follow-up cal
   const replacement = await acquire('operation');
   await replacement.close();
 });
+
+test('shared debugger recovery only notifies observers with live leases', async (t) => {
+  const { acquire } = fixture();
+  const cleaning = Promise.withResolvers();
+  const cleaned = Promise.withResolvers();
+  const closedObserver = t.mock.fn();
+  const liveObserver = t.mock.fn(() => new Promise(() => {}));
+  const watch = await acquire('watch', {
+    onRecovered: closedObserver,
+    async cleanup() {
+      cleaning.resolve();
+      await cleaned.promise;
+    },
+  });
+  const log = await acquire('log', { onRecovered: liveObserver });
+  const closing = watch.close();
+  try {
+    await cleaning.promise;
+    await log.recover();
+    assert.equal(closedObserver.mock.callCount(), 0);
+    assert.equal(liveObserver.mock.callCount(), 1, 'recovery completes even if restoring a live observer stalls');
+  } finally {
+    cleaned.resolve();
+    await closing;
+  }
+});

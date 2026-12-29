@@ -51,7 +51,7 @@ function updateFilter(target, types) {
     .send('Target.setAutoAttach', {
       autoAttach: Boolean(key),
       flatten: true,
-      // A foreign extension frame can block both resume and detach through chrome.debugger. Keep targets running.
+      // A foreign extension frame can block resume and detach. Tab-level webRequest covers startup without pausing.
       waitForDebuggerOnStart: false,
       // Exclude everything following these explicit matches. Chrome's default filter attaches additional target types.
       ...(key && { filter: [...types.map((type) => ({ type })), { exclude: true }] }),

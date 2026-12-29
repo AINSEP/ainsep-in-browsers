@@ -23,8 +23,8 @@ export const foreignExtensionFrame = {
     const { mcp, openFixture, waitFor } = session;
     const { tabId, page } = await openFixture('/');
     const evaluate = () => mcp.callRaw('browser_evaluate', { tabId, expression: '1 + 1' });
-    // The watch holds the debugger, so stopping it later makes Chrome refuse the detach.
-    await mcp.call('browser_dialog', { tabId, action: 'watch' });
+    // Sharing automatically holds the debugger, so stopping the watch later makes Chrome refuse the detach.
+    assert.equal((await mcp.call('browser_dialog', { tabId, action: 'status' })).watching, true);
     await page.evaluate(insertFrame);
     const refused = await waitFor(async () => {
       const result = await evaluate();
@@ -43,7 +43,7 @@ export const foreignExtensionFrame = {
     }, 'the debugger to work after the frame is gone');
     assert.equal(recovered.structuredContent.value, '2');
     const network = mcp.tools.find(({ name }) => name === 'browser_network');
-    assert.match(network.description, /may miss requests made at startup/u);
+    assert.match(network.description, /startup request metadata/u);
     await mcp.call('browser_network', { tabId });
     await clickFixture(session, { tabId, page });
     session.note(

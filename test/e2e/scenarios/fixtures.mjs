@@ -306,7 +306,9 @@ const records = `<title>AINSEP records fixture</title>
 
 const formDialog = `<title>AINSEP form dialog fixture</title>
   <h1>Form dialog</h1>
+  <p><label>Before dialog <input id="before-dialog"></label></p>
   <p><label>Watched <input id="watched" name="watched"></label></p>
+  <p><label>After dialog <input id="after-dialog"></label></p>
   <p><label>Unwatched <input id="unwatched" name="unwatched"></label></p>
   <output id="watched-outcome">Waiting</output>
   <output id="unwatched-outcome">Waiting</output>
@@ -956,6 +958,12 @@ const pages = new Map([
     '<title>Site icon fixture</title><link rel="icon" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAGUlEQVR4nGMwTdr2nxLMMGrAqAGjBgwXAwBQ90wfh/hBvwAAAABJRU5ErkJggg=="><h1>Site icon</h1>',
   ],
   ['/local-frame', '<button>Local frame action</button>'],
+  [
+    '/startup-network-frame',
+    `<script>
+    fetch('/network-har?mode=startup-frame').then(response => response.text()).then(() => parent.postMessage('startup-frame', '*'));
+  </script>`,
+  ],
   ['/send-to-agent', '<title>Send to agent</title><iframe id="share-frame" src="/send-to-agent-frame"></iframe>'],
   [
     '/send-to-agent-frame',

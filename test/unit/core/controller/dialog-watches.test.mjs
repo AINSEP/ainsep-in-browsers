@@ -27,7 +27,7 @@ function watches() {
   const features = createTabFeatures(grant.signal);
   const tabs = new Map([[tabId, { developer: { features } }]]);
   const scope = { tabId, features, pageSignal: page.signal };
-  return { bound: bindDialogWatches(dialogs, tabs), state, grant, page, scope };
+  return { bound: bindDialogWatches(dialogs, tabs), state, grant, page, scope, tabs };
 }
 
 test("a leave prompt's watch ends with its page", async () => {
@@ -63,4 +63,14 @@ test("asking for a watch keeps a leave prompt's watch past its page", async () =
   assert.equal(state.stops, 0);
   await bound.stop(tabId);
   assert.equal(state.watching, false);
+});
+
+test('stopping a watch after the share is removed leaves its grant cleanup in charge', async () => {
+  const { bound, state, grant, scope, tabs } = watches();
+  await bound.watchShared({ ...scope, signal: grant.signal });
+  tabs.delete(tabId);
+  grant.abort();
+  assert.equal(await bound.stop(tabId), undefined);
+  await scope.features.drain();
+  assert.deepEqual(state, { watching: false, stops: 1 });
 });

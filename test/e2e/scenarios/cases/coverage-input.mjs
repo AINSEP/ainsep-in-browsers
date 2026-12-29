@@ -38,6 +38,25 @@ async function keys({ mcp, page, tabId }, frame) {
   );
 }
 
+async function editingKeys({ mcp, page, tabId, browser }, frame) {
+  const ref = elementRef(frame, 'Text entry');
+  const press = (key) => mcp.call('browser_press', { tabId, ref, key, native: true });
+  await page.evaluate(`void (() => {
+    const entry = document.querySelector('#entry');
+    entry.value = 'abc';
+    entry.focus();
+    entry.setSelectionRange(1, 1);
+  })()`);
+  const backspace = await press('Backspace');
+  assert.equal(backspace.dispatched, true);
+  if (browser === 'firefox') assert.equal(backspace.trusted, false);
+  assert.equal(await fieldValue(page, '#entry'), 'bc');
+  await press('Delete');
+  assert.equal(await fieldValue(page, '#entry'), 'c');
+  await press('Tab');
+  assert.equal(await page.evaluate('document.activeElement.id'), 'autocomplete');
+}
+
 const fieldValue = (page, selector) => page.evaluate(`document.querySelector('${selector}').value`);
 const entryCaret = (page) =>
   page.evaluate(
@@ -131,6 +150,7 @@ export const coverageInput = {
     const frame = await mainFrame(session, tabId);
     await formInput(fixture, frame);
     await keys(fixture, frame);
+    await editingKeys(fixture, frame);
     await pacedTyping(fixture);
     await pointer(fixture, frame);
   },

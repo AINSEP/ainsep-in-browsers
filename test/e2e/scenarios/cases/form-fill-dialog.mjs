@@ -5,27 +5,40 @@ import { assertOutcome } from './helpers.mjs';
 const unobservedLimitMs = 75_000;
 
 async function watchedFill(session, tabId) {
-  const { mcp } = session;
-  await mcp.call('browser_dialog', { tabId, action: 'watch' });
+  const { mcp, page } = session;
+  const fields = [
+    { label: 'Before dialog', value: 'saved' },
+    { label: 'Watched', value: 'first' },
+    { label: 'After dialog', value: 'untouched' },
+  ];
   try {
     await assertOutcome(
       mcp,
-      { name: 'browser_form_fill', args: { tabId, fields: [{ label: 'Watched', value: 'first' }] } },
-      (receipt) => {
+      {
+        name: 'browser_form_fill',
+        args: { tabId, fields },
+        raw: true,
+        meta: { progressToken: 'dialog-fill' },
+      },
+      ({ structuredContent: receipt }) => {
         assert.equal(receipt.complete, false);
         assert.equal(receipt.requiresDialog, true, 'The watched dialog did not interrupt the form fill.');
         assert.deepEqual(
           receipt.entries.map(({ dispatched }) => dispatched),
-          ['unknown'],
+          [true, 'unknown'],
           'The interrupted field did not report uncertain delivery.',
         );
       },
     );
+    const { dialog } = await mcp.call('browser_dialog', { tabId, action: 'status' });
+    assert.equal(dialog.message, 'Fixture fill dialog');
     await mcp.call('browser_dialog', { tabId, action: 'accept' });
     await session.waitFor(
       () => session.page.evaluate("document.querySelector('#watched-outcome').textContent === 'Confirm: true'"),
       'the watched field dialog outcome',
     );
+    assert.equal(await page.evaluate("document.querySelector('#before-dialog').value"), 'saved');
+    assert.equal(await page.evaluate("document.querySelector('#after-dialog').value"), '');
   } finally {
     await mcp.call('browser_dialog', { tabId, action: 'stop' });
   }

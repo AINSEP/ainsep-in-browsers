@@ -9,7 +9,15 @@ import {
   trackBody,
   trackRequest,
 } from '../core/network-records.js';
-import { addExtra, allowExtra, finishTiming, headerEntries, noteRedirect, responseTiming } from './network-events.js';
+import {
+  addExtra,
+  allowExtra,
+  finishTiming,
+  headerEntries,
+  noteRedirect,
+  observeChromeNetwork,
+  responseTiming,
+} from './network-events.js';
 import { consoleText, copyLoggedObjects, settleCopies } from './console-values.js';
 import { openWorkerLog } from './service-worker-log.js';
 import { openLogpoints } from './logpoints.js';
@@ -47,6 +55,7 @@ function createState(startedAt, { newId, url, now }) {
     extraHeaders: new Map(),
     appliedRoutes: new Map(),
     networkChildren: new Map(),
+    observation: undefined,
     newId,
     latestConsole: -Infinity,
     replayCutoff: -Infinity,
@@ -178,18 +187,8 @@ function isMainNavigation(rootFrameId, event) {
 
 function requestStarted(state, event) {
   const previous = redirectRequest(state, event);
-  const origin = originOf(event.documentURL || state.targetUrl);
-  const url = event.request?.url;
-  if (!origin || !url) return;
-  const entry = trackRequest(
-    state,
-    { origin, url, method: event.request.method ?? 'GET', type: event.type ?? 'Other' },
-    {
-      startedAt: event.wallTime === undefined ? state.startedAt : event.wallTime * millisecondsPerSecond,
-      previous,
-      navigation: isMainNavigation(state.rootFrameId, event),
-    },
-  );
+  const entry = startedEntry(state, event, previous);
+  if (!entry) return;
   const request = { entry, startedAt: event.timestamp };
   if (event.request.headers) recordHeaders(entry, 'requestHeaders', headerEntries(event.request.headers));
   const pending = describeRequest(state, request, event);
@@ -198,6 +197,22 @@ function requestStarted(state, event) {
   state.requests.set(event.requestId, request);
   // Requests that never finish, such as long polls, must not keep the map growing.
   if (state.requests.size > maxEntries) state.requests.delete(state.requests.keys().next().value);
+}
+
+function startedEntry(state, event, previous) {
+  const origin = originOf(event.documentURL || state.targetUrl);
+  const url = event.request?.url;
+  if (!origin || !url) return;
+  const source = { origin, url, method: event.request.method ?? 'GET', type: event.type ?? 'Other' };
+  const startedAt = event.wallTime === undefined ? state.startedAt : event.wallTime * millisecondsPerSecond;
+  return (
+    state.observation?.claim(source, startedAt) ??
+    trackRequest(state, source, {
+      startedAt,
+      previous,
+      navigation: isMainNavigation(state.rootFrameId, event),
+    })
+  );
 }
 
 function attachAppliedRoute(state, requestId, entry) {
@@ -258,6 +273,7 @@ function observeNetworkChild(state, child) {
   const activity = {
     targetUrl: info.url,
     newId: state.newId,
+    observation: state.observation,
     startedAt: state.startedAt,
     extraHeaders: new Map(),
     appliedRoutes: new Map(),
@@ -359,6 +375,7 @@ async function startLog(api, logs, { target, now }) {
   const cancelled = /** @type {PromiseWithResolvers<void>} */ (Promise.withResolvers());
   const forget = () => {
     if (logs.get(tabId) === state) logs.delete(tabId);
+    state.observation?.close();
     cancelled.resolve();
   };
   const onAbort = () => {
@@ -378,6 +395,7 @@ async function startLog(api, logs, { target, now }) {
       },
     });
     state.lease.check();
+    state.observation = observeChromeNetwork(api.webRequest, state);
     await Promise.race([enableLog(state, target), cancelled.promise]);
     state.lease.check();
     logs.set(tabId, state);

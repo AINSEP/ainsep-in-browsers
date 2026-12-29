@@ -156,7 +156,7 @@ async function wasUsed(api, { tabId, documentId }) {
   return entry.result;
 }
 
-async function watchDialog(api, tracker, { tabId, check, signal, pageSignal }) {
+async function watchDialog(api, tracker, { tabId, check, signal, pageSignal, onRecovered }) {
   const { active, onChange, forget, stop } = tracker;
   if (active.has(tabId)) return { watching: true };
   await check();
@@ -173,6 +173,7 @@ async function watchDialog(api, tracker, { tabId, check, signal, pageSignal }) {
     const lease = await acquireDebugger(api, {
       tabId, kind: 'watch', signal: abort.signal,
       onClose: () => forget(tabId, state),
+      onRecovered,
     });
     await startWatch(state, { lease, check, tracker });
     onChange();

@@ -10,6 +10,9 @@ import { createTabFeatures, pointerHoldDisposer } from './tab-features.js';
 import { endSession } from './session-keys.js';
 import { claimTurn, untilTurn } from './tab-turns.js';
 
+// Give responsive pages a chance to enable dialog events without making a busy renderer hold up sharing.
+const dialogWatchGraceMs = 1000;
+
 const siteInActivitySentence = new Set([
   'activityTabShared',
   'activityTabReleased',
@@ -271,15 +274,48 @@ async function commitShare(
   const grant = tabs.get(tabId);
   // An adoption still awaiting its opener check cannot grant a different tab on replacement.
   grant.opening = opened;
+  const watching = waitForDialogWatch(context, watchSharedDialogs(context, tabId, grant));
   if (panel !== owner) requests.delete(owner);
   record(context, 'activityTabShared', { origin: url.origin, agent: clients.get(owner) });
   const grouped = opened ? await markOpenActivity(context, { tabId, owner }) : false;
+  await watching;
   grant.opening = false;
   if (opened && (!canCommit() || tabs.get(tabId) !== grant)) {
     releaseIfCurrent(context, tabId, grant);
     return false;
   }
   return { tab: current, grouped, grant };
+}
+
+async function waitForDialogWatch({ setTimer, clearTimer }, watching) {
+  if (!watching) return;
+  const { promise, resolve } = Promise.withResolvers();
+  const timer = setTimer(resolve, dialogWatchGraceMs);
+  try {
+    await Promise.race([watching, promise]);
+  } finally {
+    clearTimer(timer);
+  }
+}
+
+function watchSharedDialogs(context, tabId, state) {
+  const { dialogs } = context;
+  if (!dialogs) return;
+  const { owner, developer } = state;
+  const {
+    features,
+    lifetime: { signal },
+  } = developer;
+  const check = async () => {
+    signal.throwIfAborted();
+    await getSharedForNavigation(context, owner, tabId);
+    signal.throwIfAborted();
+  };
+  const ready = dialogs.watchShared({ tabId, features, signal, check }).catch(() => {
+    // A tab can still be shared when Chrome denies debugger access or its grant ends during startup.
+  });
+  // A replaced grant can be awaiting completion of a callback that re-shares the tab.
+  if (!context.retiringGrants.has(tabId)) return ready;
 }
 
 function shareDestination(current, { opened, origin }) {
@@ -347,6 +383,7 @@ export function replaceShare(context, tabId, replacement) {
   const { owner, origin, popups, downloadIds, handoff } = state;
   saveShare(context, { ...state.tab, id: replacement }, { tabId: replacement, owner, origin });
   const next = context.tabs.get(replacement);
+  void watchSharedDialogs(context, replacement, next);
   // Follow must treat the replacement as the same tab, or the agent's next call pulls the user back to it.
   if (context.follow.tabs.get(owner) === tabId) context.follow.tabs.set(owner, replacement);
   next.popups = popups;

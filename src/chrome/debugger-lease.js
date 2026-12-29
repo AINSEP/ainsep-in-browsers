@@ -109,6 +109,9 @@ function recoverSession(api, session, forget) {
   if (session.recovering) return session.recovering;
   session.detaching = true;
   const kinds = [...session.leases.keys()];
+  const observers = [...session.leases.values()].flatMap(({ isActive, onRecovered }) =>
+    onRecovered && isActive() ? [onRecovered] : [],
+  );
   session.recovering = Promise.resolve()
     .then(() => session.leases.get('pointerHold')?.close())
     .then(() => explained(api.debugger.detach(session.target)))
@@ -120,6 +123,11 @@ function recoverSession(api, session, forget) {
       session.recovering = undefined;
       session.detaching = false;
       if (session.ended) forget();
+    })
+    .then((kinds) => {
+      // A watch can acquire a new transport once the old session is gone. Its startup must not hold up recovery.
+      for (const notify of observers) void Promise.resolve().then(notify).catch(() => {});
+      return kinds;
     });
   return session.recovering;
 }
@@ -207,7 +215,7 @@ function leaseResources({ root, watch }, check) {
   };
 }
 
-function createLease(api, session, { kind, signal, cleanup, onClose }) {
+function createLease(api, session, { kind, signal, cleanup, onClose, onRecovered }) {
   const { target, leases } = session;
   const resources = leaseResources(session.targets, check);
   let closed = false;
@@ -245,7 +253,7 @@ function createLease(api, session, { kind, signal, cleanup, onClose }) {
     recover: session.recover, attached: () => !session.ended,
     blockAcquisition: (error) => { session.cleanupFailure = error; },
   });
-  const lease = { end, open, close, isActive: () => !closed };
+  const lease = { end, open, close, isActive: () => !closed, onRecovered };
   leases.set(kind, lease);
   signal?.addEventListener('abort', close, { once: true });
   return lease;
@@ -270,9 +278,10 @@ async function openLease(session, { check, close, acquired }, methods) {
  * @property {AbortSignal} [signal]
  * @property {(lease: { send: (method: string, params?: object) => Promise<unknown>, shared: boolean, hasActiveLease: (kind: string) => boolean }) => void | Promise<unknown>} [cleanup]
  * @property {() => void} [onClose]
+ * @property {() => unknown} [onRecovered] Resume an observer after an internal debugger recovery.
  */
 
-export async function acquireDebugger(api, /** @type {DebuggerScope} */ { tabId, kind = 'exclusive', signal, cleanup, onClose }) {
+export async function acquireDebugger(api, /** @type {DebuggerScope} */ { tabId, kind = 'exclusive', signal, cleanup, onClose, onRecovered }) {
   signal?.throwIfAborted();
   let sessions = sessionsByApi.get(api);
   if (!sessions) {
@@ -283,7 +292,7 @@ export async function acquireDebugger(api, /** @type {DebuggerScope} */ { tabId,
   if (current?.cleanupFailure) throw current.cleanupFailure;
   if (current && !canJoin(current, kind)) throw new Error(busyMessage);
   const session = current ?? createSession(api, sessions, tabId);
-  return createLease(api, session, { kind, signal, cleanup, onClose }).open();
+  return createLease(api, session, { kind, signal, cleanup, onClose, onRecovered }).open();
 }
 
 // Chrome may never answer a command, for example a script that awaits a promise which never settles. Detaching
