@@ -167,23 +167,37 @@ test('cleanup of an expired installer leaves its successor’s lock alone', asyn
 });
 
 test('a competing claim retries without deleting the winning owner', async (t) => {
-  const { discovery, clock } = await fixture(t);
+  const { discovery, lock, clock } = await fixture(t);
+  const marker = join(lock, 'owner-winner.json');
+  const winner = JSON.stringify({ pid: process.pid, startedAt: clock.now() });
+  const removedWhileWaiting = [];
   for (const code of ['EEXIST', 'ENOTEMPTY']) {
-    let claimed = false;
+    let lostClaim = false;
     const racing = {
       ...fs,
       rename: async (from, to) => {
-        if (claimed) return fs.rename(from, to);
-        claimed = true;
+        if (lostClaim) return fs.rename(from, to);
+        lostClaim = true;
+        await fs.mkdir(to);
+        await fs.writeFile(marker, winner);
         throw Object.assign(new Error('claim lost'), { code });
       },
-      rm: async () => {
+      rm: async (file, options) => {
+        if (file === lock) return fs.rm(file, options);
         throw new Error('temporary cleanup denied');
       },
     };
-    const retryClock = { ...clock, sleep: async () => {} };
+    const retryClock = {
+      ...clock,
+      sleep: async () => {
+        assert.equal(await fs.readFile(marker, 'utf8'), winner, `${code} leaves the live owner in place`);
+        removedWhileWaiting.push(code);
+        await fs.rm(lock, { recursive: true });
+      },
+    };
     assert.equal(await withInstallLock(discovery, () => true, { fs: racing, clock: retryClock }), true);
   }
+  assert.deepEqual(removedWhileWaiting, ['EEXIST', 'ENOTEMPTY']);
 });
 
 test('a vanished lock can be retried and unexpected reads fail clearly', async (t) => {
