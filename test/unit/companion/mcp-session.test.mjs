@@ -9,7 +9,7 @@ import { startCompanion } from '../../../src/companion/companion.mjs';
 import { serveMcp } from '../../../src/companion/mcp.mjs';
 import { encodeMessage, readMessages } from '../../../src/companion/wire.mjs';
 import { bridgeVersion, maxMessageBytes } from '../../../src/protocol/tools.js';
-import { callWorkUnitMs, maxTimerDelayMs } from '../../../src/protocol/limits.js';
+import { callWorkUnitMs, defaultPageWaitMs, maxTimerDelayMs } from '../../../src/protocol/limits.js';
 
 async function find(read) {
   for (let attempt = 0; attempt < 100; attempt++) {
@@ -80,6 +80,14 @@ test('MCP reports JSON-RPC errors, advertises its platform tools, and rejects in
   assert.ok(tools.some(({ name }) => name === 'browser_pointer'));
   assert.ok(tools.some(({ name }) => name === 'browser_diagnostics'));
   assert.ok(!tools.some(({ name }) => name === 'browser_dialog'));
+  const limits = (name) => tools.find((tool) => tool.name === name)._meta['ainsep/limits'];
+  assert.deepEqual(limits('browser_snapshot'), { maxMessageBytes });
+  assert.deepEqual(limits('browser_press'), { maxMessageBytes, maxKeys: 1 });
+  assert.deepEqual(limits('browser_type'), { maxMessageBytes, text: { maxLength: null } });
+  const wait = tools.find(({ name }) => name === 'browser_wait');
+  assert.deepEqual(limits(wait.name).timeoutMs, {
+    minimum: wait.inputSchema.properties.timeoutMs.minimum, default: defaultPageWaitMs, maximum: null,
+  });
   const tabId = 7;
   const ref = '00000000-0000-4000-8000-000000000000:1';
   for (const [id, params, reason] of [

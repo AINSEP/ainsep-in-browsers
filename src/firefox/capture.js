@@ -67,13 +67,18 @@ function openCapture(api, target) {
     region,
     pictureId,
     elementRef,
+    maskRefs,
     fullPage,
     settings,
   } = target;
   signal?.throwIfAborted();
   const selection = validateRegion(region);
   const capture = (frame) =>
-    captureFrame(api, { tabId, origin, pictureId, elementRef, fullPage, selection, imageBytes, settings }, frame);
+    captureFrame(
+      api,
+      { tabId, origin, pictureId, elementRef, maskRefs, fullPage, selection, imageBytes, settings },
+      frame,
+    );
   const frame = bindCaptureFrame(api, { tabId, documentId, origin, fullPage, signal }, capture);
   return { frame, close: async () => {} };
 }

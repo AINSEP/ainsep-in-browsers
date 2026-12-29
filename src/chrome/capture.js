@@ -138,14 +138,14 @@ function queuedFrame(api, tabId, frame) {
   };
 }
 
-export async function openTabCapture(api, { tabId, origin, documentId, signal, imageBytes = maxImageBytes, region, pictureId, elementRef, fullPage, settings, session, kind = /** @type {const} */ ('operation') }) {
+export async function openTabCapture(api, { tabId, origin, documentId, signal, imageBytes = maxImageBytes, region, pictureId, elementRef, maskRefs, fullPage, settings, session, kind = /** @type {const} */ ('operation') }) {
   signal?.throwIfAborted();
   const selection = validateRegion(region);
   const debuggerSession = session ?? await acquireDebugger(api, { tabId, signal, kind });
   const { send, check: checkLease } = debuggerSession;
   const close = session ? async () => {} : debuggerSession.close;
 
-  const capture = (frame) => captureFrame(api, { tabId, origin, pictureId, elementRef, fullPage, selection, imageBytes, send, settings }, frame);
+  const capture = (frame) => captureFrame(api, { tabId, origin, pictureId, elementRef, maskRefs, fullPage, selection, imageBytes, send, settings }, frame);
   const frame = bindCaptureFrame(api, { tabId, documentId, origin, fullPage, signal, checkLease }, capture);
 
   try {

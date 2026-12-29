@@ -73,7 +73,7 @@ export async function dispatchNativeKeys({ dialogs, nativeInput }, options) {
 }
 
 export async function screenshot(context, owner, { input, signal }) {
-  const { tabId, imageBytes, region, ref, fullPage, selectorFrame } = input;
+  const { tabId, imageBytes, region, ref, fullPage, selectorFrame, maskRefs } = input;
   const settings = captureSettings(input);
   const { tabs, nativeInput, newId } = context;
   const scope = await documentScope(context, owner, tabId);
@@ -81,6 +81,7 @@ export async function screenshot(context, owner, { input, signal }) {
   signal = documentLifetime(scope, signal);
   const state = tabs.get(tabId);
   const target = await screenshotTarget(context, owner, { scope, ref, region, selectorFrame });
+  const masks = screenshotMasks(scope, maskRefs);
   clearPicture(state);
   const pictureId = nativeInput?.pointer && !fullPage && !selectorFrame ? newId() : undefined;
   const image = await captureWithoutGlow(context, {
@@ -94,6 +95,7 @@ export async function screenshot(context, owner, { input, signal }) {
     elementRef: target.elementRef,
     pictureId,
     fullPage,
+    maskRefs: masks,
   });
   await target.check?.();
   await check();
@@ -111,6 +113,20 @@ export async function screenshot(context, owner, { input, signal }) {
     });
   record(context, 'activityScreenshot', { origin });
   return screenshotReceipt(tabId, image, { fullPage, screenshotId, file, comparison });
+}
+
+function screenshotMasks(scope, maskRefs) {
+  if (!maskRefs?.length) return undefined;
+  const refs = scope.references();
+  const documents = new Map();
+  for (const ref of maskRefs) {
+    const entry = refs.get(ref);
+    if (!entry) throw staleRefError();
+    const list = documents.get(entry.documentId) ?? new Set();
+    list.add(ref);
+    documents.set(entry.documentId, list);
+  }
+  return documents;
 }
 
 async function screenshotTarget(context, owner, { scope, ref, region, selectorFrame }) {
