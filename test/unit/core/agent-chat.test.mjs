@@ -215,10 +215,22 @@ test('clearing the latest chat window preserves the earlier delivered route', as
   const f = fixture(t);
   await f.prompt('Earlier request', 3);
   await f.prompt('Later request', 4);
-  await f.inbox();
+  const { messages } = await f.inbox();
+  assert.deepEqual(
+    messages.map(({ id, text }) => [id, text]),
+    [
+      ['1', 'Earlier request'],
+      ['2', 'Later request'],
+    ],
+  );
   f.clear(4);
-  await f.reply({ text: 'Reply to the earlier request' });
-  assert.equal(f.append.mock.calls.at(-1).arguments[0], 3);
+  await assert.rejects(f.reply({ messageId: '2', text: 'The cleared request' }), /no longer available/u);
+  const text = 'Reply to the earlier request';
+  assert.deepEqual(await f.reply({ text }), { posted: true });
+  assert.deepEqual(
+    f.append.mock.calls.slice(2).map(({ arguments: args }) => args),
+    [[3, { role: 'assistant', text, agent: 'Fixture agent' }]],
+  );
 });
 
 test('cancelling a poll as a prompt arrives does not lose the prompt', async (t) => {

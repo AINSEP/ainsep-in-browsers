@@ -188,16 +188,20 @@ test('only the background can ask the offscreen page to open a model connection'
   assert.equal(channels.length, 0);
 });
 
-test('the worker leaves sidebar ports alone and closes unclaimed model connections from offscreen', () => {
+test('the worker leaves unrelated ports alone and closes unclaimed model connections from offscreen', async () => {
   const { runtime } = setup();
   createChromeModelRequests(runtime, async () => {});
-  runtime.onConnect.deliver({ name: 'ainsep-panel' });
-  runtime.onConnect.deliver({});
-  runtime.onConnect.deliver({ name: prefix + 'late', sender: { url: 'https://fixture.test/' } });
-
-  const disconnected = Promise.withResolvers();
-  const { client, page } = connection(prefix + 'late');
-  page.onDisconnect.addListener(disconnected.resolve);
-  runtime.onConnect.deliver(client);
-  return disconnected.promise;
+  const closed = [];
+  for (const [name, sender, label] of [
+    ['ainsep-panel', { url: offscreenUrl }, 'sidebar'],
+    [undefined, { url: offscreenUrl }, 'unnamed'],
+    [prefix + 'late', { url: 'https://fixture.test/' }, 'different sender'],
+    [prefix + 'late', { url: offscreenUrl }, 'unclaimed model connection'],
+  ]) {
+    const { client, page } = connection(name);
+    page.onDisconnect.addListener(() => closed.push(label));
+    runtime.onConnect.deliver({ ...client, sender });
+  }
+  await setImmediate();
+  assert.deepEqual(closed, ['unclaimed model connection']);
 });

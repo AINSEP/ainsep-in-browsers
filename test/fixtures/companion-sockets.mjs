@@ -15,9 +15,10 @@ export class FakeSocket extends EventEmitter {
     this.emit('data', encodeMessage(message));
   }
 
-  end(frame) {
+  end(frame, done) {
     this.write(frame);
     this.ended = true;
+    if (done) queueMicrotask(done);
     return this;
   }
 
