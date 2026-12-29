@@ -1,7 +1,7 @@
 import net from 'node:net';
 import { randomUUID } from 'node:crypto';
 import { dirname } from 'node:path';
-import { fitsMessage, fitToolReply } from '../protocol/replies.js';
+import { fitsMessage, fitToolReply, replySizeError } from '../protocol/replies.js';
 import { developerEvent, loggingLevels, loggingNotification } from '../protocol/developer-events.js';
 import { developerEventWriter } from './developer-events.mjs';
 import { readToolFailure } from '../protocol/errors.js';
@@ -320,6 +320,23 @@ function createRouting({ browser, profile, socket, socketDirectory }, connection
   return { current, call, destroy: () => connections.forEach((connection) => connection.destroy()) };
 }
 
+function bindToolError(state, send, error) {
+  const outcome = (text, details = undefined) => ({
+    isError: true,
+    content: [{ type: 'text', text }],
+    ...(state.structured && details && { structuredContent: details }),
+  });
+  const fits = (id, result) => fitsMessage({ jsonrpc: '2.0', id, result });
+  return (id, text, details) => {
+    const result = outcome(text, details);
+    if (fits(id, result)) return send(id, result);
+    const fallback = outcome(replySizeError);
+    if (fits(id, fallback)) return send(id, fallback);
+    // A request ID that leaves no room for an MCP tool result gets the JSON-RPC internal error.
+    return error(id, -32603, replySizeError);
+  };
+}
+
 /** @param {import('./companion.mjs').CompanionEndpointOptions} [options] */
 export function serveMcp({ input = process.stdin, output = process.stdout, profile, browser = 'chrome',
   socketDirectory, socket = socketPath(profile, socketDirectory, browser) } = {}) {
@@ -332,9 +349,7 @@ export function serveMcp({ input = process.stdin, output = process.stdout, profi
     if (!fitsMessage(reply)) reply.id = null;
     output.write(encodeMessage(reply));
   };
-  const toolError = (id, text, details) => send(id, {
-    isError: true, content: [{ type: 'text', text }], ...(state.structured && details && { structuredContent: details }),
-  });
+  const toolError = bindToolError(state, send, error);
 
   const respond = (id, metadata) => send(id, { content: [{ type: 'text', text: JSON.stringify(metadata) }], ...(state.structured && { structuredContent: metadata }) });
   const emit = developerEventWriter(output, (event) => {

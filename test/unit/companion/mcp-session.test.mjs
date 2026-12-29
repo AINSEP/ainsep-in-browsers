@@ -599,6 +599,29 @@ test('MCP reports the size error when a non-compound reply cannot fit its envelo
   assert.match(result.content[0].text, /exceeds the companion message size limit/);
 });
 
+test('an error that fits the native frame still receives a bounded MCP reply on the same connection', async (t) => {
+  const { start, request, tool, result, messages, received } = await fixture(t);
+  const host = await start();
+  await request(1, 'initialize');
+  tool(2, 'browser_list_tabs', {});
+  const first = await find(() => messages.find(({ type }) => type === 'call'));
+  const native = { type: 'result', id: first.id, error: '' };
+  native.error = 'x'.repeat(maxMessageBytes - Buffer.byteLength(JSON.stringify(native)));
+  assert.equal(encodeMessage(native, true).length - 4, maxMessageBytes);
+  host.reply(native);
+  assert.deepEqual((await result(2)).result, {
+    isError: true,
+    content: [{ type: 'text', text: 'The browser result exceeds the companion message size limit.' }],
+  });
+
+  tool(3, 'browser_list_tabs', {});
+  const next = await find(() => messages.find(({ type, id }) => type === 'call' && id !== first.id));
+  host.reply({ type: 'result', id: next.id, result: { tabs: [] } });
+  assertStructured(await result(3), { tabs: [] });
+  assert.equal(next.owner, first.owner, 'the browser session stays connected');
+  assert.equal(received.filter(({ id }) => id === 2).length, 1, 'the failed tool receives one reply');
+});
+
 test('the native request envelope reports a size error without dropping the connection', async (t) => {
   const { start, messages, request } = await fixture(t);
   const host = await start();

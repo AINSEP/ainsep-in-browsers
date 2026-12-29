@@ -7,6 +7,7 @@ import test from 'node:test';
 import { setTimeout as delay, setImmediate as settle } from 'node:timers/promises';
 import { serveMcp } from '../../../src/companion/mcp.mjs';
 import { encodeMessage, readMessages } from '../../../src/companion/wire.mjs';
+import { maxMessageBytes } from '../../../src/protocol/tools.js';
 import { FakeSocket } from '../../fixtures/companion-sockets.mjs';
 
 const offline = 'Open the Ainsep side panel and connect the local companion.';
@@ -256,6 +257,23 @@ for (const event of ['input end', 'output error']) {
     assert.equal(channel.sent.length, 1, 'shutdown wins before the second call writes');
   });
 }
+
+test('an MCP tool error uses a JSON-RPC error when its request ID leaves no room for tool content', async (t) => {
+  const { tool, channels, replies } = fixture(t);
+  const request = { jsonrpc: '2.0', id: '', method: 'tools/call', params: { name: 'browser_list_tabs' } };
+  const id = 'x'.repeat(maxMessageBytes - Buffer.byteLength(JSON.stringify(request)));
+  tool(id);
+  const [channel] = channels;
+  channel.emit('connect');
+  await settle();
+  channel.receive({ id: channel.sent[0].id, error: 'The fixture browser returned this error for its test call.' });
+  for (let turn = 0; turn < 1_000 && !replies.has(null); turn++) await delay(1);
+  assert.deepEqual(replies.get(null)?.error, {
+    code: -32603,
+    message: 'The browser result exceeds the companion message size limit.',
+  });
+  assert.equal(replies.has(id), false);
+});
 
 test('MCP reports an internal dispatch failure only for requests with an ID on a live session', async (t) => {
   const { input, output, mcp, replies, send } = fixture(t);
