@@ -56,28 +56,25 @@ function forgetCall(pending, call) {
 
 function clearPendingChannel(pending, channel, fail) {
   for (const [call, item] of pending) {
-    if (item.channel !== channel) continue;
-    forgetCall(pending, call);
-    fail(item.id);
+    if (item.channel === channel) fail(call);
   }
 }
 
-function receiveToolResult(message, { pending, channel, send, toolError, state }) {
+function receiveToolResult(message, { pending, channel, send, browserError, state }) {
   if (message?.type === 'unavailable') {
     channel.destroy();
-    clearPendingChannel(pending, channel, (id) => toolError(id, message.error));
+    clearPendingChannel(pending, channel, (call) => void browserError(call, message.error));
     return;
   }
   const item = pending.get(message?.id);
   if (!item || item.channel !== channel) return;
-  forgetCall(pending, message.id);
   if (typeof message.error === 'string') {
-    toolError(item.id, message.error, readToolFailure(message.errorDetails));
-    return;
+    return void browserError(message.id, message.error, readToolFailure(message.errorDetails));
   }
   const reply = formatToolReply(item.id, message.result ?? {}, state.structured);
-  if (reply.error) toolError(item.id, reply.error);
-  else send(item.id, reply.result);
+  if (reply.error) return void browserError(message.id, reply.error);
+  forgetCall(pending, message.id);
+  send(item.id, reply.result);
 }
 
 function receiveCompanionMessage(message, context) {
@@ -111,7 +108,7 @@ function formatToolReply(id, { image, imageData, ...metadata }, structured) {
   return fitted.error ? fitted : wrap(fitted);
 }
 
-function bindCompanionConnection({ socket, pending, state, send, toolError, notify }) {
+function bindCompanionConnection({ socket, pending, state, send, browserError, notify }) {
   let connection;
   let connecting;
   let active;
@@ -144,13 +141,13 @@ function bindCompanionConnection({ socket, pending, state, send, toolError, noti
     channel.once('close', () => {
       if (connection === channel) connection = undefined;
       // Shutdown clears pending calls before the socket emits 'close'.
-      clearPendingChannel(pending, channel, (id) =>
-        toolError(id, 'Ainsep disconnected. Inspect the tab before retrying an action.'),
+      clearPendingChannel(pending, channel, (call) =>
+        void browserError(call, 'Ainsep disconnected. Inspect the tab before retrying an action.'),
       );
     });
     readMessages(channel, {
       onError: () => channel.destroy(),
-      onMessage: (message) => receiveCompanionMessage(message, { pending, channel, send, toolError, state, notify }),
+      onMessage: (message) => receiveCompanionMessage(message, { pending, channel, send, browserError, state, notify }),
     });
     return connecting;
   }
@@ -166,18 +163,16 @@ function cancelRequest(pending, params) {
   }
 }
 
-function reportConnectionFailure(call, id, { pending, state, profile, browserError }) {
-  if (forgetCall(pending, call) && !state.stopped) {
-    browserError(id, profile ? `Open the Ainsep side panel and connect the local companion for profile “${profile}”.`
-      : 'Open the Ainsep side panel and connect the local companion.');
-  }
-}
-
 // An error about the browser also says when a version difference may be behind it.
-function explained(directory, target, { state, toolError }) {
-  return async (id, text, details) => {
+function explained(directory, target, { pending, state, toolError }) {
+  return async (call, text, details) => {
+    const item = pending.get(call);
+    if (!item) return;
+    // The browser is done, but cancellation can still arrive while the error is being prepared.
+    clearInterval(item.progressTimer);
+    item.channel = undefined;
     const advice = await mismatchAdvice(directory, target);
-    if (!state.stopped) toolError(id, text + advice, details);
+    if (forgetCall(pending, call) && !state.stopped) toolError(item.id, text + advice, details);
   };
 }
 
@@ -205,7 +200,8 @@ async function callTool(id, params, { platform, profile, pending, state, connect
     item.progressTimer = startProgress(params._meta?.progressToken, write);
     channel.write(frame);
   } catch {
-    reportConnectionFailure(call, id, { pending, state, profile, browserError });
+    void browserError(call, profile ? `Open the Ainsep side panel and connect the local companion for profile “${profile}”.`
+      : 'Open the Ainsep side panel and connect the local companion.');
   }
 }
 
@@ -308,7 +304,7 @@ function createRouting({ browser, profile, socket, socketDirectory }, connection
     if (!connections.has(address)) {
       const notify = (event) => connectionOptions.notify(event, { browser, profile });
       const browserError = explained(directory, selected, connectionOptions);
-      const connection = bindCompanionConnection({ ...connectionOptions, socket: address, notify, toolError: browserError });
+      const connection = bindCompanionConnection({ ...connectionOptions, socket: address, notify, browserError });
       connections.set(address, { ...connection, browserError });
     }
     const { connect, browserError } = connections.get(address);

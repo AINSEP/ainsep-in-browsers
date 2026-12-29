@@ -338,6 +338,17 @@ test('MCP rejects a request with invalid UTF-8 without closing the session', (t)
   assert.deepEqual(replies.get(1)?.result, {});
 });
 
+test('cancelling during version diagnostics suppresses the pending tool error', async (t) => {
+  const { channels, replies, send, tool } = fixture(t);
+  tool(1);
+  const [channel] = channels;
+  channel.emit('connect');
+  await settle();
+  channel.receive({ id: channel.sent[0].id, error: 'The browser refused the call.' });
+  send({ method: 'notifications/cancelled', params: { requestId: 1 } });
+  assert.equal(await answer(replies, 1), undefined, 'the cancelled request sends no delayed error');
+});
+
 test('legacy MCP preserves text and reports oversized results and empty errors', async (t) => {
   const { send, tool, channels, replies } = fixture(t);
   send({ id: 'legacy', method: 'initialize', params: { protocolVersion: '2025-03-26' } });
