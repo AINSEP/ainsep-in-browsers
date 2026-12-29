@@ -2,6 +2,8 @@ import { endianness } from 'node:os';
 import { maxMessageBytes } from '../protocol/tools.js';
 
 const littleEndian = endianness() === 'LE';
+// A replacement character would silently change valid JSON around a corrupt byte.
+const utf8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 
 export function encodeMessage(message, native = false) {
   const bytes = Buffer.from(JSON.stringify(message));
@@ -21,11 +23,23 @@ function readFrame(pending, native) {
     : pending.indexOf(10);
   if (length > maxMessageBytes || length === 0) throw new Error('Invalid Ainsep message length.');
   if (length < 0 || pending.length < length + offset) return;
-  const message = JSON.parse(pending.subarray(offset, offset + length).toString());
-  return { message, rest: pending.subarray(length + (native ? offset : 1)) };
+  const payload = pending.subarray(offset, offset + length);
+  return { payload, rest: pending.subarray(length + (native ? offset : 1)) };
 }
 
-export function readMessages(stream, { native = false, onMessage, onError }) {
+function deliver(payload, onMessage, onParseError) {
+  let message;
+  try {
+    message = JSON.parse(utf8.decode(payload));
+  } catch (error) {
+    if (!onParseError) throw error;
+    onParseError(error);
+    return;
+  }
+  onMessage(message);
+}
+
+export function readMessages(stream, { native = false, onMessage, onError, onParseError = undefined }) {
   let pending = Buffer.alloc(0);
   const read = (chunk) => {
     try {
@@ -34,7 +48,7 @@ export function readMessages(stream, { native = false, onMessage, onError }) {
         const frame = readFrame(pending, native);
         if (!frame) break;
         pending = frame.rest;
-        onMessage(frame.message);
+        deliver(frame.payload, onMessage, onParseError);
       }
       if (pending.length > maxMessageBytes + 4) throw new Error('Ainsep message exceeds the size limit.');
     } catch (error) {

@@ -370,6 +370,10 @@ function bindMcpStreams(input, output, { close, dispatch, error, state }) {
   output.once('close', close);
   readMessages(input, {
     onError: close,
+    onParseError: () => {
+      // A malformed JSON-RPC message has no usable ID. Its newline still identifies the next frame.
+      if (!state.stopped) error(null, -32700, 'Parse error.');
+    },
     onMessage: (request) => {
       if (state.stopped) return;
       dispatch(request).catch(() => {

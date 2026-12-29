@@ -320,6 +320,24 @@ test('MCP closes the active channel on malformed input', async (t) => {
   assert.equal(replies.has(1), false, 'malformed input clears pending results');
 });
 
+test('MCP reports a parse error and reads the next request in the same chunk', async (t) => {
+  const { input, replies } = fixture(t);
+  input.write(Buffer.concat([Buffer.from('{"jsonrpc":\n'), encodeMessage({ jsonrpc: '2.0', id: 1, method: 'ping' })]));
+  assert.equal(replies.get(null)?.error?.code, -32700, 'malformed JSON gets the standard parse error');
+  assert.deepEqual(replies.get(1)?.result, {}, 'the next complete frame still gets a response');
+});
+
+test('MCP rejects a request with invalid UTF-8 without closing the session', (t) => {
+  const { input, replies, send } = fixture(t);
+  input.write(
+    Buffer.concat([Buffer.from('{"jsonrpc":"2.0","id":"'), Buffer.from([0xff]), Buffer.from('","method":"ping"}\n')]),
+  );
+  assert.equal(replies.get(null)?.error?.code, -32700);
+  assert.equal(replies.has('�'), false, 'invalid bytes must not change the request ID');
+  send({ id: 1, method: 'ping' });
+  assert.deepEqual(replies.get(1)?.result, {});
+});
+
 test('legacy MCP preserves text and reports oversized results and empty errors', async (t) => {
   const { send, tool, channels, replies } = fixture(t);
   send({ id: 'legacy', method: 'initialize', params: { protocolVersion: '2025-03-26' } });
@@ -344,8 +362,10 @@ test('oversized error IDs fall back to null and shutdown suppresses queued input
   send({ id: 'x'.repeat(1024 * 1024 - 64), method: 'unknown' });
   assert.equal(replies.get(null).error.code, -32601);
   mcp.close();
+  input.emit('data', Buffer.from('{\n'));
   input.emit('data', encodeMessage({ jsonrpc: '2.0', id: 5, method: 'ping' }));
   assert.ok(!replies.has(5));
+  assert.equal(replies.get(null).error.code, -32601, 'shutdown also suppresses parse errors');
 });
 
 test('routing calls respect cancellation and duplicate IDs', async (t) => {

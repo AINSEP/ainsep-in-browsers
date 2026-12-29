@@ -79,3 +79,15 @@ test('newline frames accept JSON null and reject an oversized complete frame', (
     'a delimited frame above the limit is rejected before parsing',
   );
 });
+
+test('native framing rejects invalid UTF-8 instead of substituting characters', () => {
+  const stream = new PassThrough();
+  const messages = [];
+  const errors = [];
+  readMessages(stream, { native: true, onMessage: (message) => messages.push(message), onError: (error) => errors.push(error) });
+  const frame = encodeMessage({ text: 'x' }, true);
+  frame[frame.indexOf('x', frame.indexOf(':'))] = 0xff;
+  stream.end(frame);
+  assert.equal(errors.length, 1, 'the corrupt frame is reported as an error');
+  assert.deepEqual(messages, [], 'the changed text does not reach the browser');
+});
