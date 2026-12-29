@@ -73,7 +73,10 @@ test('the extension worker binds only its own sidebar and releases session grant
       get: async (id) => { assert.equal(id, tab.id); return tab; },
       onRemoved: eventSource(), onReplaced: eventSource(), onUpdated: eventSource(), onActivated: eventSource(),
     },
-    webRequest: { onBeforeRequest: eventSource(), onHeadersReceived: eventSource(), onCompleted: eventSource(), onErrorOccurred: eventSource() },
+    webRequest: {
+      onBeforeRequest: eventSource(), onHeadersReceived: eventSource(), onBeforeRedirect: eventSource(),
+      onCompleted: eventSource(), onErrorOccurred: eventSource(),
+    },
     webNavigation: {
       onCompleted: eventSource(), onCommitted: eventSource(),
       onCreatedNavigationTarget: eventSource(), onDOMContentLoaded: eventSource(), onErrorOccurred: eventSource(),
