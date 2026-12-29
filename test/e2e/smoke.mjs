@@ -612,8 +612,11 @@ try {
 
   const opened = await toolResult(run('browser_tab', { action: 'open', url: otherSite + '/new-tab' }));
   assert.ok(opened.shared && !opened.grouped);
+  assert.equal(opened.openerTabId, tabId);
   const listing = await toolResult(request('call', { name: 'browser_list_tabs' }));
-  assert.deepEqual(listing.tabs.find(({ tabId }) => tabId === opened.tabId), { tabId: opened.tabId, url: otherSite + '/new-tab' });
+  assert.deepEqual(listing.tabs.find(({ tabId }) => tabId === opened.tabId), {
+    tabId: opened.tabId, openerTabId: tabId, url: otherSite + '/new-tab',
+  });
   assert.equal((await toolResult(run('browser_tab', { action: 'focus' }, opened.tabId))).focused, true);
   assert.equal((await toolResult(run('browser_tab', { action: 'close' }, opened.tabId))).disposed, true);
   await panel(`chrome.tabs.update(${tabId},{active:true})`);
