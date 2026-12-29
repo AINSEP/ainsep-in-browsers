@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { inflate } from '../../../../src/webext/inflate.js';
-import { fileBytes, pdfFile, pdfStream, pdfWithPage, pixelImage } from '../../../fixtures/pdf.mjs';
+import { fileBytes, loadPdfFixture, pdfFile, pdfStream, pdfWithPage, pixelImage } from '../../../fixtures/pdf.mjs';
 import { controllerFixture, origin, tabId } from './fixture.mjs';
 import { pdfLimits } from '../../../../src/core/pdf/work.js';
 
@@ -116,6 +116,30 @@ test('a scanned page and an unreadable page both appear in a PDF failure', async
     message:
       'No text could be read from this PDF: some pages contain images and no text; a part uses a compression that is not supported.',
   });
+});
+
+test('a page limit after a scanned page explains why the file could not be read', async (t) => {
+  const limits = { ...pdfLimits };
+  t.after(() => Object.assign(pdfLimits, limits));
+  pdfLimits.pages = 1;
+  const source = pdfFile({
+    1: '<< /Pages 2 0 R >>',
+    2: '<< /Kids [3 0 R 4 0 R] >>',
+    3: '<< /Type /Page /Contents 5 0 R >>',
+    4: '<< /Type /Page >>',
+    5: pdfStream('BI /W 1 /H 1 /BPC 8 /CS /G ID \x80 EI'),
+  });
+  const { call } = await pdfFixture(t, source);
+  await assert.rejects(call('browser_page_text'), {
+    message: 'No text could be read from this PDF: some pages contain images and no text; only 1 pages are read.',
+  });
+});
+
+test('page text reads the generated permission-only PDF through the browser port', async (t) => {
+  const source = await loadPdfFixture('permission-only');
+  const { call } = await pdfFixture(t, source, { pdfCrypto: crypto.subtle });
+  const { title, text, incomplete } = await call('browser_page_text', { format: 'markdown' });
+  assert.deepEqual([title, text, incomplete], ['Fixture text report', '[Page 1]\nPDF fixture text', false]);
 });
 
 test('a cancelled call stops the fetch of the PDF', async (t) => {

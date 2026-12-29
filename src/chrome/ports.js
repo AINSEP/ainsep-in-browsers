@@ -80,7 +80,7 @@ export function createChromePorts(api, options = {}) {
   let files;
   return {
     ...shared,
-    browser: { ...browser, tabIcon: (tab) => chromeTabIcon(api, tab) },
+    browser: { ...browser, pdfCrypto: options.pdfCrypto, tabIcon: (tab) => chromeTabIcon(api, tab) },
     label: 'AINSEP in Chrome',
     capabilities,
     ui: {

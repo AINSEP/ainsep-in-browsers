@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import { deflateSync } from 'node:zlib';
 import { readPdfText } from '../../src/core/pdf/text.js';
 import { inflate } from '../../src/webext/inflate.js';
@@ -40,3 +41,5 @@ export const readFixture = (source, limits, tools = {}) =>
   readPdfText(source, { inflate, now: () => 0, ...tools }, limits);
 
 export const fileBytes = (source) => Uint8Array.from(source, (character) => character.charCodeAt(0));
+
+export const loadPdfFixture = (name) => readFile(new URL(`./pdf/${name}.pdf`, import.meta.url), 'latin1');

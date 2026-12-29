@@ -60,7 +60,12 @@ async function fetchPdf({ browser, setTimer, clearTimer }, { href, tabId }, sign
 }
 
 async function pdfContent({ browser, now }, source, { href, signal }) {
-  const { title, total, pages, problems, limit } = await readPdfText(source, { inflate: browser.inflate, now, signal });
+  const { title, total, pages, problems, limit } = await readPdfText(source, {
+    inflate: browser.inflate,
+    subtle: browser.pdfCrypto,
+    now,
+    signal,
+  });
   const issues = [...new Set([...problems, ...pages.flatMap((page) => page.problems)])];
   if (!pages.some(hasText)) throw noTextError(issues, limit);
   const parts = pages.map(pageSection);

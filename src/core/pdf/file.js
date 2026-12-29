@@ -1,18 +1,39 @@
+import { openPdfEncryption } from './encryption.js';
 import { decodeStream } from './streams.js';
 import { createReader, readValue, takeText } from './syntax.js';
-
-const encrypted = /\/Encrypt[\0\t\n\f\r ]*(?:\d+[\0\t\n\f\r ]+\d+[\0\t\n\f\r ]+R|<<)/; // A reference or a dictionary.
 
 /**
  * Opens the objects of a PDF file.
  * It finds them by scanning the file instead of reading its index, which also works for a file with a damaged index.
+ * @param {string} source
+ * @param {ReturnType<typeof import('./work.js').createWork>} work
+ * @param {SubtleCrypto} [subtle]
  */
-export async function openPdf(source, work) {
-  if (encrypted.test(source)) throw new Error('This PDF is encrypted, so its text cannot be read.');
-  const objects = scanObjects(source, work);
+export async function openPdf(source, work, subtle) {
+  const { objects, trailer } = scanObjects(source, work);
   const file = createFile(objects, work);
+  if (trailer.has('/Encrypt')) {
+    const dictionary = file.resolve(trailer.get('/Encrypt'));
+    file.encryption = await openPdfEncryption(file, dictionary, subtle);
+  }
   for (const object of objects.values()) await unpack(file, objects, object);
-  return { ...file, root: file.resolve(lastValue(source, '/Root')), info: file.resolve(lastValue(source, '/Info')) };
+  const root = entry('/Root');
+  const info = entry('/Info');
+  function entry(name) {
+    return trailer.get(name) ?? (file.encryption ? undefined : lastValue(source, name));
+  }
+  const title = await titleBytes(file, objects, info);
+  return { ...file, root: file.resolve(root), title };
+}
+
+async function titleBytes(file, objects, info) {
+  const dictionary = file.resolve(info);
+  const title = dictionary instanceof Map ? dictionary.get('/Title') : undefined;
+  const bytes = file.resolve(title)?.bytes;
+  // Strings inside an object stream were already decrypted with the stream.
+  const packed = objects.get(title?.ref ?? info?.ref)?.packed;
+  if (bytes === undefined || !file.encryption?.string || packed) return bytes;
+  return unlock(bytes, file.encryption, file.work);
 }
 
 // The end of the file names its main objects. Each edit appends a new end, so the last one counts.
@@ -23,20 +44,42 @@ function lastValue(source, name) {
 
 function scanObjects(source, work) {
   const objects = new Map();
-  // An object starts with its number and generation. The bounds keep a file full of digits from slowing the search.
-  const starts = /(?<!\d)(\d{1,10})[\0\t\n\f\r ]{1,9}\d{1,5}[\0\t\n\f\r ]{1,9}obj(?![a-z])/g;
+  const trailer = new Map();
+  // Match bounded object headers, trailer keywords outside names, and comments that may contain either.
+  const starts =
+    /(?<!\d)(\d{1,10})[\0\t\n\f\r ]{1,9}\d{1,5}[\0\t\n\f\r ]{1,9}obj(?![a-z])|(?<![^\0\t\n\f\r ])trailer(?=[\0\t\n\f\r <])|%[^\r\n]*/g;
   const lengthOf = streamLengths(source, work);
-  // A later copy replaces an earlier one, because edits are appended.
   for (let match = starts.exec(source); match; match = starts.exec(source)) {
     work.check();
     const reader = createReader(source, starts.lastIndex);
-    const value = readObject(reader);
-    objects.set(Number(match[1]), { at: match.index, read: () => value });
-    // Skip opaque stream data, or a value followed by its end mark. A damaged value can consume later objects.
-    if (value?.dictionary) starts.lastIndex = afterStream(value, lengthOf);
-    else if (readValue(reader)?.op === 'endobj') starts.lastIndex = reader.at;
+    if (match[1]) {
+      const value = readObject(reader);
+      objects.set(Number(match[1]), { at: match.index, read: () => value });
+      starts.lastIndex = afterObject(reader, value, { lengthOf, afterHeader: starts.lastIndex });
+      if (value?.dictionary?.get('/Type') === '/XRef') updateTrailer(trailer, value.dictionary);
+    } else if (match[0] === 'trailer') {
+      const value = readValue(reader);
+      if (value instanceof Map) {
+        updateTrailer(trailer, value);
+        starts.lastIndex = reader.at;
+      }
+    }
   }
-  return objects;
+  return { objects, trailer };
+}
+
+function updateTrailer(trailer, value) {
+  // Incremental edits append another trailer. It can omit keys that the preceding one already supplied.
+  for (const name of ['/Root', '/Info', '/Encrypt']) {
+    const entry = value.get(name);
+    if (entry !== undefined && entry?.op !== 'null') trailer.set(name, entry);
+  }
+}
+
+function afterObject(reader, value, { lengthOf, afterHeader }) {
+  // Skip opaque stream data, or a value followed by its end mark. A damaged value can consume later objects.
+  if (value?.dictionary) return afterStream(value, lengthOf);
+  return readValue(reader)?.op === 'endobj' ? reader.at : afterHeader;
 }
 
 function readObject(reader) {
@@ -107,20 +150,46 @@ function createFile(objects, work) {
     return (Array.isArray(found) ? found : [found]).map(resolve);
   }
 
-  /** Reads a stream. Returns an empty string if the value is no stream or uses an unsupported filter. */
-  async function content(value) {
-    work.check();
-    const stream = resolve(value);
-    if (!stream?.dictionary) return '';
-    const { dictionary } = stream;
-    // A predictor rearranges the data to pack it better. Text rarely uses one.
-    const rearranged = list(dictionary.get('/DecodeParms')).some((settings) => get(settings, '/Predictor') > 1);
-    const filters = rearranged ? ['/Predictor'] : list(dictionary.get('/Filter'));
-    return decodeStream(streamData(stream, get(dictionary, '/Length')), filters, work);
-  }
-
   const all = () => [...objects.keys()].map((ref) => resolve({ ref }));
-  return { work, resolve, get, list, content, all };
+  const file = { work, resolve, get, list, all, encryption: undefined, content: (value) => readContent(file, value) };
+  return file;
+}
+
+async function readContent(file, value) {
+  const { work, resolve, get, list, encryption } = file;
+  work.check();
+  const stream = resolve(value);
+  if (!stream?.dictionary) return '';
+  const { dictionary } = stream;
+  const filters = list(dictionary.get('/Filter'));
+  const settings = list(dictionary.get('/DecodeParms'));
+  const length = get(dictionary, '/Length');
+  let data = streamData(stream, length);
+  if (encryption) {
+    const filter = filters[0] === '/Crypt' ? explicitCryptFilter(file, filters, settings) : undefined;
+    if (encryption.stream(get(dictionary, '/Type'), filter)) data = await unlock(data, encryption, work);
+  }
+  // A predictor rearranges the data to pack it better. Text rarely uses one.
+  const rearranged = settings.some((setting) => get(setting, '/Predictor') > 1);
+  return decodeStream(data, rearranged ? ['/Predictor'] : filters, work);
+}
+
+function explicitCryptFilter(file, filters, settings) {
+  filters.shift();
+  return file.get(settings.shift(), '/Name') ?? '/Identity';
+}
+
+async function unlock(data, encryption, work) {
+  let clear;
+  try {
+    clear = await encryption.decrypt(data);
+  } catch {
+    work.check();
+    work.problems.add('damaged');
+    return '';
+  }
+  work.check();
+  return clear;
 }
 
 function statedStreamEnd({ source, start }, length) {
@@ -149,6 +218,7 @@ async function unpack(file, objects, { at, read }) {
   const reader = createReader(text.slice(0, first));
   for (let ref = readValue(reader); ref !== undefined; ref = readValue(reader)) {
     const start = first + readValue(reader);
-    if (!(objects.get(ref)?.at > at)) objects.set(ref, { at, read: () => readValue(createReader(text, start)) });
+    if (!(objects.get(ref)?.at > at))
+      objects.set(ref, { at, packed: true, read: () => readValue(createReader(text, start)) });
   }
 }

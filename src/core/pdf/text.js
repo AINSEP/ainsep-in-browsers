@@ -6,14 +6,14 @@ import { createWork, PdfLimitError, pdfLimits } from './work.js';
  * Reads the text of a PDF file. The source holds one character per byte. A file that goes over a limit gives the pages
  * before that. Each page names the problems that hide a part of its text.
  * @param {string} source
- * @param {Parameters<typeof createWork>[0]} tools
+ * @param {Parameters<typeof createWork>[0] & { subtle?: SubtleCrypto }} tools
  */
-export async function readPdfText(source, tools, limits = pdfLimits) {
+export async function readPdfText(source, { subtle, ...tools }, limits = pdfLimits) {
   const work = createWork(tools, limits);
   const result = { title: '', total: 0, pages: [], problems: [], limit: undefined };
   try {
-    const file = await openPdf(source, work);
-    result.title = documentText(file.get(file.info, '/Title')?.bytes ?? '');
+    const file = await openPdf(source, work, subtle);
+    result.title = documentText(file.title ?? '');
     const found = findPages(file);
     result.total = found.length;
     result.problems = takeProblems(work);
