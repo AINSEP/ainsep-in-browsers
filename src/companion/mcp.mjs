@@ -57,27 +57,28 @@ function forgetCall(pending, call) {
 function clearPendingChannel(pending, channel, fail) {
   for (const [call, item] of pending) {
     if (item.channel !== channel) continue;
-    forgetCall(pending, call);
-    fail(item.id);
+    fail(call);
   }
 }
 
 function receiveToolResult(message, { pending, channel, send, toolError, state }) {
   if (message?.type === 'unavailable') {
     channel.destroy();
-    clearPendingChannel(pending, channel, (id) => toolError(id, message.error));
+    clearPendingChannel(pending, channel, (call) => toolError(call, message.error));
     return;
   }
   const item = pending.get(message?.id);
   if (!item || item.channel !== channel) return;
-  forgetCall(pending, message.id);
   if (typeof message.error === 'string') {
-    toolError(item.id, message.error, readToolFailure(message.errorDetails));
+    toolError(message.id, message.error, readToolFailure(message.errorDetails));
     return;
   }
   const reply = formatToolReply(item.id, message.result ?? {}, state.structured);
-  if (reply.error) toolError(item.id, reply.error);
-  else send(item.id, reply.result);
+  if (reply.error) toolError(message.id, reply.error);
+  else {
+    forgetCall(pending, message.id);
+    send(item.id, reply.result);
+  }
 }
 
 function receiveCompanionMessage(message, context) {
@@ -144,8 +145,8 @@ function bindCompanionConnection({ socket, pending, state, send, toolError, noti
     channel.once('close', () => {
       if (connection === channel) connection = undefined;
       // Shutdown clears pending calls before the socket emits 'close'.
-      clearPendingChannel(pending, channel, (id) =>
-        toolError(id, 'Ainsep disconnected. Inspect the tab before retrying an action.'),
+      clearPendingChannel(pending, channel, (call) =>
+        toolError(call, 'Ainsep disconnected. Inspect the tab before retrying an action.'),
       );
     });
     readMessages(channel, {
@@ -166,18 +167,22 @@ function cancelRequest(pending, params) {
   }
 }
 
-function reportConnectionFailure(call, id, { pending, state, profile, browserError }) {
-  if (forgetCall(pending, call) && !state.stopped) {
-    browserError(id, profile ? `Open the Ainsep side panel and connect the local companion for profile “${profile}”.`
+function reportConnectionFailure(call, { pending, state, profile, browserError }) {
+  if (pending.has(call) && !state.stopped) {
+    browserError(call, profile ? `Open the Ainsep side panel and connect the local companion for profile “${profile}”.`
       : 'Open the Ainsep side panel and connect the local companion.');
   }
 }
 
 // An error about the browser also says when a version difference may be behind it.
-function explained(directory, target, { state, toolError }) {
-  return async (id, text, details) => {
+function explained(directory, target, { pending, state, toolError }) {
+  return async (call, text, details) => {
+    const item = pending.get(call);
+    // The browser call has ended, but the MCP request stays cancellable while its reply is prepared.
+    clearInterval(item.progressTimer);
+    item.channel = undefined;
     const advice = await mismatchAdvice(directory, target);
-    if (!state.stopped) toolError(id, text + advice, details);
+    if (!state.stopped && forgetCall(pending, call)) toolError(item.id, text + advice, details);
   };
 }
 
@@ -205,7 +210,7 @@ async function callTool(id, params, { platform, profile, pending, state, connect
     item.progressTimer = startProgress(params._meta?.progressToken, write);
     channel.write(frame);
   } catch {
-    reportConnectionFailure(call, id, { pending, state, profile, browserError });
+    reportConnectionFailure(call, { pending, state, profile, browserError });
   }
 }
 
