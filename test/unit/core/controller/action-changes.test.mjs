@@ -198,7 +198,12 @@ test('an action that was not delivered or that opened a dialog has no report', a
       return { dispatched: true, observed: inPlace };
     },
   });
-  await late.call('browser_type', { ref, text: 'Desk' }, cancel.signal).catch(() => {});
+  assert.deepEqual(await late.call('browser_type', { ref, text: 'Desk' }, cancel.signal), {
+    tabId,
+    action: 'type',
+    dispatched: true,
+    observed: inPlace,
+  });
   assert.deepEqual(late.watched, [['change-start', 'root']]);
 
   const opened = await reportingFixture(t, {

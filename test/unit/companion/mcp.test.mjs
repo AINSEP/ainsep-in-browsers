@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
+import fs from 'node:fs/promises';
 import { syncBuiltinESMExports } from 'node:module';
 import net from 'node:net';
 import { PassThrough } from 'node:stream';
@@ -208,16 +209,69 @@ test('MCP does not write when its just-connected socket has already been destroy
   assert.deepEqual(await answer(replies, 1), toolError(offline), 'the caller gets the connection failure');
 });
 
+function holdVersionLookup(t) {
+  const lookup = Promise.withResolvers();
+  const lstat = t.mock.method(fs, 'lstat', (file) => {
+    if (file === '/bridge.sock') return lookup.promise;
+    return Promise.reject(Object.assign(new Error('No version note or socket directory'), { code: 'ENOENT' }));
+  });
+  syncBuiltinESMExports();
+  t.after(() => {
+    lstat.mock.restore();
+    syncBuiltinESMExports();
+  });
+  return {
+    async entered() {
+      await settle();
+      assert.deepEqual(
+        lstat.mock.calls.map(({ arguments: args }) => args),
+        [['/bridge.sock']],
+      );
+    },
+    async finish() {
+      lookup.resolve({ isSocket: () => false });
+      // All filesystem calls are stubbed, so the explanation finishes by the next turn.
+      await settle();
+    },
+  };
+}
+
 test('MCP drops a browser error that is still being explained at shutdown', async (t) => {
   const { tool, channels, mcp, replies } = fixture(t);
+  const lookup = holdVersionLookup(t);
   tool(1);
   channels[0].destroy();
-  await settle();
+  await lookup.entered();
+  assert.equal(replies.has(1), false, 'the error is still waiting for its explanation');
   mcp.close();
-  // Long enough for the look for a version difference to finish.
-  await delay(50);
-  assert.equal(replies.has(1), false);
+  await lookup.finish();
+  assert.equal(replies.has(1), false, 'a completed explanation cannot send a reply after shutdown');
 });
+
+for (const outcome of ['connection failure', 'browser error', 'disconnect']) {
+  test(`MCP cancels the pending explanation of a ${outcome}`, async (t) => {
+    const { tool, channels, send, replies } = fixture(t);
+    const lookup = holdVersionLookup(t);
+    tool(1);
+    const [channel] = channels;
+    if (outcome !== 'connection failure') {
+      channel.emit('connect');
+      await settle();
+    }
+    if (outcome === 'browser error') channel.receive({ id: channel.sent[0].id, error: 'Fixture browser error.' });
+    else channel.destroy();
+    await lookup.entered();
+    assert.equal(replies.has(1), false, 'the explanation is still pending');
+    send({ method: 'notifications/cancelled', params: { requestId: 1 } });
+    await lookup.finish();
+    assert.equal(replies.has(1), false, 'a cancelled request receives no error reply');
+    assert.equal(
+      channel.sent.some(({ type }) => type === 'cancel'),
+      false,
+      'the browser call already ended',
+    );
+  });
+}
 
 test('MCP destroys a socket that opens after shutdown and suppresses connection failures', async (t) => {
   const { tool, channels, mcp, replies } = fixture(t);
