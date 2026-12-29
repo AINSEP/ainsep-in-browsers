@@ -18,6 +18,8 @@ const protocolVersions = ['2024-11-05', '2025-03-26', '2025-06-18', '2025-11-25'
 const currentProtocolVersion = protocolVersions.at(-1);
 // Structured tool results first appeared in the June 2025 MCP revision.
 const structuredResultsVersion = '2025-06-18';
+// JSON-RPC reserves this code for requests the server accepted but could not complete.
+const internalErrorCode = -32603;
 const browserInstructions = [
   'The browser extension connects to its registered companion automatically without opening the sidebar.',
   'Use list_connected_browsers and select_browser to choose a connected browser and profile. Switch back to use its previous tab shares.',
@@ -333,7 +335,7 @@ function bindToolError(state, send, error) {
     const fallback = outcome(replySizeError);
     if (fits(id, fallback)) return send(id, fallback);
     // A request ID that leaves no room for an MCP tool result gets the JSON-RPC internal error.
-    return error(id, -32603, replySizeError);
+    return error(id, internalErrorCode, replySizeError);
   };
 }
 
@@ -347,7 +349,7 @@ function bindMcpStreams(input, output, { close, dispatch, error, state }) {
     onMessage: (request) => {
       if (state.stopped) return;
       dispatch(request).catch(() => {
-        if (!state.stopped && request?.id !== undefined) error(request.id, -32603, 'Ainsep could not process the request.');
+        if (!state.stopped && request?.id !== undefined) error(request.id, internalErrorCode, 'Ainsep could not process the request.');
       });
     },
   });
