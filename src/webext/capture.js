@@ -14,36 +14,54 @@ async function maskRegions(api, { tabId, documentId }, options) {
   return capture.result;
 }
 
-// Screenshots cover only secrets, so the probe also runs in each document that a frame shows.
-async function maskPage(api, target, options) {
-  const mask = await maskRegions(api, target, options);
-  if (!mask.frames) return mask;
-  const { tabId } = target;
-  const tree = await api.webNavigation.getAllFrames({ tabId });
-  return addFrameMasks(api, { tabId, frameId: 0, tree }, mask);
+async function maskDocument(api, target, { pending, ...options }) {
+  const refs = pending.get(target.documentId);
+  const mask = await maskRegions(api, target, { ...options, ...(refs && { maskRefs: [...refs] }) });
+  pending.delete(target.documentId);
+  return mask;
 }
 
-async function addFrameMasks(api, { tabId, frameId, tree }, { frames: owners, ...mask }) {
+// Each capture probe must resolve every requested ref before its pixels can be returned.
+async function maskPage(api, target, { maskRefs, ...options }) {
+  const pending = new Map(maskRefs);
+  const mask = await maskDocument(api, target, { ...options, pending });
+  const result = mask.frames ? await maskDescendants(api, target.tabId, { mask, pending }) : mask;
+  if (pending.size) throw new Error('A screenshot mask reference is no longer readable. Take a fresh snapshot.');
+  return result;
+}
+
+async function maskDescendants(api, tabId, { mask, pending }) {
+  const tree = await api.webNavigation.getAllFrames({ tabId });
+  return addFrameMasks(api, { tabId, frameId: 0, tree, pending }, mask);
+}
+
+async function addFrameMasks(api, { tabId, frameId, tree, pending }, { frames: owners, ...mask }) {
   if (!owners) return mask;
   const children = tree.filter((frame) => frame.parentFrameId === frameId);
-  const inner = await Promise.all(children.map((child) => maskFrame(api, { tabId, frameId: child.frameId, tree })));
+  const inner = await Promise.all(children.map((child) => maskFrame(api, child, { tabId, tree, pending })));
   return { ...mask, rects: [...mask.rects, ...frameMasks(owners, inner, mask)] };
 }
 
 // Answers undefined for a document that the browser does not let an extension probe, such as a data: frame.
-async function maskFrame(api, { tabId, frameId, tree }) {
+async function maskFrame(api, { frameId, documentId }, { tabId, tree, pending }) {
   try {
-    const [reply] = await api.scripting.executeScript({
-      target: { tabId, frameIds: [frameId] },
-      func: operateOnDocument,
-      // The frame ID names the document, and a frame of any site is covered the same way.
-      args: [{ kind: 'mask', origin: 'null', inFrame: true }],
-    });
-    if (!reply?.result || reply.result.error) return undefined;
-    return await addFrameMasks(api, { tabId, frameId, tree }, reply.result);
+    const mask = pending.has(documentId)
+      ? await maskDocument(api, { tabId, documentId }, { origin: 'null', inFrame: true, pending })
+      : await maskFrameById(api, { tabId, frameId });
+    if (!mask || mask.error) return undefined;
+    return await addFrameMasks(api, { tabId, frameId, tree, pending }, mask);
   } catch {
     return undefined;
   }
+}
+
+async function maskFrameById(api, { tabId, frameId }) {
+  const [reply] = await api.scripting.executeScript({
+    target: { tabId, frameIds: [frameId] },
+    func: operateOnDocument,
+    args: [{ kind: 'mask', origin: 'null', inFrame: true }],
+  });
+  return reply?.result;
 }
 
 // Places the masks of each frame's document over that frame. A document that matched no frame element, such as one in
@@ -427,12 +445,22 @@ function capturePageDetails(before, { fullPage, initialPicture, finalPicture }) 
   };
 }
 
-export function maskCapture(api, { tabId, pictureId, elementRef }, { currentDocument, captureId, currentOrigin }) {
+export function maskCapture(
+  api,
+  { tabId, pictureId, elementRef, maskRefs },
+  { currentDocument, captureId, currentOrigin },
+) {
   return (phase) =>
     maskPage(
       api,
       { tabId, documentId: currentDocument },
-      { origin: currentOrigin, pictureId, elementRef, ...(captureId && { fullPage: { id: captureId, phase } }) },
+      {
+        origin: currentOrigin,
+        pictureId,
+        elementRef,
+        maskRefs,
+        ...(captureId && { fullPage: { id: captureId, phase } }),
+      },
     );
 }
 

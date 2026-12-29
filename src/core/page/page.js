@@ -1869,8 +1869,8 @@ export function operateOnDocument(operation) {
     return { error: 'Choose an editable text field to verify its value.' };
   }
 
-  function checkedReadEntry() {
-    const entry = globalThis.__ainsepDocumentNodes?.get(operation.ref);
+  function checkedReadEntry(ref = operation.ref) {
+    const entry = globalThis.__ainsepDocumentNodes?.get(ref);
     if (!entry?.el || !visible(entry.el)) return { error: 'The element is no longer visible. Take a fresh snapshot.' };
     const { el } = entry;
     const info = description(el);
@@ -2506,7 +2506,8 @@ export function operateOnDocument(operation) {
     const state = { picture, watchedMasks: [], roots: [], frames: [], floating: new WeakSet(), shown: emptyRun(),
       hidden: emptyRun() };
     const collectMasks = maskCollector(state, maskRectCollector(rects, bounds), starting);
-    const error = scanMasks(state, { collectMasks, bounds, starting, fullPage, rects });
+    const error = scanMasks(state, { collectMasks, bounds, starting, fullPage, rects })
+      || collectExplicitMasks({ collectMasks, floating: state.floating, rects });
     if (error) return { error };
     return { ...state, rects, selection: /** @type {CaptureSelection | undefined} */ (selection) };
   }
@@ -2606,6 +2607,15 @@ export function operateOnDocument(operation) {
     maskSplitValues(state.shown.run, maskContext);
     maskSplitValues(state.hidden.run, maskContext);
     if (rects.length > maskRectBudget) return maskTooMany;
+  }
+
+  function collectExplicitMasks({ collectMasks, floating, rects }) {
+    for (const ref of operation.maskRefs ?? []) {
+      const { el, error } = checkedReadEntry(ref);
+      if (error) return error;
+      collectMasks(() => el.getClientRects(), floating.has(el));
+      if (rects.length > maskRectBudget) return maskTooMany;
+    }
   }
 
   function scanMaskNode(item, state, context) {
@@ -2928,8 +2938,19 @@ export function operateOnDocument(operation) {
       ref, role: info.role, label: info.sensitive ? 'Sensitive field' : label(el, labelPreviewChars, true),
       disabled: info.disabled, manual: info.sensitive,
       ...(requiredField(el) && { required: true }),
+      ...(!info.sensitive && snapshotControlMetadata(el)),
       ...(!info.sensitive && info.choices ? { options: info.choices.map(([label]) => label) } : {}),
       ...(!info.sensitive && info.checked !== undefined ? { checked: info.checked } : {}),
+    };
+  }
+
+  function snapshotControlMetadata(el) {
+    const fieldName = el.matches('button, input, select, textarea, output') && clean(el.getAttribute('name'));
+    return {
+      tag: el.localName,
+      ...(el instanceof HTMLInputElement && { inputType: el.type }),
+      ...(fieldName && { fieldName }),
+      submitsForm: Boolean(el.form) && submitControl(el),
     };
   }
 
