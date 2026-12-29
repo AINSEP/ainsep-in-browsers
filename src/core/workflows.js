@@ -125,7 +125,7 @@ function createStore(storage, { onChange, now }) {
   }
 
   const storeOutcome = (id, copy, matched = undefined) => recordOutcome({ mutate, now }, id, { copy, matched });
-  return { state, get, mutate, ready, storeOutcome, replaceItems };
+  return { state, get, enqueue, mutate, ready, storeOutcome, replaceItems };
 }
 
 function recordOutcome({ mutate, now }, id, { copy, matched }) {
@@ -588,7 +588,7 @@ function assertCheckAddress(url, expected) {
 }
 
 function createSchedules({ alarms, store, check, notify, cancelRecording }) {
-  const { ready, state, get, mutate } = store;
+  const { ready, state, get, enqueue, mutate } = store;
   const alarmName = (id) => alarmPrefix + id;
   const installAlarm = (id, minutes) => alarms.create(alarmName(id), { delayInMinutes: minutes, periodInMinutes: minutes });
 
@@ -625,16 +625,15 @@ function createSchedules({ alarms, store, check, notify, cancelRecording }) {
 
   return {
     schedule, onAlarm, installAlarm,
-    restoreAlarms: () => restoreAlarms(store, alarms, alarmName),
+    restoreAlarms: () => enqueue(() => restoreAlarms(state, alarms, alarmName)),
     pause: () => pause(store, cancelRecording),
     resume: () => mutate((next) => { next.paused = false; }),
     remove: (id) => remove(store, id, { alarms, alarmName }),
   };
 }
 
-async function restoreAlarms({ ready, state }, alarms, alarmName) {
-  await ready();
-  for (const { id, minutes } of state.items) {
+async function restoreAlarms({ items }, alarms, alarmName) {
+  for (const { id, minutes } of items) {
     if (minutes && !await alarms.get(alarmName(id))) {
       await alarms.create(alarmName(id), { delayInMinutes: minutes, periodInMinutes: minutes });
     }

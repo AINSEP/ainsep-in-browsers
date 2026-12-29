@@ -128,7 +128,7 @@ function fixture(data = {}, { setTimeout, withNotifications = true } = {}) {
     notices.push([title, text]);
   } } : undefined,
   }, { controller, setTimeout, onChange() {} });
-  return { workflows, stored, tabs, browser, state, probes, calls, notices, alarmsByName, closed };
+  return { workflows, stored, tabs, browser, state, probes, calls, notices, alarms, alarmsByName, closed };
 }
 
 test('workflows bind recording to the current top document and persist only bounded replay data', async () => {
@@ -899,6 +899,26 @@ test('a queued alarm cannot revive a recipe that was just unscheduled', async ()
   await Promise.all([workflows.schedule('w', 0), workflows.onAlarm({ name: scheduleName('w') })]);
   assert.equal((await workflows.state()).items[0].due, false);
   assert.deepEqual(notices, []);
+});
+
+test('restoring a missing alarm cannot resurrect a schedule removed during startup', async () => {
+  const item = { id: 'w', kind: 'recipe', origin, path: '/start', steps: [], minutes: 60 };
+  const { workflows, alarms, alarmsByName } = fixture({ [storageKey]: { items: [item] } });
+  const entered = Promise.withResolvers();
+  const lookup = Promise.withResolvers();
+  alarms.get = () => {
+    entered.resolve();
+    return lookup.promise;
+  };
+  const restored = workflows.restoreAlarms();
+  await entered.promise;
+  const unscheduled = workflows.schedule('w', 0);
+  // Allow an unschedule outside the restoration queue to finish before the missing alarm is reported.
+  await new Promise((resolve) => setImmediate(resolve));
+  lookup.resolve(undefined);
+  await Promise.all([restored, unscheduled]);
+  assert.equal((await workflows.state()).items[0].minutes, undefined);
+  assert.equal(alarmsByName.has(scheduleName('w')), false);
 });
 
 test('agent check creation persists its initial schedule in one write and duplicate runs return running', async () => {
