@@ -1,6 +1,7 @@
 import { nativeHostName } from './tools.js';
 import { compileToolProfile } from './tool-profiles.js';
 import { toolFailures } from './errors.js';
+import { pageTools } from './page-tool-definitions.js';
 
 /** @type {Record<string, import('./tool-profiles.js').ToolProfile & { nativeHostName: string, storePages: string[] }>} */
 const capabilities = {
@@ -19,6 +20,9 @@ const capabilities = {
     },
     // Firefox has no trusted input for extensions, so its pointer and keyboard tools say they send synthetic events.
     toolOverrides: {
+      browser_read_page: {
+        description: pageTools.browser_read_page.description + ' The engine source is unavailable in Firefox.',
+      },
       browser_click: {
         description:
           'Click one element by current ref or CSS selector. Set gesture to click, double, right or middle, or supply modifiers to dispatch synthetic pointer events at the element. Set holdMs to press the control and keep the button down for that many milliseconds, also with synthetic events. Pages that ignore untrusted events may not react to them. Use the downloadWatchId with browser_wait download_started for files that begin later. A download that starts promptly after the click is reported with its completed path and size, or with one or more download IDs for browser_wait when the outcome is uncertain. The receipt lists what changed on the page, with refs for new or changed controls, and says None when nothing did.',
