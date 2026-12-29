@@ -4572,7 +4572,8 @@ export function operateOnDocument(operation) {
   function verifiedEngineText(text, source, splitText) {
     if (text === undefined) return undefined;
     const masked = treeCompact(text);
-    if (masked !== treeCompact(source)) return undefined;
+    // A space between the halves of a split value compacts to nothing, which would mark every empty name as masked.
+    if (!masked || masked !== treeCompact(source)) return undefined;
     return splitText.has(masked) ? '[masked]' : masked;
   }
 

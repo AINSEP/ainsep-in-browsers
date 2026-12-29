@@ -777,3 +777,21 @@ test('engine DOM anchors bind refs and independently verify names and values', (
   assert.deepEqual(run('engine-tree-close'), {});
   assert.equal(document[key], undefined);
 });
+
+test('the space inside a split value does not mask the engine tree’s empty names', (t) => {
+  const groups = ['4111', '1111', '1111', '1111'].map((group) => `<span style="display:inline">${group}</span>`);
+  const { document } = treePage(t, `<div></div><p>${groups.join(' ')}</p>`);
+  const key = '__ainsepAx_test';
+  const run = (kind, options) => operateOnDocument({ origin, kind, key, ...options });
+  run('engine-tree-open');
+  const at = (selector) => document[key].indexOf(document.querySelector(selector));
+  const entries = [
+    { index: at('div'), name: '' },
+    { index: at('span'), name: '4111' },
+  ];
+  const { facts } = run('engine-tree-facts', { entries });
+  assert.deepEqual(
+    facts.map(({ name }) => name),
+    [undefined, '[masked]'],
+  );
+});
