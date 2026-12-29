@@ -482,6 +482,16 @@ async function listen(server, socket, close) {
   try { await chmod(socket, 0o600); } catch (error) { close(); throw error; }
 }
 
+function bindNativeStreams(input, output, { close, onMessage }) {
+  // The browser can close either pipe while the socket is being opened.
+  if (input.destroyed || input.readableEnded || output.destroyed || output.writableEnded) return close();
+  input.once('end', close);
+  input.once('close', close);
+  output.on('error', close);
+  output.once('close', close);
+  readMessages(input, { native: true, onError: close, onMessage });
+}
+
 /**
  * @typedef {object} CompanionEndpointOptions
  * @property {import('node:stream').Readable} [input]
@@ -530,13 +540,8 @@ export async function startCompanion({ input = process.stdin, output = process.s
   }
 
   await listen(server, socket, close);
-  input.once('end', close);
-  input.once('close', close);
-  output.on('error', close);
-  output.once('close', close);
-  readMessages(input, {
-    native: true,
-    onError: close,
+  bindNativeStreams(input, output, {
+    close,
     onMessage: (message) => receiveNativeTraffic(message, { state, clients, bridge, close, keychain, note: versionNote(socket) }),
   });
   post({ type: 'hello', version: bridgeVersion, confirmsReady: true, keychain: keychain.available });

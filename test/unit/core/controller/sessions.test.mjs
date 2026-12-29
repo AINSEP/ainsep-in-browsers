@@ -86,6 +86,44 @@ test('session grant rechecks distinguish URL changes, revocation and an in-fligh
   await assert.rejects(call('browser_list_attachments'), /not shared/, 'reject subsequent use after release');
 });
 
+test('a share uses the tab origin after the permission check', async (t) => {
+  const { browser, tab, share, controller, panel } = await controllerFixture(t);
+  controller.release(tabId);
+  browser.tab = async () => ({ ...tab });
+  browser.hasAccess = async () => {
+    tab.url = 'https://other.test/arrived';
+    controller.tabChanged(tabId, { url: tab.url });
+    return true;
+  };
+  await assert.rejects(share(), /selected tab changed/);
+  assert.equal(panel().active.owner, undefined);
+});
+
+test('a permission result from the previous page does not release the current share', async (t) => {
+  const { browser, tab, call, controller, panel } = await controllerFixture(t);
+  browser.tab = async () => ({ ...tab });
+  browser.hasAccess = async (url) => {
+    if (url.origin !== origin) return true;
+    tab.url = 'https://other.test/arrived';
+    controller.tabChanged(tabId, { url: tab.url });
+    return false;
+  };
+  await assert.rejects(call('browser_list_attachments'), { failure: { code: 'NAVIGATION_CHANGED', retryable: false } });
+  assert.equal(panel().active.owner, owner);
+  assert.deepEqual(await call('browser_list_attachments'), { files: [] });
+});
+
+test('a navigation that the tab read already reports does not fail the call', async (t) => {
+  const { browser, tab, call, controller } = await controllerFixture(t);
+  browser.tab = async () => {
+    tab.url = 'https://other.test/arrived';
+    controller.tabChanged(tabId, { url: tab.url });
+    return { ...tab };
+  };
+  browser.hasAccess = async () => true;
+  assert.deepEqual(await call('browser_list_attachments'), { files: [] });
+});
+
 test('a stale access denial leaves the replacement tab grant active', async (t) => {
   const { browser, share, call, panel } = await controllerFixture(t);
   const entered = Promise.withResolvers();

@@ -83,6 +83,7 @@ export function createChromePorts(api, options = {}) {
     ...shared,
     browser: {
       ...browser,
+      pdfCrypto: options.pdfCrypto,
       tabIcon: (tab) => chromeTabIcon(api, tab),
       readAccessibilityTree: (scope, operation) =>
         readAccessibilityTree(api, scope, {

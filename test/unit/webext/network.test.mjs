@@ -3,11 +3,22 @@ import test from 'node:test';
 import { observeNetwork } from '../../../src/webext/network.js';
 
 function event() {
-  return { addListener: test.mock.fn(), removeListener: test.mock.fn() };
+  const addListener = test.mock.fn();
+  return {
+    addListener,
+    removeListener: test.mock.fn(),
+    emit: (details) => addListener.mock.calls[0]?.arguments[0](details),
+  };
 }
 
 function requestEvents() {
-  return { onBeforeRequest: event(), onHeadersReceived: event(), onCompleted: event(), onErrorOccurred: event() };
+  return {
+    onBeforeRequest: event(),
+    onHeadersReceived: event(),
+    onBeforeRedirect: event(),
+    onCompleted: event(),
+    onErrorOccurred: event(),
+  };
 }
 
 const listener = ({ addListener }) => addListener.mock.calls[0].arguments[0];
@@ -28,6 +39,7 @@ test('network observation counts pending requests, including redirects, and remo
   begin({ requestId: 'b' });
   assert.deepEqual(tracker.read(), { pending: 2, streams: 0, changedAt: 110 });
   t.mock.timers.tick(5);
+  listener(webRequest.onBeforeRedirect)({ requestId: 'b', redirectUrl: 'https://example.test/next' });
   begin({ requestId: 'b' });
   assert.deepEqual(
     tracker.read(),
@@ -44,6 +56,20 @@ test('network observation counts pending requests, including redirects, and remo
   for (const { addListener, removeListener } of Object.values(webRequest)) {
     assert.equal(removeListener.mock.calls[0].arguments[0], addListener.mock.calls[0].arguments[0]);
   }
+});
+
+test('a redirect that is the last observable event does not leave a pending request or stream', (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 100 });
+  const webRequest = requestEvents();
+  const tracker = observeNetwork({ webRequest }, 7);
+  listener(webRequest.onBeforeRequest)({ requestId: 'request' });
+  t.mock.timers.tick(10);
+  // WebExtensions report onBeforeRedirect as the final event for a redirect to data:.
+  webRequest.onBeforeRedirect.emit({ requestId: 'request', redirectUrl: 'data:text/plain,fixture' });
+  assert.deepEqual(tracker.read(), { pending: 0, streams: 0, changedAt: 110 });
+  t.mock.timers.tick(5000);
+  assert.deepEqual(tracker.read(), { pending: 0, streams: 0, changedAt: 110 });
+  tracker.stop();
 });
 
 test('open streams are counted apart from requests the page still needs', (t) => {

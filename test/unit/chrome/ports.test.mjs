@@ -32,5 +32,15 @@ test('Chrome forwards the debugger tab ID and absorbs an unavailable panel behav
     [{ openPanelOnActionClick: true }],
     'Chrome is asked to open the panel from the action',
   );
-  assert.equal(ports.files, ports.files, 'one lazy file export port is reused per adapter');
+});
+
+test('Chrome installs one download listener on first access to the file port', () => {
+  const listeners = new Set();
+  const ports = createChromePorts({ downloads: { onChanged: { addListener: (listener) => listeners.add(listener) } } });
+  assert.equal(listeners.size, 0, 'constructing the adapter leaves downloads untouched');
+
+  const files = ports.files;
+  assert.equal(listeners.size, 1, 'the file port connects to the download event');
+  assert.equal(ports.files, files, 'later accesses reuse the same file port');
+  assert.equal(listeners.size, 1, 'later accesses register no additional listener');
 });

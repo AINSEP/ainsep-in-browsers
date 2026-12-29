@@ -269,6 +269,24 @@ test('a redirect between the two share lookups retries with the new origin', asy
   assert.equal((await pending).url, target);
 });
 
+test('a redirect during the permission check retries sharing the committed destination', async (t) => {
+  const { controller, browser, timers } = await controllerFixture(t);
+  const { pages } = openedTabs(browser);
+  const lookup = browser.tab;
+  browser.tab = async (id) => ({ ...(await lookup(id)) });
+  const target = 'https://redirect.test/done';
+  const checked = [];
+  browser.hasAccess = async (url) => {
+    checked.push(url.origin);
+    pages.get(100).url = target;
+    return url.origin !== site;
+  };
+  const pending = open(controller);
+  await nextPoll(timers);
+  assert.equal((await pending).url, target);
+  assert.deepEqual(checked, [site, new URL(target).origin]);
+});
+
 test('an abort during agent grouping rolls back only the new grant', async (t) => {
   const { controller, browser } = await controllerFixture(t);
   openedTabs(browser);

@@ -309,6 +309,7 @@ export async function untilCancelled(work, signal) {
     timer = setTimeout(() => abandoned.reject(signal.reason), cancelledReplyMs);
   };
   signal?.addEventListener('abort', abort, { once: true });
+  if (signal?.aborted) abort();
   try {
     return await Promise.race([work, abandoned.promise]);
   } finally {

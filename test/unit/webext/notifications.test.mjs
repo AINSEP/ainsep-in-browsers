@@ -55,3 +55,23 @@ test('alerts focus the requested window and fall back to its sidebar tab when a 
   await openAlertSidebar(api, { windowId: 42, open });
   assert.deepEqual(api.windows.create.mock.calls[0].arguments, [{ url }]);
 });
+
+test('opening an alert still shows the sidebar when the last browser window closed', async (t) => {
+  const url = 'extension://fixture/platform/panel.html';
+  const open = t.mock.fn(async () => {});
+  const api = {
+    runtime: { getURL: () => url },
+    windows: {
+      update: async () => {
+        throw new Error('Window closed');
+      },
+      getLastFocused: async () => {
+        throw new Error('No last focused window');
+      },
+      create: t.mock.fn(async () => {}),
+    },
+  };
+  await openAlertSidebar(api, { windowId: 42, open });
+  assert.deepEqual(api.windows.create.mock.calls[0].arguments, [{ url }]);
+  assert.equal(open.mock.callCount(), 0);
+});

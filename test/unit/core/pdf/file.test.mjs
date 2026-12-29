@@ -89,8 +89,17 @@ test('the title of the file can use any PDF text encoding', async () => {
   assert.equal((await readFixture(pdfWithPage(''))).title, '');
 });
 
+test('encryption names in page content and malformed trailer tokens do not hide text', async () => {
+  const source = pdfWithPage('BT /F1 10 Tf (/Encrypt 9 0 R) Tj ET');
+  const { pages } = await readFixture(`${source}\ntrailer 3\n% trailer << /Encrypt 9 0 R >>\n`);
+  assert.equal(pages[0].text, '/Encrypt 9 0 R');
+});
+
 test('an encrypted file says why it cannot be read', async () => {
-  await assert.rejects(readFixture(pdfWithPage('', { trailer: '/Root 1 0 R /Encrypt 9 0 R' })), /PDF is encrypted/);
+  await assert.rejects(
+    readFixture(pdfWithPage('', { trailer: '/Root 1 0 R /Encrypt 9 0 R' })),
+    /uses encryption that the text reader does not support/,
+  );
 });
 
 test('a stream with a predictor counts as unsupported instead of giving wrong text', async () => {

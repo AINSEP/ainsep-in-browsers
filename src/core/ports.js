@@ -65,6 +65,7 @@
  * @property {(tabId: number, documentId: string, operation: object) => Promise<object>} pageText
  * @property {(url: string, options: { maxBytes: number, accepts: FileKind, signal?: AbortSignal }) => Promise<Uint8Array>} readFile Fetch the file that a tab shows.
  *   Fails for one of the other types. Stops soon after maxBytes, or after startBytes if the start is not accepted.
+ * @property {SubtleCrypto} [pdfCrypto] Browser cryptography for PDFs that accept an empty password.
  * @property {(bytes: Uint8Array) => AsyncIterable<Uint8Array>} inflate Unpack zlib data. Damaged data throws after the part before the damage.
  * @property {(tabId: number, size: { width: number, height: number }) => Promise<{ width: number, height: number }>} resizeWindow
  */

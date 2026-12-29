@@ -174,11 +174,12 @@ test('sharing checks the connection before and after browser access', async (t) 
   assert.deepEqual(lookedUp, [], 'check the connection before looking up the tab');
   await control.call(share.owner, 'browser_request_tab');
   ports.browser.hasAccess = async () => {
+    lookedUp.push('access');
     control.disconnect(share.owner);
     return true;
   };
   await assert.rejects(control.share(share), { message: 'The connection closed.' }, 'recheck after browser access');
-  assert.deepEqual(lookedUp, [tabId], 'verify browser access before the second connection check');
+  assert.deepEqual(lookedUp, [tabId, 'access', tabId], 'read the tab again after checking access');
 });
 
 test('direct tools reach their ports and navigation records only its path', async (t) => {
@@ -240,13 +241,17 @@ test('a non-web or cancelled download never reaches the file port', async (t) =>
 test('a child tab with a committed web URL can share before it finishes loading', async (t) => {
   const { control, ports, call, tab } = await fixture(t);
   const child = { id: tabId + 1, url: origin + '/child', status: 'loading' };
-  const originalTab = ports.browser.tab;
+  const { tab: originalTab, hasAccess } = ports.browser;
   const operations = [];
   Object.assign(ports.browser, {
     async tab(id) {
       if (id !== child.id) return originalTab(id);
       operations.push('lookup');
       return child;
+    },
+    async hasAccess(url) {
+      if (url.href === child.url) operations.push('access');
+      return hasAccess(url);
     },
     async openTab(url, parent) {
       operations.push('open');
@@ -257,7 +262,7 @@ test('a child tab with a committed web URL can share before it finishes loading'
   });
   const opened = await call('browser_tab', { action: 'open', url: child.url });
   assert.deepEqual(opened, { tabId: child.id, openerTabId: tabId, opened: true, shared: true, grouped: false }, 'return the share receipt');
-  assert.deepEqual(operations, ['open', 'lookup', 'lookup'], 'look up the child and recheck access before sharing');
+  assert.deepEqual(operations, ['open', 'lookup', 'lookup', 'access', 'lookup'], 'recheck the child after access');
   const shared = await control.call(owner, 'browser_list_tabs');
   assert.deepEqual(shared.tabs, [{ tabId, url: tab.url }, { tabId: child.id, url: child.url, openerTabId: tabId }], 'share both tabs');
 });

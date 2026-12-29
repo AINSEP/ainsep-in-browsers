@@ -200,11 +200,16 @@ async function restoreBrowserChanges(applied, fs) {
   return failures;
 }
 
+async function applyBrowserChange({ file, after, mode }, fs) {
+  if (after === undefined) await fs.rm(file, { force: true });
+  else await writeFileSafely(file, after, { fs, mode });
+}
+
 async function updateBrowsers(changes, publish, fs) {
   const applied = [];
   try {
     for (const change of changes) {
-      await writeFileSafely(change.file, change.after, { fs, mode: change.mode });
+      await applyBrowserChange(change, fs);
       applied.push(change);
     }
     await publish();
@@ -275,10 +280,13 @@ function keepSharedRuntime(discovery) {
 
 export async function unregisterBrowser(plan, { fs = nodeFs } = {}) {
   await withInstallLock(plan.discovery, async () => {
-    await readRegistration(plan, fs);
-    await fs.rm(plan.manifest, { force: true });
-    await fs.rm(plan.launcher, { force: true });
-    await removeDiscoveryEntry(plan, { fs, keepRuntime: keepSharedRuntime(plan.discovery) });
+    const { manifest, script } = await readRegistration(plan, fs);
+    const changes = [
+      { file: plan.manifest, before: manifest, mode: manifestMode },
+      { file: plan.launcher, before: script, mode: launcherMode },
+    ];
+    const publish = () => removeDiscoveryEntry(plan, { fs, keepRuntime: keepSharedRuntime(plan.discovery) });
+    await updateBrowsers(changes, publish, fs);
   }, { fs });
 }
 

@@ -113,7 +113,11 @@ async function claimOpenTab(context, owner, { tabId, signal = undefined }) {
     signal?.throwIfAborted();
     return { tab, state: held };
   }
-  const unchanged = () => !signal?.aborted && tabs.get(tabId) === held && context.stopEpoch === stopEpoch;
+  const unchanged = () => {
+    if (signal?.aborted || tabs.get(tabId) !== held || context.stopEpoch !== stopEpoch) return false;
+    assertNotTakenOver(context, owner, held);
+    return true;
+  };
   const request = { tabId, origin: url.origin, owner, panel: owner, transfer: Boolean(held) };
   const shared = await share(context, request, unchanged);
   if (!shared) {

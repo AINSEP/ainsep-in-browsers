@@ -258,6 +258,30 @@ test('listen failures propagate and chmod failures close the server', async (t) 
   assert.equal(closeCount, 1, 'a server that listened is closed before the failed start completes');
 });
 
+for (const [side, event] of [
+  ['input', 'close'],
+  ['input', 'end'],
+  ['output', 'close'],
+  ['output', 'finish'],
+]) {
+  test(`the native host closes if it already missed ${side} ${event} during startup`, { timeout: 5000 }, async (t) => {
+    const socket = join(await temporaryDirectory(t), 'bridge.sock');
+    const input = new PassThrough({ autoDestroy: false });
+    const output = new PassThrough({ autoDestroy: false });
+    const stream = side === 'input' ? input : output;
+    const ended = once(stream, event);
+    if (event === 'close') stream.destroy();
+    else stream.end().resume();
+    await ended;
+    const closed = Promise.withResolvers();
+    const host = await startCompanion({ input, output, socket, onClose: closed.resolve });
+    t.after(() => host.close());
+    await closed.promise;
+    assert.equal(output.readableLength, 0, 'no greeting is written to a closed native session');
+    await assert.rejects(stat(socket), { code: 'ENOENT' }, 'shutdown removes the listening socket');
+  });
+}
+
 for (const event of ['input end', 'output error', 'server error']) {
   test(`the host closes once on ${event}`, async (t) => {
     const { server, input, output, closed, host, ready, expectOutputError } = await fixture(t);
