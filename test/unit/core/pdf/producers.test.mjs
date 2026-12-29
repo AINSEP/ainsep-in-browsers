@@ -62,11 +62,11 @@ test('marks the headings that Ghostscript wrote with a font of unnamed pictures'
   assert.deepEqual({ ...second, text: words(second.text) }, { text: '\ufffd The end. 2', problems: ['characters'] });
 });
 
-test('says nothing about scanned pages and refuses an encrypted file', async () => {
+test('identifies scanned pages and refuses an encrypted file', async () => {
   const { pages } = await read('scanned');
   assert.deepEqual(pages, [
-    { text: '', problems: [] },
-    { text: '', problems: [] },
+    { text: '', problems: ['images'] },
+    { text: '', problems: ['images'] },
   ]);
   await assert.rejects(read('encrypted'), /This PDF is encrypted, so its text cannot be read/);
 });

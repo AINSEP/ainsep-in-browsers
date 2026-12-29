@@ -38,7 +38,9 @@ async function readPage(file, { page, resources }) {
   const { work } = file;
   let text = '';
   try {
-    text = joinPieces(await readPieces(file, await pageContent(file, page), resources));
+    const { pieces, images } = await readPieces(file, await pageContent(file, page), resources);
+    text = joinPieces(pieces);
+    if (images && !text && !work.problems.size) work.problems.add('images');
   } catch (error) {
     if (error instanceof PdfLimitError) throw error;
     work.check();

@@ -36,9 +36,11 @@ export function takeText(reader, text) {
   return found;
 }
 
-/** Continues after the data of an image, which is not PDF syntax. */
+/** Skips opaque image data and reports whether the image had an end marker. */
 export function skipImage(reader) {
-  if (!take(reader, 'image')) reader.at = reader.source.length;
+  if (take(reader, 'image')) return true;
+  reader.at = reader.source.length;
+  return false;
 }
 
 /** @returns {any} The next value, or undefined at the end. */
