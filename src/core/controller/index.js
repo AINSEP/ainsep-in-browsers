@@ -42,6 +42,7 @@ export function createController(ports, options = {}) {
     retiringGrants: new Map(),
     newGrantId: options.newGrantId ?? (() => crypto.randomUUID()),
     clients: new Map(),
+    clientApprovals: new Set(),
     requests: new Map(),
     approvals: new Map(),
     approvalWatchers: new Set(),
@@ -100,7 +101,10 @@ function controllerSettings({
 
 function bindController(context) {
   return {
-    connect: connect.bind(null, context),
+    connect(owner, label, { clientApprovals = false } = {}) {
+      if (clientApprovals) context.clientApprovals.add(owner);
+      connect(context, owner, label);
+    },
     agentSessionKey: (owner) => context.sessionKeys.get(owner),
     waitForTask: waitForTask.bind(null, context),
     disconnect: disconnect.bind(null, context),

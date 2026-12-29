@@ -211,6 +211,11 @@ function expireCall(id, bridge) {
   if (call) response(call.client.connection, fitToolReply({ id: call.requestId, ...timeoutReply(call) }));
 }
 
+function nativeSessionStart(owner, request) {
+  const clientApprovals = request.type === 'session' && request.clientApprovals === true;
+  return { type: 'session-start', owner, label: request.label, ...(clientApprovals && { clientApprovals }) };
+}
+
 function bindClients(state, clients, bridge) {
   const { post } = bridge;
 
@@ -249,7 +254,7 @@ function bindClients(state, clients, bridge) {
         const notify = developerEventWriter(connection, (event) => response(connection, event));
         client = { owner: randomUUID(), connection, end, requests: new Map(), notify };
         clients.set(client.owner, client);
-        post({ type: 'session-start', owner: client.owner, label: request.label });
+        post(nativeSessionStart(client.owner, request));
         receiveClientRequest(request, client, bridge);
       },
     });

@@ -274,7 +274,7 @@ test('hovering, scrolling and keys that press nothing ask nothing of a delete bu
   const { document, get, run, snapshot } = domPage(t, '<button id="remove">Delete</button>');
   const point = { x: 1, y: 1 };
   document.elementFromPoint = () => get('remove');
-  const card = JSON.stringify(['Delete', '']);
+  const card = JSON.stringify(['Delete', '', true]);
   assert.deepEqual(run('coordinate-point', { point }), { error: approvalMarker + card });
   assert.deepEqual(run('coordinate-point', { point, approved: [card] }), point);
   assert.deepEqual(run('coordinate-point', { point, passive: true }), point);
@@ -2647,4 +2647,20 @@ test('a sign-in submit is a plain button and a card submit asks first', (t) => {
   const [verify, order] = buttons.map(({ ref }) => run('inspect', { ref, action: 'click' }));
   assert.equal(verify.error, undefined);
   assert.ok(order.error.startsWith(approvalMarker), order.error);
+});
+
+test('grant-access buttons can use client approval while payment and card forms still ask in the sidebar', (t) => {
+  const { run, snapshot } = domPage(
+    t,
+    `<button aria-label="Settings"><span>Grant access</span></button>
+    <button aria-label="Authorize app">Pay now</button>
+    <form><input autocomplete="cc-number"><button type="submit">Delete</button></form>`,
+  );
+  const buttons = snapshot().elements.filter(({ role }) => role === 'button');
+  const approval = ({ ref }) => run('inspect', { ref, action: 'click' }).error;
+  assert.deepEqual(buttons.map(approval), [
+    approvalMarker + JSON.stringify(['Settings', '', true]),
+    approvalMarker + JSON.stringify(['Authorize app', '']),
+    approvalMarker + JSON.stringify(['Delete', origin + '/start']),
+  ]);
 });

@@ -9,6 +9,12 @@ The companion connects the browser's Native Messaging stream to local MCP stdio 
 3. After success, ask the user to add AINSEP in Browsers from the [Chrome Web Store (listing pending)](https://chromewebstore.google.com/) or [Firefox Add-ons (listing pending)](https://addons.mozilla.org/). These are store homepages until there are listing URLs. The installer does not need the browser or extension installed and does not install the extension for the user.
 4. Read discovery again and launch the recorded `node` with `entry`, `mcp`, and the browser/profile arguments as separate arguments. Restart existing MCP processes after an upgrade.
 
+If the MCP client already asks the user to approve tool calls, it can set
+`capabilities.experimental["com.ainsep.tool-approvals"]` to `{"enabled": true}`
+in its MCP `initialize` request. This uses the client's approval for delete and
+grant-access actions. Payment, buy and card form actions still use the AINSEP
+sidebar. Clients without the capability continue to use AINSEP approval cards.
+
 GitHub Releases is the only download source. Use these URL patterns:
 
 - Latest published release → `https://github.com/AINSEP/ainsep-in-browsers/releases/latest/download/ainsep-shared-installer.tar.gz`
@@ -79,9 +85,9 @@ This file is the supported way for host apps and agent plugins to find the compa
 {
   "schema": 1,
   "node": "/absolute/path/to/node",
-  "entry": "/home/alex/.local/share/ainsep/companion/0.7.0/bridge-23/src/companion/ainsep.mjs",
+  "entry": "<installed runtime>/0.7.0/bridge-24/src/companion/ainsep.mjs",
   "version": "0.7.0",
-  "bridgeVersion": 23,
+  "bridgeVersion": 24,
   "browsers": [
     {
       "name": "chrome",

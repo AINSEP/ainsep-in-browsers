@@ -32,7 +32,15 @@ async function verifyPaymentGuards(session, tabId) {
 
 async function run(scenario) {
   const { tabId, page } = await scenario.openFixture('/payment');
-  const session = { ...scenario, page };
+  const mcp = await scenario.openMcp({ experimental: { 'com.ainsep.tool-approvals': { enabled: true } } });
+  const claim = await mcp.call('browser_request_tab', { tabId });
+  assert.equal(claim.shared, true);
+  const session = { ...scenario, mcp, page };
+  const frame = await mainFrame(session, tabId);
+  const ref = elementRef(frame, 'Delete draft');
+  assert.equal((await mcp.call('browser_click', { tabId, ref })).dispatched, true);
+  assert.equal(await page.evaluate("document.querySelector('#draft').textContent"), 'Draft deleted');
+  assert.equal(await session.panel.evaluate("document.querySelector('#reviews').hidden"), true);
   await verifyPaymentGuards(session, tabId);
   const handoff = await session.mcp.call('browser_handoff', { tabId, action: 'request', reason: 'payment' });
   assert.deepEqual(
@@ -50,7 +58,7 @@ async function run(scenario) {
 
 export const manualActionGuard = {
   id: 'manual-action-guard',
-  title: 'Ask before payment actions and request a manual handoff',
+  title: 'Use client approvals for ordinary actions and retain the payment handoff',
   browsers: ['chrome', 'firefox'],
   dpr: [1],
   run,

@@ -46,7 +46,6 @@ function alertApproval(context, { id, label, description, origin }) {
 
 /** Shows a card and resolves with the person's answer. It has no expiry. */
 function ask(context, { owner, tabId, origin, description, signal = undefined }) {
-  if (signal?.aborted || context.paused || context.taskPauses.has(owner)) return Promise.resolve(false);
   const id = context.newId();
   const label = context.clients.get(owner);
   const { promise, resolve } = Promise.withResolvers();
@@ -63,18 +62,27 @@ function ask(context, { owner, tabId, origin, description, signal = undefined })
   return promise;
 }
 
-/** Asks the person to approve what a tool is about to do, and fails the tool when they decline. */
+/** Asks in the sidebar unless the ordinary action is already covered by the client's approval cards. */
 export async function confirmAction(context, request) {
-  if (await ask(context, request)) return;
-  request.signal?.throwIfAborted();
+  const { owner, signal, clientMayApprove } = request;
+  signal?.throwIfAborted();
+  if (!context.paused && !context.taskPauses.has(owner)) {
+    if (clientMayApprove && context.clientApprovals.has(owner)) return;
+    if (await ask(context, request)) return;
+  }
+  signal?.throwIfAborted();
   throw Object.assign(new Error(declinedMessage), { name: 'PageOperationError' });
 }
 
 /** @param {{key: string, owner: string, tabId: number, origin: string, signal?: AbortSignal}} approval */
 function requireApproval(context, approval) {
   const { key, ...request } = approval;
-  const [label, destination] = JSON.parse(key);
-  return confirmAction(context, { ...request, description: label || destination });
+  const [label, destination, ordinaryAction] = JSON.parse(key);
+  return confirmAction(context, {
+    ...request,
+    description: label || destination,
+    clientMayApprove: ordinaryAction === true,
+  });
 }
 
 const approvalKey = (error, approved) => {

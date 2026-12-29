@@ -270,7 +270,7 @@ export const browserTools = {
   browser_fetch: {
     name: 'browser_fetch',
     description:
-      'Send an HTTP request from the shared page with its browser-managed sign-in. The method defaults to GET; set headers and a text body as needed. Relative URLs resolve in the page. A DELETE request, or one that changes something at a payment address, waits for the user’s approval. Returns masked text, JSON or Markdown with HTTP status, or an artifact for binary responses.',
+      'Send an HTTP request from the shared page with its browser-managed sign-in. The method defaults to GET; set headers and a text body as needed. Relative URLs resolve in the page. A request that changes something at a payment address waits for sidebar approval. Other DELETE requests also require sidebar approval unless your MCP client provides its own approvals. Returns masked text, JSON or Markdown with HTTP status, or an artifact for binary responses.',
     inputSchema: body(
       {
         tabId,

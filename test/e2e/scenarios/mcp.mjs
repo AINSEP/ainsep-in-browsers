@@ -30,7 +30,7 @@ function bindMcp(child, wire, { runtime, mcpTimeout }) {
   return { send: rpc.send, notifications, progress };
 }
 
-export async function startMcp(session, { entry, target, profile, version }) {
+export async function startMcp(session, { entry, target, profile, version, capabilities = {} }) {
   const { runtime, packageFiles, socketDir } = session;
   const args = [entry, 'mcp', '--browser', target];
   if (profile) args.push('--profile', profile);
@@ -44,7 +44,7 @@ export async function startMcp(session, { entry, target, profile, version }) {
   const protocolVersion = '2025-11-25';
   const initialized = await send('initialize', {
     protocolVersion,
-    capabilities: {},
+    capabilities,
     clientInfo: { name: 'AINSEP agent scenarios', version: '1' },
   });
   assert.equal(initialized.protocolVersion, protocolVersion, 'Unexpected MCP protocol version.');
