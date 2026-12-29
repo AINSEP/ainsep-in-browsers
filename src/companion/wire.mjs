@@ -2,6 +2,10 @@ import { endianness } from 'node:os';
 import { maxMessageBytes } from '../protocol/tools.js';
 
 const littleEndian = endianness() === 'LE';
+// Native Messaging prefixes each JSON payload with an unsigned 32-bit byte count.
+const nativeHeaderBytes = 4;
+// Local sockets and MCP stdio use a single LF to separate JSON values.
+const lineFeed = 10;
 // A replacement character would silently change valid JSON around a corrupt byte.
 const utf8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 
@@ -9,18 +13,18 @@ export function encodeMessage(message, native = false) {
   const bytes = Buffer.from(JSON.stringify(message));
   if (bytes.length > maxMessageBytes) throw new Error('Ainsep message exceeds the size limit.');
   if (!native) return Buffer.concat([bytes, Buffer.from('\n')]);
-  const header = Buffer.alloc(4);
+  const header = Buffer.alloc(nativeHeaderBytes);
   if (littleEndian) header.writeUInt32LE(bytes.length);
   else header.writeUInt32BE(bytes.length);
   return Buffer.concat([header, bytes]);
 }
 
 function readFrame(pending, native, scanFrom) {
-  if (native && pending.length < 4) return;
-  const offset = native ? 4 : 0;
+  if (native && pending.length < nativeHeaderBytes) return;
+  const offset = native ? nativeHeaderBytes : 0;
   const length = native
     ? (littleEndian ? pending.readUInt32LE() : pending.readUInt32BE())
-    : pending.indexOf(10, scanFrom);
+    : pending.indexOf(lineFeed, scanFrom);
   if (length > maxMessageBytes || length === 0) throw new Error('Invalid Ainsep message length.');
   if (length < 0 || pending.length < length + offset) return;
   const payload = pending.subarray(offset, offset + length);
@@ -74,7 +78,7 @@ export function readMessages(stream, { native = false, onMessage, onError, onPar
       if (consumed) pending = retainRemainder(pending, consumed, length);
       length -= consumed;
       consumed = 0;
-      if (length > maxMessageBytes + 4) throw new Error('Ainsep message exceeds the size limit.');
+      if (length > maxMessageBytes + nativeHeaderBytes) throw new Error('Ainsep message exceeds the size limit.');
     } catch (error) {
       stream.off('data', read);
       onError(error);
