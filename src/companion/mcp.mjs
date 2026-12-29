@@ -337,11 +337,32 @@ function bindToolError(state, send, error) {
   };
 }
 
+function bindMcpStreams(input, output, { close, dispatch, error, state }) {
+  input.on('end', close);
+  input.once('close', close);
+  output.on('error', close);
+  output.once('close', close);
+  readMessages(input, {
+    onError: close,
+    onMessage: (request) => {
+      if (state.stopped) return;
+      dispatch(request).catch(() => {
+        if (!state.stopped && request?.id !== undefined) error(request.id, -32603, 'Ainsep could not process the request.');
+      });
+    },
+  });
+}
+
 /** @param {import('./companion.mjs').CompanionEndpointOptions} [options] */
 export function serveMcp({ input = process.stdin, output = process.stdout, profile, browser = 'chrome',
   socketDirectory, socket = socketPath(profile, socketDirectory, browser) } = {}) {
   const pending = new Map();
-  const state = { initialized: false, stopped: false, structured: false, logLevel: 'debug' };
+  let stopped = false;
+  const state = {
+    initialized: false, structured: false, logLevel: 'debug',
+    // The destroyed flag changes before the close event, while a pending write may resume in between.
+    get stopped() { return stopped || input.destroyed || output.destroyed; },
+  };
   const write = (message) => output.write(encodeMessage({ jsonrpc: '2.0', ...message }));
   const send = (id, result) => write({ id, result });
   const error = (id, code, message) => {
@@ -368,22 +389,12 @@ export function serveMcp({ input = process.stdin, output = process.stdout, profi
   const dispatch = bindDispatch({ routing, pending, state, send, error, toolError, write });
 
   function close() {
-    state.stopped = true;
+    stopped = true;
     input.pause();
     routing.destroy();
     for (const call of pending.keys()) forgetCall(pending, call);
   }
 
-  input.on('end', close);
-  output.on('error', close);
-  readMessages(input, {
-    onError: close,
-    onMessage: (request) => {
-      if (state.stopped) return;
-      dispatch(request).catch(() => {
-        if (!state.stopped && request?.id !== undefined) error(request.id, -32603, 'Ainsep could not process the request.');
-      });
-    },
-  });
+  bindMcpStreams(input, output, { close, dispatch, error, state });
   return { close };
 }

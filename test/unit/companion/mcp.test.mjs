@@ -237,7 +237,7 @@ test('MCP destroys a socket that opens after shutdown and suppresses connection 
   assert.equal(replies.has(2), false, 'connection errors from late input are also silent after shutdown');
 });
 
-for (const event of ['input end', 'output error']) {
+for (const event of ['input end', 'input close', 'output error', 'output close']) {
   test(`MCP shuts down on ${event}`, async (t) => {
     const { input, output, tool, channels, replies, expectOutputError } = fixture(t);
     tool(1);
@@ -246,6 +246,8 @@ for (const event of ['input end', 'output error']) {
     await settle();
     tool(2);
     if (event === 'input end') input.emit('end');
+    else if (event === 'input close') input.destroy();
+    else if (event === 'output close') output.destroy();
     else {
       expectOutputError();
       output.emit('error', new Error('output closed'));

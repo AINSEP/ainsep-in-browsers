@@ -525,6 +525,7 @@ export async function startCompanion({ input = process.stdin, output = process.s
 
   await listen(server, socket, close);
   input.once('end', close);
+  input.once('close', close);
   output.on('error', close);
   output.once('close', close);
   readMessages(input, {

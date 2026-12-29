@@ -114,11 +114,13 @@ test('MCP cancellation, disconnect, and recovery never replay pending writes', a
   const ref = '00000000-0000-4000-8000-000000000000:1';
   tool(3, 'browser_click', { tabId: 7, ref });
   const write = await find(() => messages.find(({ type, name }) => type === 'call' && name === 'browser_click'));
-  await host.close();
+  // A broken native pipe can close without emitting a readable end.
+  host.input.destroy();
   assert.equal(replies.has(2), false);
   const disconnected = (await result(3)).result;
   assert.equal(disconnected.isError, true);
   assert.match(disconnected.content[0].text, /disconnected.*before retrying/i);
+  await host.closed;
   const offline = (await request(4, 'tools/call', { name: 'browser_list_tabs' })).result;
   assert.equal(offline.isError, true);
   assert.match(offline.content[0].text, /connect the local companion/);
