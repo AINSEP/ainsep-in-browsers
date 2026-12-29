@@ -45,7 +45,7 @@ const capabilities = {
       },
       browser_pdf: {
         description:
-          'Save a PDF of the shared page. Firefox brings the tab to the front and opens its save dialog so the user chooses the file. The call waits for the dialog and returns its result.',
+          'Save a PDF of the shared page. Firefox brings the tab to the front and opens its save dialog so the user chooses the file. The call waits for the dialog and returns its status, completion state and MIME type.',
       },
       browser_keyboard: {
         description:

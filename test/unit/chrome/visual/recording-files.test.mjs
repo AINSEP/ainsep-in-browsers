@@ -67,7 +67,7 @@ test('clip export waits for the actual pathname from the same download', async (
     ['prepare'],
   );
   changed({ id: 12, state: 'complete' });
-  assert.deepEqual(await pending, { path, bytes, mimeType });
+  assert.deepEqual(await pending, { path, filename: 'clip.webm', bytes, mimeType, downloadId: 12, complete: true });
   assert.equal(listeners.size, 0);
   assert.equal(downloads.download.mock.calls[0].arguments[0].filename, 'ainsep-recording-recording.gif');
   assert.deepEqual(sendMessage.mock.calls[1].arguments, [

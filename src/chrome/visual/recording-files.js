@@ -1,3 +1,5 @@
+import { downloadFilename } from '../../webext/downloads.js';
+
 const channel = 'ainsep-clip-encoder';
 
 function savedPath(downloads, id, signal) {
@@ -60,7 +62,7 @@ export function createRecordingFiles(api, ensureDocument) {
         const filename = `ainsep-recording-${id}.${mimeType === 'image/gif' ? 'gif' : 'webm'}`;
         const downloadId = await api.downloads.download({ url, filename, conflictAction: 'uniquify', saveAs: false });
         const path = await savedPath(api.downloads, downloadId, signal);
-        return { path, bytes, mimeType };
+        return { path, filename: downloadFilename(path), bytes, mimeType, downloadId, complete: true };
       } finally {
         await send('revoke', id, { url }).catch(() => {});
       }

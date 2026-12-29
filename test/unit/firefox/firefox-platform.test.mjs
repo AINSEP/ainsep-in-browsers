@@ -157,7 +157,14 @@ test('Firefox uses the vendor frame lookup and default export options', async (t
   const { download } = createFirefoxExports(api, { fetcher: async () => response });
   assert.deepEqual(
     await download({ tabId, documentId, origin, url }),
-    { downloadId: 9, path: '/downloads/ainsep-file', filename: 'ainsep-file', bytes: 4 },
+    {
+      downloadId: 9,
+      path: '/downloads/ainsep-file',
+      filename: 'ainsep-file',
+      bytes: 4,
+      mimeType: 'text/plain',
+      complete: true,
+    },
     'a verified top-level document can download a file',
   );
   assert.deepEqual(

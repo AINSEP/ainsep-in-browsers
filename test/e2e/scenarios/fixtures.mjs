@@ -1113,7 +1113,7 @@ function acceptSocket({ headers }, socket) {
 function attachment(response, filename, content) {
   response
     .writeHead(200, {
-      'Content-Type': 'application/octet-stream',
+      'Content-Type': 'text/plain',
       'Content-Disposition': `attachment; filename="${filename}"`,
     })
     .end(content);

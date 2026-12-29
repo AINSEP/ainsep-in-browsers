@@ -777,6 +777,8 @@ test('Firefox file port reports the completed local path and byte count even if 
     path: filename,
     filename: 'ainsep-file (1).txt',
     bytes: payload.length,
+    mimeType: 'text/plain',
+    complete: true,
   });
   await assert.rejects(fetch(blobUrl));
 });

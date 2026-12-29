@@ -68,7 +68,7 @@ test('a page-started download is attributed to the action and reported as a comp
     const result = watch.finish();
     await env.expire(1200);
     env.change(5, 'complete');
-    assert.deepEqual(await result, { download: { downloadId: 5, ...file } }, name);
+    assert.deepEqual(await result, { download: { downloadId: 5, ...file, complete: true } }, name);
     assert.equal(env.timers.size, 0, 'clear the start window and retention after completion');
   }
 });
@@ -192,7 +192,7 @@ test('a clicked destination wins over concurrent origin and timing matches', asy
   }
   const receipts = [originWatch, linkWatch, timingWatch].map((watch) => watch.finish());
   for (const delay of env.delays()) await env.expire(delay);
-  assert.deepEqual(await Promise.all(receipts), [{}, { download: { downloadId: 5, ...file } }, {}]);
+  assert.deepEqual(await Promise.all(receipts), [{}, { download: { downloadId: 5, ...file, complete: true } }, {}]);
   assert.equal(env.downloads.readCompletedFile.mock.callCount(), 1);
 });
 

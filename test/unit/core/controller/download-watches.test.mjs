@@ -49,13 +49,22 @@ test('later waits subscribe before history, deduplicate and preserve pending dow
     assert.equal(startedAt, watch.startedAt);
     assert.equal(listeners.size, 1);
     publish(started(8));
-    return [{ ...started(8), filename: 'report.csv' }];
+    return [{ ...started(8), filename: 'report.csv', mimeType: 'text/csv', bytes: 12, complete: false }];
   });
   assert.deepEqual(await wait(), {
     tabId,
     until,
     conditionMet: true,
-    download: { downloadId: 8, filename: 'report.csv', state: 'in_progress', attribution: 'destination' },
+    download: {
+      downloadId: 8,
+      path: undefined,
+      filename: 'report.csv',
+      mimeType: 'text/csv',
+      bytes: 12,
+      complete: false,
+      state: 'in_progress',
+      attribution: 'destination',
+    },
   });
   assert.deepEqual([...state.downloadIds], [8]);
   assert.equal(listeners.size, 0);
