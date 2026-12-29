@@ -51,8 +51,8 @@ async function readWorld(send, { id, frameId, key }) {
   }
 }
 
-async function readTarget({ send, hold, contexts }, { key, main }) {
-  await hold('Runtime').ready;
+async function readTarget({ send, runtime, contexts }, { key, main }) {
+  await runtime.ready;
   const { frameTree } = await send('Page.getFrameTree');
   const root = frameTree.frame.id;
   for (const { id, auxData } of contexts.isolatedWorlds()) {
@@ -72,19 +72,24 @@ async function readChildren(lease, key) {
   await watch.ready;
   await lease.settleTargets();
   for (const { send, domains } of targets) {
-    const entries = await readTarget(
-      { send, hold: domains.hold, contexts: domains.contextRegistry },
-      { key, main: false },
-    );
-    if (entries) return entries;
+    // The lease releases only the holds it took on the tab, so give back each frame target's hold here.
+    const runtime = domains.hold('Runtime');
+    try {
+      const target = { send, runtime, contexts: domains.contextRegistry };
+      const entries = await readTarget(target, { key, main: false });
+      if (entries) return entries;
+    } finally {
+      // Navigation can end a frame target before this cleanup command reaches it.
+      await runtime.release().catch(() => {});
+    }
   }
 }
 
 async function captureAccessibility(api, { tabId, frameId, signal, key }) {
   const main = frameId === 0;
   return withDebugger(api, { tabId, signal, kind: 'operation' }, async (lease) => {
-    const { send, acquireDomain: hold, contexts } = lease;
-    const entries = await readTarget({ send, hold, contexts }, { key, main });
+    const { send, acquireDomain, contexts } = lease;
+    const entries = await readTarget({ send, runtime: acquireDomain('Runtime'), contexts }, { key, main });
     return entries ?? (main ? undefined : await readChildren(lease, key));
   });
 }

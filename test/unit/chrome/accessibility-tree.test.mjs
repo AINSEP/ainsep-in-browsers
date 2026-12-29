@@ -73,6 +73,9 @@ function fixture({ wanted = 'top', subtree, failure } = {}) {
     },
     'Target.getTargetInfo': () => ({ targetInfo: { targetId } }),
     'Runtime.enable': (_params, child) => contexts(child),
+    'Runtime.disable'(_params, child) {
+      if (child && failure === 'disable') throw new Error('The frame target closed.');
+    },
     'Page.getFrameTree': (_params, child) => ({ frameTree: { frame: { id: child ? 'oop' : 'top' } } }),
     'Accessibility.getFullAXTree'({ frameId }) {
       const [, root, button] = scopes[frameId];
@@ -177,6 +180,16 @@ test('Chrome follows a verified child debugger target for a cross-process frame'
   assert.equal(entries[0].node.role, 'RootWebArea');
   assert.ok(calls.some(([name, params]) => name === 'Accessibility.getFullAXTree' && params.frameId === 'oop'));
   assert.ok(calls.some(([name, params]) => name === 'Target.setAutoAttach' && params.autoAttach === false));
+});
+
+test('Chrome gives back a frame target’s Runtime hold, even when that target has already closed', async () => {
+  for (const failure of [undefined, 'disable']) {
+    const { capture, calls } = fixture({ wanted: 'oop', failure });
+    const { entries } = await capture(6);
+    assert.equal(entries[0].node.role, 'RootWebArea');
+    // One for the frame target and one for the tab.
+    assert.equal(calls.filter(([name]) => name === 'Runtime.disable').length, 2);
+  }
 });
 
 test('Chrome releases its temporary page and debugger state when the document cannot be read', async () => {
