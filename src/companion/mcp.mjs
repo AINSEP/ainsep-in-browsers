@@ -5,7 +5,9 @@ import { fitsMessage, fitToolReply } from '../protocol/replies.js';
 import { developerEvent, loggingLevels, loggingNotification } from '../protocol/developer-events.js';
 import { developerEventWriter } from './developer-events.mjs';
 import { readToolFailure } from '../protocol/errors.js';
-import { ainsepVersion } from '../protocol/tools.js';
+import { ainsepVersion, maxMessageBytes } from '../protocol/tools.js';
+import { defaultPageWaitMs } from '../protocol/limits.js';
+import { waitTime } from '../protocol/tool-schemas.js';
 import { companionTools, platformTools, validatePlatformCall } from '../protocol/capabilities.js';
 import { validateProfileAlias } from '../protocol/profile.js';
 import { discoverBrowsers, mismatchAdvice, mismatchText } from './browser-discovery.mjs';
@@ -238,8 +240,23 @@ function setLoggingLevel(state, level) {
   return true;
 }
 
+// Null means the tool has no separate argument cap. Text still shares the encoded message budget.
+const toolLimits = new Map([
+  ['browser_press', { maxKeys: 1 }],
+  ['browser_type', { text: { maxLength: null } }],
+  ['browser_keyboard', { keys: { maxLength: null }, text: { maxLength: null } }],
+  ['browser_wait', { timeoutMs: { minimum: waitTime.minimum, default: defaultPageWaitMs, maximum: null } }],
+]);
+
+function listedTools(platform) {
+  return platformTools(platform).map((tool) => ({
+    ...tool,
+    _meta: { 'ainsep/limits': { maxMessageBytes, ...toolLimits.get(tool.name) } },
+  }));
+}
+
 function dispatchMethod({ id, method, params }, { routing, pending, state, send, error, toolError, write }) {
-  if (method === 'tools/list') { send(id, { tools: platformTools(routing.current().platform) }); return; }
+  if (method === 'tools/list') { send(id, { tools: listedTools(routing.current().platform) }); return; }
   if (method === 'logging/setLevel') {
     // JSON-RPC uses -32602 for a supported method with invalid parameters.
     if (!setLoggingLevel(state, params?.level)) return error(id, -32602, 'Invalid logging level.');

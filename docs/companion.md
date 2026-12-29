@@ -85,9 +85,9 @@ This file is the supported way for host apps and agent plugins to find the compa
 {
   "schema": 1,
   "node": "/absolute/path/to/node",
-  "entry": "<installed runtime>/0.7.0/bridge-24/src/companion/ainsep.mjs",
+  "entry": "<installed runtime>/0.7.0/bridge-25/src/companion/ainsep.mjs",
   "version": "0.7.0",
-  "bridgeVersion": 24,
+  "bridgeVersion": 25,
   "browsers": [
     {
       "name": "chrome",

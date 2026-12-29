@@ -144,25 +144,28 @@ function framedApi(top, frames) {
     calls,
     scripting: {
       executeScript: async ({ target, args: [operation] }) => {
-        if (target.documentIds) return [{ documentId: 'main', result: top }];
+        const [documentId] = target.documentIds ?? [];
         calls.push(operation);
-        const { reply } = frames.find(({ frameId }) => frameId === target.frameIds[0]);
+        if (documentId === 'main') return [{ documentId, result: top }];
+        const { reply } = frames.find((frame) =>
+          documentId ? frame.documentId === documentId : frame.frameId === target.frameIds[0],
+        );
         if (reply instanceof Error) throw reply;
-        return [{ result: reply }];
+        return [{ documentId, result: reply }];
       },
     },
     webNavigation: {
       getAllFrames: async () => [
         { frameId: 0, parentFrameId: -1 },
-        ...frames.map(({ frameId, parent = 0 }) => ({ frameId, parentFrameId: parent })),
+        ...frames.map(({ frameId, documentId, parent = 0 }) => ({ frameId, documentId, parentFrameId: parent })),
       ],
     },
   };
 }
 
-function maskOf(api) {
+function maskOf(api, maskRefs) {
   const frame = { currentDocument: 'main', currentOrigin: 'https://fixture.test' };
-  return maskCapture(api, { tabId: 1 }, frame)('start');
+  return maskCapture(api, { tabId: 1, maskRefs }, frame)('start');
 }
 
 const page = (rects, frames) => ({ rects, width: 100, height: 80, ...(frames && { frames }) });
@@ -196,7 +199,31 @@ test('a screenshot covers the secrets inside each frame, placed over that frame'
     [20, 0, 8, 8],
   ]);
   assert.equal(mask.frames, undefined);
-  assert.deepEqual(api.calls[0], { kind: 'mask', origin: 'null', inFrame: true });
+  assert.deepEqual(api.calls[1], { kind: 'mask', origin: 'null', inFrame: true });
+});
+
+test('explicit frame masks go to exact documents and unread refs prevent capture', async () => {
+  const top = page([[1, 1, 2, 2]], [owner(0, [10, 20])]);
+  const target = { frameId: 5, documentId: 'shared-child', reply: child(0, [[1, 2, 3, 4]]) };
+  const refs = new Map([
+    ['main', new Set(['main-ref'])],
+    ['shared-child', new Set(['frame-ref'])],
+  ]);
+  const api = framedApi(top, [target]);
+  assert.deepEqual((await maskOf(api, refs)).rects, [
+    [1, 1, 2, 2],
+    [11, 22, 3, 4],
+  ]);
+  assert.deepEqual(
+    api.calls.map(({ maskRefs }) => maskRefs),
+    [['main-ref'], ['frame-ref']],
+  );
+  for (const frame of [
+    { ...target, documentId: 'new-document' },
+    { ...target, reply: { error: 'The reference expired.' } },
+  ]) {
+    await assert.rejects(maskOf(framedApi(top, [frame]), refs), /mask reference.*fresh snapshot/i);
+  }
 });
 
 test('a full page places a frame mask anywhere in the document', async () => {
