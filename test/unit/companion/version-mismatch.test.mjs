@@ -151,7 +151,7 @@ async function companion(t, dir) {
   readMessages(output, {
     native: true,
     onError: assert.fail,
-    onMessage: ({ type }) => (type === 'hello' ? greeted : confirmed).resolve(),
+    onMessage: (message) => (message.type === 'hello' ? greeted : confirmed).resolve(message),
   });
   const closed = Promise.withResolvers();
   const endpoint = await startCompanion({ input, output, socketDirectory: dir, onClose: closed.resolve });
@@ -184,11 +184,16 @@ test('the companion leaves a note for an extension it cannot serve and removes i
 
 test('a note that cannot be written or removed does not stop the companion', async (t) => {
   const dir = await directory(t);
-  await mkdir(`${socketPath('', dir)}.mismatch`);
+  const path = `${socketPath('', dir)}.mismatch`;
+  await mkdir(path);
+  await writeFile(join(path, 'keep'), 'Existing data');
   const first = await companion(t, dir);
   first.ready(older);
   await first.closed;
+  assert.deepEqual(await discoverBrowsers(dir), { browsers: [], mismatched: [] });
   const second = await companion(t, dir);
   second.ready(bridgeVersion);
-  await second.confirmed;
+  assert.deepEqual(await second.confirmed, { type: 'ready-confirmed', version: bridgeVersion });
+  assert.deepEqual(await discoverBrowsers(dir), { browsers: [{ browser: 'chrome', profile: '' }], mismatched: [] });
+  assert.equal(await readFile(join(path, 'keep'), 'utf8'), 'Existing data', 'unwritable note paths are left intact');
 });

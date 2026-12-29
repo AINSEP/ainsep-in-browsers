@@ -62,7 +62,14 @@ test('a scrolled list in an embedded frame runs in that frame, and a background 
   await call('browser_snapshot');
   const { scroll } = await collect({ ref: childRef });
   assert.deepEqual(scroll, { collected: 0, stopped: 'background' });
-  assert.ok(operations.every(([, documentId, { origin }]) => documentId === 'child' && origin === otherOrigin));
+  assert.deepEqual(
+    operations.map(([kind, documentId, { origin }]) => [kind, documentId, origin]),
+    ['collect-start', 'collect-step', 'collect-step', 'collect-step', 'collect-stop'].map((kind) => [
+      kind,
+      'child',
+      otherOrigin,
+    ]),
+  );
 });
 
 test('a long list stops at its time, and the reply holds a part of what the file keeps', async (t) => {

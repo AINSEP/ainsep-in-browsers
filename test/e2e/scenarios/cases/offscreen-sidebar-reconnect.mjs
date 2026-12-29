@@ -1,17 +1,23 @@
+import assert from 'node:assert/strict';
 import { text } from 'node:stream/consumers';
 import { panelRequest } from '../../panel-request.mjs';
 
+const firstPrompt = 'Start the offscreen model request';
+const secondPrompt = 'Send another message after the background stops';
 const initial = 'First fixture reply';
 const restored = 'The reopened connection delivered this reply';
 
 function provider(fixture) {
+  const turns = [];
   fixture.model.handle = async (request, response) => {
     const { messages } = JSON.parse(await text(request));
+    turns.push(messages.filter(({ role }) => role !== 'system').map(({ role, content }) => [role, content]));
     const prompt = messages.at(-1).content;
-    const content = prompt === 'Start the offscreen model request' ? initial : restored;
+    const content = prompt === firstPrompt ? initial : restored;
     response.writeHead(200, { 'Content-Type': 'application/json' });
     response.end(JSON.stringify({ choices: [{ message: { content } }] }));
   };
+  return turns;
 }
 
 async function openChat({ panel, fixture, waitFor }) {
@@ -23,7 +29,7 @@ async function openChat({ panel, fixture, waitFor }) {
     model: 'fixture',
   });
   await panel.evaluate("document.getElementById('chat-tab').click()");
-  await send('start-chat', { prompt: 'Start the offscreen model request' });
+  await send('start-chat', { prompt: firstPrompt });
   await waitFor(
     () =>
       panel.evaluate(`(async () => {
@@ -54,7 +60,7 @@ async function stopBackground(panel, waitFor) {
 
 async function run(context) {
   const { fixture, openPanel, waitFor } = context;
-  provider(fixture);
+  const turns = provider(fixture);
   await openChat(context);
   // Open this sidebar after the offscreen document exists, so a broadcasting receiver would see its port.
   await context.panel.close();
@@ -68,7 +74,7 @@ async function run(context) {
   // Submit through the open sidebar's own port. Opening another port would wake the worker independently.
   await panel.evaluate(`(() => {
     const prompt = document.getElementById('prompt');
-    prompt.value = 'Send another message after the background stops';
+    prompt.value = ${JSON.stringify(secondPrompt)};
     prompt.dispatchEvent(new Event('input', { bubbles: true }));
     document.getElementById('prompt-form').requestSubmit();
   })()`);
@@ -76,6 +82,14 @@ async function run(context) {
     () => panel.evaluate(`document.getElementById('messages').textContent.includes(${JSON.stringify(restored)})`),
     'the same sidebar to reconnect and display the follow-up reply',
   );
+  assert.deepEqual(turns, [
+    [['user', firstPrompt]],
+    [
+      ['user', firstPrompt],
+      ['assistant', initial],
+      ['user', secondPrompt],
+    ],
+  ]);
 }
 
 export const offscreenSidebarReconnect = {
