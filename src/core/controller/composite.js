@@ -6,7 +6,7 @@ import { encodedSize } from '../bounded-text.js';
 import { artifactBytes } from '../file-export.js';
 import { imageFileExtension, presentGenerated, storeGenerated } from './generated-files.js';
 import { actionNames } from './actions.js';
-import { assertNoObservedDialog, documentScope, frameScope } from './scopes.js';
+import { documentScope, frameScope } from './scopes.js';
 import { beforeNavigation } from './page-load.js';
 
 // A modal dialog blocks the renderer until it closes, so bound a field write and its scope check together.
@@ -243,12 +243,12 @@ async function fillField(context, owner, { field, main, refs, signal }) {
 async function fieldScope(context, owner, { main, entry }) {
   const { tabId } = main;
   // A dialog from the previous field can also stall the next document lookup.
-  assertNoObservedDialog(context.dialogs, tabId);
+  checkFormDialog(context.dialogs, tabId);
   await main.check();
   const scope = entry?.embedded
     ? await frameScope(context, owner, { tabId, target: entry, preparedScope: main })
     : main;
-  assertNoObservedDialog(context.dialogs, tabId);
+  checkFormDialog(context.dialogs, tabId);
   return scope;
 }
 
@@ -287,10 +287,18 @@ function stalledWrite() {
   return Object.assign(interruptedWrite(message, { dispatched: 'unknown' }), { failure: toolFailures.timeout });
 }
 
+function formDialogError() {
+  const message = 'A dialog opened during form entry. Check the field before continuing.';
+  return interruptedWrite(message, { requiresDialog: true });
+}
+
+function checkFormDialog(dialogs, tabId) {
+  if (dialogs?.observed(tabId)) throw formDialogError();
+}
+
 function dialogInterruption(opening) {
   return opening.result.then(() => {
-    const message = 'A dialog opened during form entry. Check the field before continuing.';
-    throw interruptedWrite(message, { requiresDialog: true });
+    throw formDialogError();
   });
 }
 

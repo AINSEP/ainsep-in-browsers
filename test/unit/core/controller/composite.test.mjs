@@ -374,6 +374,32 @@ test('a dialog opening during the pre-write scope check stops the form and aband
   assert.equal(browser.fillField.mock.callCount(), 0);
 });
 
+test('a dialog already observed between fields stops the form before the next write', async (t) => {
+  let fields = 0;
+  const dialogs = {
+    observed: () => fields === 2,
+    opening() {
+      fields += 1;
+      return { result: new Promise(() => {}), close() {} };
+    },
+  };
+  const { browser, call } = await controllerFixture(t, { dialogs });
+  browser.fillField = t.mock.fn(async () => ({ dispatched: true, verified: true }));
+  const result = await call('browser_form_fill', {
+    fields: [
+      { label: 'First', value: 'a' },
+      { label: 'Second', value: 'b' },
+      { label: 'Third', value: 'c' },
+    ],
+  });
+  assert.equal(result.requiresDialog, true);
+  assert.deepEqual(
+    result.entries.map(({ dispatched }) => dispatched),
+    [true, false],
+  );
+  assert.equal(browser.fillField.mock.callCount(), 1);
+});
+
 test('typed form failures preserve page recovery details', async (t) => {
   const { browser, call } = await controllerFixture(t);
   browser.fillField = async () => {
