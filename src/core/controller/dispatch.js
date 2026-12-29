@@ -297,7 +297,7 @@ function assertNoHandoff(state) {
 
 async function callOnTab(context, owner, request) {
   const { input } = request;
-  const pending = pendingPopupShare(context, owner, input.tabId);
+  const pending = pendingPopupShare(context, { owner, tabId: input.tabId, signal: request.signal });
   if (pending) {
     await pending;
     request.signal?.throwIfAborted();

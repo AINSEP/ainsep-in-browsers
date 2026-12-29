@@ -1,3 +1,4 @@
+import { untilPageAbort } from '../browser-deadline.js';
 import { safeUrl } from '../urls.js';
 import { noticePopupOpened } from './click-navigation.js';
 import { forgetLoadFailure } from './load-failures.js';
@@ -18,9 +19,9 @@ export function popupOpened(context, { openerTabId, tabId }) {
   }
 }
 
-export function pendingPopupShare({ popupShares }, owner, tabId) {
+export function pendingPopupShare({ popupShares }, { owner, tabId, signal }) {
   const pending = popupShares.get(tabId);
-  return pending?.owner === owner ? pending.ready : undefined;
+  return pending?.owner === owner ? untilPageAbort(pending.ready, signal) : undefined;
 }
 
 export function openerField({ tabOpeners }, { id, openerTabId = tabOpeners.get(id) }) {
@@ -57,7 +58,7 @@ export async function popupAction(context, owner, { input, signal }) {
   }
   const canShare = () => !signal?.aborted && openerIsShared() && state.popups.has(popupTabId);
   if (!state.popups.has(popupTabId)) throw new Error('This popup was not opened by the shared tab.');
-  const pending = pendingPopupShare(context, owner, popupTabId);
+  const pending = pendingPopupShare(context, { owner, tabId: popupTabId, signal });
   if (pending) await pending;
   assertOpener();
   const receipt = await adoptPopup(context, owner, { tabId: popupTabId, canShare, assertOpener });

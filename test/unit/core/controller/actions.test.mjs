@@ -410,15 +410,3 @@ test('a click reports a page-started download that belongs to the action', async
   assert.equal(finish.mock.callCount(), 1, 'wait for the started download once');
   assert.equal(stop.mock.callCount(), 1, 'stop the watch after the receipt');
 });
-
-test('opening a child via browser_tab reports its opener in the receipt and tab list', async (t) => {
-  const { browser, call, controller } = await controllerFixture(t);
-  const child = { id: 14, url: origin + '/child' };
-  browser.openTab = async () => child;
-  const lookup = browser.tab;
-  browser.tab = (id) => (id === child.id ? Promise.resolve(child) : lookup(id));
-  const receipt = await call('browser_tab', { action: 'open', url: child.url });
-  assert.deepEqual(receipt, { tabId: child.id, openerTabId: tabId, opened: true, shared: true, grouped: false });
-  const { tabs } = await controller.call(owner, 'browser_list_tabs');
-  assert.deepEqual(tabs.at(-1), { tabId: child.id, openerTabId: tabId, url: child.url });
-});

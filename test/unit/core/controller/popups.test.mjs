@@ -233,8 +233,8 @@ test('the opener agent can use its pending popup immediately across windows', as
     call('browser_tab', { tabId, action: 'adopt_popup', popupTabId }),
   ];
   cancelled.abort(new Error('Cancelled while the popup opened'));
-  finish();
   await assert.rejects(stopped, /Cancelled while the popup opened/);
+  finish();
   const [attachments, adopted] = await Promise.all(tools);
   assert.deepEqual(attachments, { files: [] });
   assert.deepEqual(adopted, { ...args, openerTabId: tabId, url: popupUrl, shared: true });
