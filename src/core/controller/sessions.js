@@ -436,7 +436,7 @@ export function tabChanged(context, tabId, change) {
   // A provisional blank during a process swap invalidates references. A subsequent read checks the final URL.
   if (change.url && change.url !== 'about:blank') {
     // Hash and pushState changes can update the tab URL without a new document commit.
-    noticeClickNavigation(context.clickNavigations, tabId, change.url);
+    noticeClickNavigation(context.clickNavigations, tabId, { url: change.url, committed: false });
     const url = webUrl(change.url);
     if (!url) {
       release(context, tabId);
@@ -459,7 +459,7 @@ export function frameChanged(context, { tabId, frameId, documentId, url }) {
   if (frameId === 0) {
     state.commitRevision++;
     state.committedUrl = url;
-    noticeClickNavigation(context.clickNavigations, tabId, url);
+    noticeClickNavigation(context.clickNavigations, tabId, { url });
     invalidateDocument(state);
     state.pageAbort.abort(new Error('The page changed.'));
     state.pageAbort = new AbortController();
