@@ -260,7 +260,7 @@ for (const event of ['input end', 'input close', 'output error', 'output close']
   });
 }
 
-test('an MCP tool error uses a JSON-RPC error when its request ID leaves no room for tool content', async (t) => {
+test('an MCP tool error keeps the request ID when only a compact JSON-RPC error fits', async (t) => {
   const { tool, channels, replies } = fixture(t);
   const request = { jsonrpc: '2.0', id: '', method: 'tools/call', params: { name: 'browser_list_tabs' } };
   const id = 'x'.repeat(maxMessageBytes - Buffer.byteLength(JSON.stringify(request)));
@@ -269,12 +269,12 @@ test('an MCP tool error uses a JSON-RPC error when its request ID leaves no room
   channel.emit('connect');
   await settle();
   channel.receive({ id: channel.sent[0].id, error: 'The fixture browser returned this error for its test call.' });
-  for (let turn = 0; turn < 1_000 && !replies.has(null); turn++) await delay(1);
-  assert.deepEqual(replies.get(null)?.error, {
+  await answer(replies, id);
+  assert.deepEqual(replies.get(id)?.error, {
     code: -32603,
-    message: 'The browser result exceeds the companion message size limit.',
+    message: 'Reply too large.',
   });
-  assert.equal(replies.has(id), false);
+  assert.equal(replies.has(null), false);
 });
 
 test('MCP reports an internal dispatch failure only for requests with an ID on a live session', async (t) => {

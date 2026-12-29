@@ -334,8 +334,8 @@ function bindToolError(state, send, error) {
     if (fits(id, result)) return send(id, result);
     const fallback = outcome(replySizeError);
     if (fits(id, fallback)) return send(id, fallback);
-    // A request ID that leaves no room for an MCP tool result gets the JSON-RPC internal error.
-    return error(id, internalErrorCode, replySizeError);
+    // A compact JSON-RPC error leaves more room to echo the client's request ID.
+    return error(id, internalErrorCode, 'Reply too large.');
   };
 }
 
