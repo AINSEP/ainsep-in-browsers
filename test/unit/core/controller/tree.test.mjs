@@ -39,6 +39,7 @@ test('a page tree read registers references and continues with a cursor in the s
     url: root.url,
     title: 'root',
     tree: [{ role: 'text', name: 'root' }],
+    readId: firstId,
     nodeCount: 1,
     nextCursor: `${firstId}:2`,
     frameId: 0,

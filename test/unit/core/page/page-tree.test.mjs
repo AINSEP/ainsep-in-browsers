@@ -65,6 +65,19 @@ function editable(element) {
   Object.defineProperty(element, 'isContentEditable', { value: true });
 }
 
+test('a fresh tree probe starts at the requested earlier page offset', (t) => {
+  const { get, read } = treePage(t, '<button id="first">First</button><button>Second</button>');
+  const { refs } = read();
+  const refresh = { snapshotId: `${readId}-refresh`, incremental: true, offset: 1 };
+  assert.deepEqual(
+    read(refresh).tree.map(({ name }) => name),
+    ['Second'],
+  );
+  get('first').remove();
+  assert.deepEqual(read(refresh).tree, []);
+  assert.deepEqual(read({ ...refresh, ref: refs[0] }), { expired: true });
+});
+
 test('a page tree read reports roles, names, values, states, levels and links with action references', (t) => {
   const { read, get } = treePage(
     t,

@@ -175,6 +175,7 @@ test('both browser profiles publish the same stable tool error codes and retry g
     const { api } = fakeApi(browser);
     assert.deepEqual(createPorts(api).capabilities.toolFailures, {
       staleRef: { code: 'STALE_REF', retryable: true },
+      pageReadExpired: { code: 'PAGE_READ_EXPIRED', retryable: true },
       navigation: { code: 'NAVIGATION_CHANGED', retryable: false },
       noAccess: { code: 'NO_ACCESS', retryable: false },
       timeout: { code: 'TIMEOUT', retryable: false },
@@ -401,6 +402,7 @@ for (const [name, label, buildPorts, toolCount] of [
     const { browser, recording } = buildPorts(api);
     const probes = [
       [browser.runInPage, operateOnDocument, { kind: 'snapshot' }],
+      [browser.runInPage, operateOnDocument, { kind: 'read-tree', incremental: true, offset: 12 }],
       [browser.runInPage, pageMetricsEntry, { kind: 'page-metrics' }],
       [browser.frameGeometry, frameGeometry, { kind: 'measure' }],
       [browser.pageText, pageEntry('read-text'), { kind: 'read-text', origin: 'https://fixture.test', maxChars: 1000 }],
@@ -1047,6 +1049,25 @@ test('expanded batches use each standalone tool schema on both browsers', () => 
     assert.deepEqual(capabilities.validateCall('browser_batch', { steps }), { steps });
     const invalid = [{ name: 'browser_screenshot', arguments: { tabId, format: 'png', quality: 42 } }];
     assert.throws(() => capabilities.validateCall('browser_batch', { steps: invalid }), /PNG does not use/);
+  }
+});
+
+test('both browser profiles accept incremental page reads through the exact-document port', () => {
+  const tabId = 7;
+  const since = '00000000-0000-4000-8000-000000000000';
+  for (const [platform, createPorts] of browsers) {
+    const { capabilities, browser } = createPorts(fakeApi(platform).api);
+    assert.equal(typeof browser.runInPage, 'function');
+    assert.deepEqual(capabilities.validateCall('browser_read_page', { tabId, since }), { tabId, since });
+    assert.throws(
+      () => capabilities.validateCall('browser_read_page', { tabId, since, frameId: 0 }),
+      /only its read ID/,
+    );
+    assert.throws(
+      () => capabilities.validateCall('browser_read_page', { tabId, since, cursor: `${since}:1` }),
+      /only its cursor/,
+    );
+    assert.throws(() => capabilities.validateCall('browser_read_page', { tabId, since: 'unknown' }), /Invalid since/);
   }
 });
 

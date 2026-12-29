@@ -4389,7 +4389,7 @@ export function operateOnDocument(operation) {
 
   function treeStart() {
     const root = operation.ref ? globalThis.__ainsepDocumentNodes?.get(operation.ref)?.el : documentRoot;
-    if (!root?.isConnected) return { error: 'This reference is no longer available. Take a fresh snapshot.' };
+    if (!root?.isConnected) return undefined;
     globalThis.__ainsepDocumentNodes ??= new Map();
     const read = { id: operation.snapshotId, entries: [], nodes: globalThis.__ainsepDocumentNodes,
       filter: operation.filter, maxDepth: operation.depth ?? Infinity };
@@ -4523,8 +4523,14 @@ export function operateOnDocument(operation) {
 
   function readTree() {
     const read = operation.cursor ? treeResume(operation.cursor) : treeStart();
+    if (!read) return missingTreeRoot();
     if (read.error) return read;
-    return treePage(read, operation.cursor?.offset ?? 0);
+    return treePage(read, operation.cursor?.offset ?? operation.offset ?? 0);
+  }
+
+  function missingTreeRoot() {
+    if (operation.incremental) return { expired: true };
+    return { error: 'This reference is no longer available. Take a fresh snapshot.' };
   }
 
   // These elements show no text of their own, or only field values, media and other documents.

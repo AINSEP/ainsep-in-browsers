@@ -1,31 +1,79 @@
-import { staleRefError } from '../../protocol/errors.js';
+import { staleRefError, toolFailures } from '../../protocol/errors.js';
 import { maxMessageBytes } from '../../protocol/tools.js';
 import { encodedSize, fitEncoded } from '../bounded-text.js';
 import { documentScope, frameScope, mapObservationOrigin, observationTargets } from './scopes.js';
+import { diffTree, expiredTreeRead, flattenTree, saveTreeRevision, treeRevision } from './tree-diff.js';
 
 // Allow room for the document and frame URLs alongside the tree, which the companion encodes twice.
 const treeBudget = 160 * 1024;
 // Leave room for the MCP envelope, caller ID, continuation cursor and fixed result fields.
-const metadataBudget = maxMessageBytes - treeBudget - 1024;
+const replyOverhead = 1024;
 // Cursors belong to the references they were read with, and expire when a tab replaces those.
 const treeCursors = new WeakMap();
 
 export async function readPage(context, owner, { input }) {
+  try {
+    return await observeTree(context, owner, input);
+  } catch (error) {
+    if (input.since && error.failure === toolFailures.navigation) throw expiredTreeRead();
+    throw error;
+  }
+}
+
+async function observeTree(context, owner, input) {
   const { browser, tabs, newId } = context;
-  const { tabId } = input;
+  const { tabId, since } = input;
   const main = await documentScope(context, owner, tabId);
   const state = tabs.get(tabId);
-  const plan = await readPlan(browser, { input, main, state });
+  const registry = main.references();
+  const previous = since && treeRevision(registry, { since, main });
+  const plan = previous
+    ? await refreshPlan(browser, main, previous.plan)
+    : await readPlan(browser, { input, main, state });
   const { target } = plan;
   const scope = await treeScope(context, owner, { main, target });
   const id = newId();
-  const { refs, nextOffset, ...read } = await browser.runInPage(tabId, target.documentId, treeOperation({ id, plan }));
-  await scope.check();
+  const { refs, nextOffset, expired, ...read } = await runTreeProbe(browser, scope, { id, plan, since });
+  const chain = await scope.check();
+  if (expired || (since && chain && chain[0].url !== target.url)) throw expiredTreeRead();
   const coordinateSpace = plan.boxes && (await placeBoxes(context, scope, read.tree));
-  for (const ref of refs) state.refs.set(ref, { ...target, stable: true });
+  for (const ref of refs) registry.set(ref, { ...target, stable: true });
   const next = nextTreePage(plan, { id, nextOffset });
-  if (next) keepCursor(state.refs, next);
-  return treeReply({ tabId, read, target }, { next, frames: plan.frames, coordinateSpace });
+  if (next) keepCursor(registry, next);
+  const result = revisionResult(registry, { id, main, plan }, { read, previous });
+  return treeReply({ tabId, read: result, target }, { next, frames: plan.frames, coordinateSpace });
+}
+
+async function runTreeProbe(browser, scope, { id, plan, since }) {
+  try {
+    return await browser.runInPage(scope.tabId, plan.target.documentId, treeOperation({ id, plan, since }));
+  } catch (error) {
+    // A frame can disappear just before injection and the browser may report a generic injection error.
+    if (since) await scope.check();
+    throw error;
+  }
+}
+
+function revisionResult(registry, { id, main, plan }, { read, previous }) {
+  const { tree, ...header } = read;
+  const entries = flattenTree(tree);
+  const { target, ref, filter, depth, boxes, allFrames, frames, cursor, offset } = plan;
+  saveTreeRevision(registry, id, {
+    documentId: main.documentId,
+    href: main.href,
+    plan: {
+      target,
+      ref,
+      filter,
+      depth,
+      boxes,
+      allFrames,
+      listFrames: frames !== undefined,
+      offset: cursor?.offset ?? offset,
+    },
+    entries,
+  });
+  return { ...header, readId: id, ...(previous ? { changes: diffTree(previous.entries, entries) } : { tree }) };
 }
 
 function keepCursor(refs, next) {
@@ -43,7 +91,7 @@ function treeScope(context, owner, { main, target }) {
 }
 
 function nextTreePage(plan, { id, nextOffset }) {
-  const { target, remaining, filter, depth, boxes } = plan;
+  const { target, remaining, filter, depth, boxes, ref, allFrames } = plan;
   if (nextOffset !== undefined) {
     const readId = plan.cursor?.id ?? id;
     return {
@@ -53,12 +101,14 @@ function nextTreePage(plan, { id, nextOffset }) {
       filter,
       depth,
       boxes,
+      ref,
+      allFrames,
       cursor: { id: readId, offset: nextOffset },
     };
   }
   const [next, ...rest] = remaining;
   // A positive offset is required by the cursor format. This token starts a fresh frame read.
-  if (next) return { token: `${id}:1`, target: next, remaining: rest, filter, depth, boxes };
+  if (next) return { token: `${id}:1`, target: next, remaining: rest, filter, depth, boxes, allFrames };
 }
 
 function boxNumber(value) {
@@ -92,31 +142,32 @@ function replyBytes(value) {
 }
 
 function treeReply({ tabId, read, target }, { next, frames, coordinateSpace }) {
+  const reserved = read.changes ? Math.max(treeBudget, replyBytes(read)) : treeBudget;
   return {
     tabId,
     untrustedPageContent: true,
     ...read,
     ...(next && { nextCursor: next.token }),
-    ...treeMetadata(target.url, frames),
+    ...treeMetadata(target.url, { frames, budget: maxMessageBytes - reserved - replyOverhead }),
     ...(coordinateSpace && { coordinateSpace }),
     frameId: target.frameId,
   };
 }
 
-function treeMetadata(url, frames) {
+function treeMetadata(url, { frames, budget }) {
   /** @type {{url: string, frames?: {frameId: number, url: string}[], truncated?: boolean}} */
   const header = { url, ...(frames && { frames: [] }) };
-  if (replyBytes(header) > metadataBudget) {
+  if (replyBytes(header) > budget) {
     // The escaped text copy can take up to twice the size of the first encoding.
-    header.url = fitEncoded(url, Math.floor(metadataBudget / 3)).text;
+    header.url = fitEncoded(url, Math.floor(budget / 3)).text;
     header.truncated = true;
   }
-  if (frames) addFrameMetadata(header, frames);
+  if (frames) addFrameMetadata(header, frames, budget);
   return header;
 }
 
-function addFrameMetadata(header, frames) {
-  let remaining = metadataBudget - replyBytes(header);
+function addFrameMetadata(header, frames, budget) {
+  let remaining = budget - replyBytes(header);
   for (const frame of frames) {
     // Each array separator appears in both JSON copies.
     remaining -= replyBytes(frame) + 2;
@@ -133,17 +184,32 @@ async function readPlan(browser, { input, main, state }) {
   const targets = await observationTargets(browser, main);
   const { ref, frameId, filter = 'all', depth, includeBoxes } = input;
   const target = locateTreeTarget(targets, { state, ref, frameId });
-  const wholePage = ref === undefined && frameId === undefined;
-  const remaining = wholePage ? targets.slice(1) : [];
+  const allFrames = ref === undefined && frameId === undefined;
+  const remaining = allFrames ? targets.slice(1) : [];
   return {
     target,
     ref,
     filter,
     depth,
     boxes: includeBoxes === true,
+    allFrames,
     remaining,
-    ...(wholePage && { frames: remaining.map(({ frameId, url }) => ({ frameId, url })) }),
+    ...(allFrames && { frames: frameMetadata(remaining) }),
   };
+}
+
+function frameMetadata(frames) {
+  return frames.map(({ frameId, url }) => ({ frameId, url }));
+}
+
+async function refreshPlan(browser, main, saved) {
+  const targets = await observationTargets(browser, main);
+  const index = targets.findIndex(
+    ({ documentId, url }) => documentId === saved.target.documentId && url === saved.target.url,
+  );
+  if (index < 0) throw expiredTreeRead();
+  const remaining = saved.allFrames ? targets.slice(index + 1) : [];
+  return { ...saved, target: targets[index], remaining, ...(saved.listFrames && { frames: frameMetadata(remaining) }) };
 }
 
 function cursorPlan(state, cursor) {
@@ -167,7 +233,7 @@ function locateTreeTarget(targets, { state, ref, frameId }) {
   return target;
 }
 
-function treeOperation({ id, plan }) {
+function treeOperation({ id, plan, since }) {
   return {
     kind: 'read-tree',
     budget: treeBudget,
@@ -178,5 +244,6 @@ function treeOperation({ id, plan }) {
     ...(plan.boxes && { boxes: true }),
     ...(plan.ref && { ref: plan.ref }),
     ...(plan.cursor && { cursor: plan.cursor }),
+    ...(since && { incremental: true, offset: plan.offset }),
   };
 }
