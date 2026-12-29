@@ -1,6 +1,7 @@
 import { BrowserToolError, toolFailures } from '../../protocol/errors.js';
 import { withBrowserDeadline } from '../browser-deadline.js';
 import { encodedSize } from '../bounded-text.js';
+import { activeFrame } from '../scoped-document.js';
 import { safeUrl } from '../urls.js';
 import { childTarget } from './scopes.js';
 import { getShared } from './sessions.js';
@@ -72,8 +73,15 @@ async function readFrames(context, batch, { tabId, read, identity }) {
   assertSnapshotCurrent(context.tabs, tabId, identity);
   const children = head.length ? others : batch;
   const tail = await Promise.all(children.map((entry) => readSnapshotChild(context, entry, outline)));
+  const active = await context.browser.frames(tabId);
   assertSnapshotCurrent(context.tabs, tabId, identity);
-  return [...head, ...tail];
+  return [
+    ...head,
+    ...tail.map((page, index) => {
+      const { frameId, documentId } = children[index].frame;
+      return activeFrame(active, frameId)?.documentId === documentId ? page : undefined;
+    }),
+  ];
 }
 
 async function readSnapshotChild({ browser, setTimer, clearTimer }, entry, outline) {
