@@ -207,6 +207,11 @@ async function withReportedIcon({ iconWatchers }, tabId, run) {
   }
 }
 
+// An access answer is stale only if the origin moved past the checked address. A move the tab read saw is covered.
+function movedPastCheck({ origin }, previousOrigin, checked) {
+  return origin !== previousOrigin && checked?.origin !== origin;
+}
+
 async function resolveGrant(context, owner, { tabId, allowBlank = false, latest }) {
   const { tabs, browser } = context;
   const state = requireSharedTab(context, owner, tabId);
@@ -214,8 +219,7 @@ async function resolveGrant(context, owner, { tabId, allowBlank = false, latest 
   const { tab, url, provisional } = await readSharedTab(context, tabId, { state, allowBlank });
   const accessUrl = provisional ? new URL(state.origin) : url;
   const allowed = accessUrl && (await browser.hasAccess(accessUrl));
-  // The answer is stale only if the origin moved past the checked page. A move the tab read already saw is covered.
-  if (state.origin !== previousOrigin && accessUrl?.origin !== state.origin)
+  if (movedPastCheck(state, previousOrigin, accessUrl))
     throw new BrowserToolError('The page is still changing. Try again once it loads.', toolFailures.navigation);
   if (!allowed) {
     releaseIfCurrent(context, tabId, state);
