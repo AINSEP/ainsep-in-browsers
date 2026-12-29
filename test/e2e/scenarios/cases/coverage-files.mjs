@@ -74,6 +74,24 @@ async function checkPdf({ browser, mcp, scratch }, tabId) {
   });
 }
 
+async function readUpload(page) {
+  return page.evaluate(`(async () => {
+    const [file] = document.querySelector('input[type=file]').files;
+    return { name: file.name, mimeType: file.type, text: await file.text() };
+  })()`);
+}
+
+async function checkLocalUpload(session, { tabId, page }) {
+  const name = 'local-fixture.txt';
+  const path = join(session.scratch, name);
+  await writeFile(path, downloadContent);
+  const ref = elementRef(await mainFrame(session, tabId), 'Fixture upload');
+  const args = { tabId, ref, paths: [path] };
+  await assertOutcome(session.mcp, { name: 'browser_upload', args }, async () => {
+    assert.deepEqual(await readUpload(page), { name, mimeType: 'text/plain', text: downloadContent });
+  });
+}
+
 async function checkAttachment(session, { tabId, page }) {
   const { mcp, panel, fixture } = session;
   const name = 'attached-fixture.txt';
@@ -96,11 +114,7 @@ async function checkAttachment(session, { tabId, page }) {
   });
   const ref = elementRef(await mainFrame(session, tabId), 'Fixture upload');
   await assertOutcome(mcp, { name: 'browser_upload', args: { tabId, ref, fileIds: [files[0].id] } }, async () => {
-    const value = await page.evaluate(`(async () => {
-      const [file] = document.querySelector('input[type=file]').files;
-      return { name: file.name, text: await file.text() };
-    })()`);
-    assert.deepEqual(value, { name, text: downloadContent });
+    assert.deepEqual(await readUpload(page), { name, mimeType, text: downloadContent });
   });
 }
 
@@ -125,11 +139,7 @@ async function checkArtifact(session, { tabId, page, url }) {
   });
   const ref = elementRef(await mainFrame(session, tabId), 'Fixture upload');
   await assertOutcome(mcp, { name: 'browser_upload', args: { tabId, ref, fileIds: [saved.fileId] } }, async () => {
-    const value = await page.evaluate(`(async () => {
-      const [file] = document.querySelector('input[type=file]').files;
-      return { name: file.name, text: await file.text() };
-    })()`);
-    assert.deepEqual(value, { name: saved.filename, text: downloadContent });
+    assert.deepEqual(await readUpload(page), { name: saved.filename, mimeType: 'text/plain', text: downloadContent });
   });
 }
 
@@ -230,6 +240,7 @@ export const coverageFiles = {
   pdfPicker: true,
   async run(session) {
     const tab = await session.openFixture('/tool-input');
+    await checkLocalUpload(session, tab);
     await checkAttachment(session, tab);
     await checkChooserUpload(session, tab);
     await checkFileDrop(session, tab);
