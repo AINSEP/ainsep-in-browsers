@@ -29,10 +29,10 @@ test('a click watch catches only web commits for that tab and finishes the click
   );
   const pending = clickReceipt(original, navigation);
   assert.equal(context.setTimer.mock.calls[0].arguments[1], 500, 'wait briefly after dispatch for the commit');
-  noticeClickNavigation(context.clickNavigations, 6, 'https://fixture.test/other-tab');
-  noticeClickNavigation(context.clickNavigations, 5, 'chrome://newtab/');
+  noticeClickNavigation(context.clickNavigations, 6, { url: 'https://fixture.test/other-tab' });
+  noticeClickNavigation(context.clickNavigations, 5, { url: 'chrome://newtab/' });
   assert.equal(context.clickNavigations.size, 1);
-  noticeClickNavigation(context.clickNavigations, 5, 'https://fixture.test/new');
+  noticeClickNavigation(context.clickNavigations, 5, { url: 'https://fixture.test/new' });
   assert.deepEqual(await pending, {
     dispatched: true,
     observed: 'Navigation committed after the action.',
@@ -42,7 +42,7 @@ test('a click watch catches only web commits for that tab and finishes the click
   assert.equal(context.clickNavigations.size, 0);
   assert.deepEqual(
     await navigation.wait(),
-    { url: 'https://fixture.test/new' },
+    { url: 'https://fixture.test/new', committed: true },
     'a finished watch does not start another timer',
   );
   const replacement = watchClickNavigation(context, click);
@@ -50,7 +50,7 @@ test('a click watch catches only web commits for that tab and finishes the click
   navigation.close();
   assert.equal(context.clearTimer.mock.callCount(), 1, 'closing twice does not clear the new watcher timer');
   assert.deepEqual(context.clearTimer.mock.calls[0].arguments, [1]);
-  noticeClickNavigation(context.clickNavigations, 5, 'https://fixture.test/later');
+  noticeClickNavigation(context.clickNavigations, 5, { url: 'https://fixture.test/later' });
   assert.deepEqual(await nextReceipt, {
     dispatched: true,
     observed: 'Navigation committed after the action.',

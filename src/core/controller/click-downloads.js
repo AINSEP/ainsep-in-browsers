@@ -61,11 +61,8 @@ export async function clickOutcome(result, { navigation, download }) {
     result = { ...result, downloadWatchId: download.id };
   }
   if (!download || result.requiresDialog || result.dispatched === false) return clickReceipt(result, navigation);
-  const afterClick = clickReceipt(result, navigation).then((receipt) => {
-    // The clicked document is gone after a navigation, so it can start nothing more.
-    if (receipt.navigated) download.stop();
-    return receipt;
-  });
+  // Once another document commits, the clicked document can start nothing more.
+  const afterClick = clickReceipt(result, navigation, () => download.stop());
   const [receipt, started] = await Promise.all([afterClick, download.finish()]);
   return { ...receipt, ...started };
 }

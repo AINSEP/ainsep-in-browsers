@@ -76,10 +76,35 @@ test('activating a control watches navigation and downloads, and stop ends both'
 test('a navigation ends the download wait', async (t) => {
   const download = watcher(t);
   download.finish = () => download.stopped.then(() => ({}));
-  const navigation = { wait: async () => ({ url: origin + '/next' }) };
+  const navigation = { wait: async () => ({ url: origin + '/next', committed: true }) };
   const receipt = await clickOutcome({ dispatched: true }, { navigation, download });
   assert.equal(receipt.navigated, true);
   assert.equal(download.stop.mock.callCount(), 1);
+});
+
+test('a same-document URL change keeps observing a download started by the click', async (t) => {
+  const started = Promise.withResolvers();
+  const stop = t.mock.fn(() => started.resolve({}));
+  const files = { watchStartedDownload: () => ({ finish: () => started.promise, stop }) };
+  const { browser, call, controller, finishReceipt, tab } = await controllerFixture(t, { files });
+  const run = browser.runInPage;
+  browser.runInPage = async (id, documentId, operation) => {
+    if (operation.kind === 'inspect') return { role: 'link', label: 'Download', signature: 'link' };
+    if (operation.kind === 'act') {
+      tab.url += '#download';
+      controller.tabChanged(tabId, { url: tab.url });
+      return { dispatched: true };
+    }
+    return run(id, documentId, operation);
+  };
+  await call('browser_snapshot');
+  const clicking = call('browser_click', { ref });
+  await finishReceipt();
+  started.resolve({ download: { downloadId: 5 } });
+  const receipt = await clicking;
+  assert.deepEqual(receipt.download, { downloadId: 5 });
+  assert.equal(receipt.navigated, true);
+  assert.equal(receipt.observed, 'The tab URL changed after the action.');
 });
 
 test('an open dialog or an undelivered click does not wait for a download', async (t) => {

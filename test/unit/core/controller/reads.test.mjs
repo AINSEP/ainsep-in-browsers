@@ -36,6 +36,35 @@ test('snapshot skips revoked and detached frames', async (t) => {
   assert.equal(revoked.nextCursor, undefined, 'a whole outline needs no cursor');
 });
 
+test('snapshot skips child documents that navigated or detached while reads were pending', async (t) => {
+  const { browser, controller, state, root, child, call } = await controllerFixture(t);
+  state.frames.push({ ...child, frameId: child.frameId + 1, documentId: 'detached' });
+  const entered = Promise.withResolvers();
+  const answer = Promise.withResolvers();
+  const run = browser.runInPage;
+  browser.runInPage = async (id, documentId, operation) => {
+    const result = await run(id, documentId, operation);
+    if (documentId === child.documentId) {
+      entered.resolve();
+      await answer.promise;
+    }
+    return result;
+  };
+  const reading = call('browser_snapshot');
+  await entered.promise;
+  const next = { ...child, documentId: 'replacement' };
+  state.frames = [root, next];
+  controller.frameChanged({ tabId, ...next });
+  answer.resolve();
+  const result = await reading;
+  assert.deepEqual(
+    result.frames.map(({ frameId }) => frameId),
+    [root.frameId],
+  );
+  assert.equal(result.skippedFrames, 2);
+  await assert.rejects(call('browser_element', { ref: childRef }), /Stale or unknown/);
+});
+
 test('snapshot continues a long outline with its cursor', async (t) => {
   const { browser, state, root, child, call } = await controllerFixture(t);
   state.frames = [root, child];

@@ -190,6 +190,33 @@ test('Stop during a return leaves the tabs released', async (t) => {
   assert.deepEqual(await listed(second), []);
 });
 
+test('a user take-over during session takeback leaves the tab in handoff', async (t) => {
+  const { browser, controller, connect, listed } = await sessionsFixture(t);
+  const { sessionKey } = await connect(agent)('browser_request_tab', { tabId: 20 });
+  controller.disconnect(agent);
+  const peer = connect('agent:peer', 'Peer');
+  await peer('browser_request_tab', { tabId: 20 });
+  const next = connect('agent:next');
+  const entered = Promise.withResolvers();
+  const permission = Promise.withResolvers();
+  const access = browser.hasAccess;
+  browser.hasAccess = () => {
+    browser.hasAccess = access;
+    entered.resolve();
+    return permission.promise;
+  };
+  const restoring = next('browser_request_tab', { sessionKey });
+  await entered.promise;
+  await controller.takeOver(20);
+  permission.resolve(true);
+
+  const { tabs } = await restoring;
+  assert.equal(tabs[0].shared, false);
+  assert.match(tabs[0].error, /The user took over that tab from Peer/);
+  assert.deepEqual(await listed(peer), [20]);
+  assert.equal((await peer('browser_handoff', { tabId: 20, action: 'status' })).status, 'waiting_for_user');
+});
+
 test('only the most recent ended sessions are remembered', async (t) => {
   const { controller, connect } = await sessionsFixture(t);
   const keys = [];
