@@ -113,6 +113,17 @@ test('a permission result from the previous page does not release the current sh
   assert.deepEqual(await call('browser_list_attachments'), { files: [] });
 });
 
+test('a navigation that the tab read already reports does not fail the call', async (t) => {
+  const { browser, tab, call, controller } = await controllerFixture(t);
+  browser.tab = async () => {
+    tab.url = 'https://other.test/arrived';
+    controller.tabChanged(tabId, { url: tab.url });
+    return { ...tab };
+  };
+  browser.hasAccess = async () => true;
+  assert.deepEqual(await call('browser_list_attachments'), { files: [] });
+});
+
 test('a stale access denial leaves the replacement tab grant active', async (t) => {
   const { browser, share, call, panel } = await controllerFixture(t);
   const entered = Promise.withResolvers();

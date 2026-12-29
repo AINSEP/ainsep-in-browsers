@@ -214,7 +214,8 @@ async function resolveGrant(context, owner, { tabId, allowBlank = false, latest 
   const { tab, url, provisional } = await readSharedTab(context, tabId, { state, allowBlank });
   const accessUrl = provisional ? new URL(state.origin) : url;
   const allowed = accessUrl && (await browser.hasAccess(accessUrl));
-  if (state.origin !== previousOrigin)
+  // The answer is stale only if the origin moved past the checked page. A move the tab read already saw is covered.
+  if (state.origin !== previousOrigin && accessUrl?.origin !== state.origin)
     throw new BrowserToolError('The page is still changing. Try again once it loads.', toolFailures.navigation);
   if (!allowed) {
     releaseIfCurrent(context, tabId, state);
