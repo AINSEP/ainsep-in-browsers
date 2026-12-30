@@ -62,7 +62,6 @@ const sharedAdditions = [
   'core/har.js',
   // Added for frames without a web address of their own.
   'core/frame-site.js',
-  'core/page/console-hook.js',
   'core/page/evaluate.js',
   // Added for large uploads, which reach the page in pieces.
   'core/page/file-pieces.js',
@@ -227,8 +226,7 @@ const sharedAdditions = [
   'webext/load-failures.js',
   'webext/ports.js',
   'webext/tab-groups.js',
-  // Added for Firefox screenshots and synthetic input: the page input function and the code both browsers share.
-  'core/page/synthetic-input.js',
+  // Added for Firefox screenshots and synthetic input: the code both browsers share.
   'webext/capture.js',
   'webext/held-press.js',
   'webext/key-presses.js',
@@ -313,6 +311,9 @@ const firefoxChanges = {
     // Firefox screenshots and synthetic pointer and keyboard input.
     'platform/capture.js',
     'platform/interactions.js',
+    // Page functions that only the Firefox adapters import.
+    'core/page/console-hook.js',
+    'core/page/synthetic-input.js',
   ],
   removals: new Set([
     'lib/capture.js',
@@ -389,7 +390,9 @@ export function expectedArchiveFiles(name, files) {
   if (name.endsWith('-agent-plugin.zip')) return [...files, ...agentPluginAdditions].sort();
   if (!name.endsWith('-portable.zip')) return files;
   const prefixes = { chrome: 'apps/chrome-extension/', firefox: 'apps/firefox-extension/' };
+  // The capability audit stays in the repository; the shipped README links to it there.
   const other = files
+    .filter((file) => file !== 'docs/parity.md')
     .filter((file) => !Object.values(prefixes).some((prefix) => file.startsWith(prefix)))
     .map((file) => portableMoves.get(file) ?? file);
   const extensionDocs = new Set(['README.md', 'package.json']);

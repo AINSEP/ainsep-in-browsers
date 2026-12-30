@@ -111,7 +111,7 @@ The sidebar follows the system appearance and browser language by default. Chang
 
 Common browser tool errors include a stable `code` and a `retryable` flag in MCP `structuredContent`, alongside the existing text. Refresh the ref for `STALE_REF`, start a new tree read for `PAGE_READ_EXPIRED`, inspect the page for `NAVIGATION_CHANGED` or `TIMEOUT`, restore sharing for `NO_ACCESS`, select another tab for `TAB_CLOSED`, and correct the expression for `INVALID_PATTERN`. Batch and form receipts with a classified failure carry the same metadata in `errorDetails`.
 
-The browser smokes use local fixtures and local MCP clients. The Chrome smoke also exercises the background chat path with a mock model. [Extension tools](docs/extension.md) · [Capability audit](docs/parity.md)
+The browser smokes use local fixtures and local MCP clients. The Chrome smoke also exercises the background chat path with a mock model. [Extension tools](docs/extension.md) · [Capability audit](https://github.com/AINSEP/ainsep-in-browsers/blob/main/docs/parity.md)
 
 The MCP `tools/list` catalogue publishes each tool’s `inputSchema` and `_meta["ainsep/limits"]`. The message limit is for the whole encoded request, so the available text length depends on the other arguments and JSON encoding. A `null` argument maximum means the tool has no separate cap. `browser_wait` defaults to 4,000 milliseconds.
 

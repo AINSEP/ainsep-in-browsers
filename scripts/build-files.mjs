@@ -16,6 +16,11 @@ const assets = new Set([
   '.wasm',
 ]);
 const sharedLayers = ['core', 'protocol', 'webext'];
+// Only the Firefox adapters import these page functions. Chrome uses its debugger for input and console logs.
+const unusedShared = {
+  chrome: new Set(['core/page/console-hook.js', 'core/page/synthetic-input.js']),
+  firefox: new Set(),
+};
 const extensionOmissions = new Set([
   'companion',
   'manifest.json',
@@ -33,7 +38,8 @@ export function packageFile(file, browser) {
 }
 
 function browserFiles(files, browser) {
-  return files.filter((file) => [...sharedLayers, browser].includes(file.split('/', 1)[0]));
+  const layers = [...sharedLayers, browser];
+  return files.filter((file) => layers.includes(file.split('/', 1)[0]) && !unusedShared[browser].has(file));
 }
 
 export const epoch = new Date('2000-01-01T00:00:00Z');
