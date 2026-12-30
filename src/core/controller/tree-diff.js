@@ -2,6 +2,8 @@ import { BrowserToolError, toolFailures } from '../../protocol/errors.js';
 
 // A reply can hold a full page of nodes. Match the page probe's retained-read count.
 const retainedReads = 16;
+// Above this many pairs of equal rows, matching every pair takes noticeably long, so the edit search takes over.
+const maxRowPairs = 2_000_000;
 const revisions = new WeakMap();
 
 export function expiredTreeRead() {
@@ -32,37 +34,44 @@ export function flattenTree(tree, depth = 0, entries = []) {
   return entries;
 }
 
-function treeIdentity({ node }) {
-  // References keep changed control names aligned. Other nodes align in order by role and name.
-  return node.ref ?? JSON.stringify([node.role, node.name, node.continued]);
+// Equal rows get equal numbers, which are cheap to compare.
+function numberRows(before, after) {
+  const numbers = new Map();
+  const number = (entry) => {
+    const row = JSON.stringify(entry);
+    if (!numbers.has(row)) numbers.set(row, numbers.size);
+    return numbers.get(row);
+  };
+  return [before.map(number), after.map(number)];
 }
 
-function nodePositions(entries) {
+// Each row's before positions, last first, so that one after row cannot match twice in an increasing sequence.
+function rowPositions(numbers) {
   const positions = new Map();
-  for (let index = entries.length - 1; index >= 0; index--) {
-    const key = treeIdentity(entries[index]);
-    const matches = positions.get(key) ?? [];
+  for (let index = numbers.length - 1; index >= 0; index--) {
+    const matches = positions.get(numbers[index]) ?? [];
     matches.push(index);
-    positions.set(key, matches);
+    positions.set(numbers[index], matches);
   }
   return positions;
 }
 
-function orderedMatches(before, after) {
-  const positions = nodePositions(before);
+// The longest increasing run through every pair of equal rows. It stays fast while few rows look alike, however far
+// rows moved. Pairing look-alike rows by occurrence instead would report unchanged rows as changes.
+function pairedMatches(positions, after) {
   const tails = [];
-  for (const [at, entry] of after.entries()) {
-    const from = positions.get(treeIdentity(entry))?.pop();
-    if (from === undefined) continue;
-    const rank = matchRank(tails, from);
-    tails[rank] = { at, from, previous: tails[rank - 1] };
+  for (const [at, number] of after.entries()) {
+    for (const from of positions.get(number) ?? []) {
+      const rank = matchRank(tails, from);
+      tails[rank] = { at, from, previous: tails[rank - 1] };
+    }
   }
-  const ordered = [];
-  for (let match = tails.at(-1); match; match = match.previous) ordered.push(match);
-  return ordered.reverse();
+  const matches = [];
+  for (let match = tails.at(-1); match; match = match.previous) matches.push(match);
+  return matches.reverse();
 }
 
-// Keep the longest sequence that is still in order. Inserting a node at the front can keep every old node.
+// Where this position extends an increasing run.
 function matchRank(tails, from) {
   let lower = 0;
   let upper = tails.length;
@@ -74,27 +83,68 @@ function matchRank(tails, from) {
   return lower;
 }
 
-function spliceTree(changes, { index, deleteCount, nodes }) {
-  if (!deleteCount && !nodes.length) return;
-  const last = changes.at(-1);
-  if (last && last.index + last.nodes.length === index) {
-    last.deleteCount += deleteCount;
-    last.nodes.push(...nodes);
-  } else {
-    changes.push({ index, deleteCount, nodes });
+// A row that only one read has cannot be unchanged, so the search leaves it out.
+function sharedRows(numbers, others) {
+  const known = new Set(others);
+  return numbers.flatMap((number, index) => (known.has(number) ? [{ number, index }] : []));
+}
+
+// A path holds x, the before rows it has passed, and the runs of equal rows it kept. Its diagonal is x minus the
+// after rows it has passed. Start from the neighbor that is further ahead, adding one inserted or deleted row.
+function editStep(paths, diagonal, edits) {
+  const below = paths.get(diagonal - 1);
+  const above = paths.get(diagonal + 1);
+  if (diagonal === -edits || (diagonal !== edits && below.x < above.x)) return above;
+  return { x: below.x + 1, kept: below.kept };
+}
+
+function followEqualRows({ x, kept }, diagonal, { before, after }) {
+  let end = x;
+  while (end < before.length && before[end].number === after[end - diagonal]?.number) end++;
+  return { x: end, kept: end > x ? { start: x, end, diagonal, previous: kept } : kept };
+}
+
+// Myers' shortest edit search finds the same longest run. Its time grows with the number of rows times the number of
+// changes, however alike the rows are, where pairing every equal row would be quadratic in a long list.
+function keptRuns(rows) {
+  const paths = new Map([[1, { x: 0 }]]);
+  for (let edits = 0; ; edits++) {
+    for (let diagonal = -edits; diagonal <= edits; diagonal += 2) {
+      const path = followEqualRows(editStep(paths, diagonal, edits), diagonal, rows);
+      if (path.x >= rows.before.length && path.x - diagonal >= rows.after.length) return path.kept;
+      paths.set(diagonal, path);
+    }
   }
 }
 
-export function diffTree(before, after) {
+function searchedMatches(first, second) {
+  const rows = { before: sharedRows(first, second), after: sharedRows(second, first) };
+  const matches = [];
+  for (let run = keptRuns(rows); run; run = run.previous) {
+    for (let x = run.end - 1; x >= run.start; x--) {
+      matches.push({ from: rows.before[x].index, at: rows.after[x - run.diagonal].index });
+    }
+  }
+  return matches.reverse();
+}
+
+function orderedMatches(before, after, pairLimit) {
+  const [first, second] = numberRows(before, after);
+  const positions = rowPositions(first);
+  const pairs = second.reduce((total, number) => total + (positions.get(number)?.length ?? 0), 0);
+  return pairs > pairLimit ? searchedMatches(first, second) : pairedMatches(positions, second);
+}
+
+function spliceTree(changes, { index, deleteCount, nodes }) {
+  if (deleteCount || nodes.length) changes.push({ index, deleteCount, nodes });
+}
+
+export function diffTree(before, after, { pairLimit = maxRowPairs } = {}) {
   const changes = [];
   let from = 0;
   let index = 0;
-  for (const { at, from: match } of orderedMatches(before, after)) {
-    const entry = after[at];
+  for (const { at, from: match } of orderedMatches(before, after, pairLimit)) {
     spliceTree(changes, { index, deleteCount: match - from, nodes: after.slice(index, at) });
-    if (JSON.stringify(before[match]) !== JSON.stringify(entry)) {
-      spliceTree(changes, { index: at, deleteCount: 1, nodes: [entry] });
-    }
     from = match + 1;
     index = at + 1;
   }

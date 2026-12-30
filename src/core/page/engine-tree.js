@@ -1,3 +1,8 @@
+// Chrome's rows for runs of text. InlineTextBox and LineBreak have no readable DOM text, so their names are removed.
+const textRoles = new Set(['StaticText', 'InlineTextBox', 'LineBreak']);
+// The DOM reader also lifts the children of these wrappers when they have no name.
+const wrapperRoles = new Set(['generic', 'none', 'presentation', 'region', 'rowgroup']);
+
 function queryRoot(entries, index) {
   if (index === undefined) return 0;
   const start = entries.findIndex((entry) => entry.index === index);
@@ -24,12 +29,33 @@ export function projectEngineTree(entries, facts, { index, filter, depth = Infin
   return output;
 }
 
+// A row with only a role says nothing, and text that equals its parent's name is already in the reply.
+// A reference, state, value, link, level or masked mark always keeps a row.
+function redundant({ actionable, node }, parentName) {
+  const { role, name, ...details } = node;
+  if (actionable || Object.keys(details).length) return false;
+  if (textRoles.has(role)) return !name || name === parentName;
+  return !name && wrapperRoles.has(role);
+}
+
 function projectNode({ index, ignored, node }, facts, { parent, filter, depth }) {
-  const shown = !ignored && (filter !== 'interactive' || facts.actionable === true);
+  const listed = !ignored && (filter !== 'interactive' || facts.actionable === true);
+  const item = listed ? publicEntry(node, facts) : undefined;
+  // A left-out row adds no depth, so its children take its place under the parent.
+  const shown = item !== undefined && !redundant(item, parent.name);
   const hidden = parent.hidden || parent.depth >= depth;
-  const scope = { depth: parent.depth + Number(shown), hidden: hidden || facts.manual };
+  const scope = {
+    depth: parent.depth + Number(shown),
+    hidden: hidden || facts.manual,
+    name: shown ? contentName(item.node) : parent.name,
+  };
   if (hidden || !shown) return { scope };
-  return { scope, entry: { index, depth: parent.depth, ...publicEntry(node, facts) } };
+  return { scope, entry: { index, depth: parent.depth, ...item } };
+}
+
+// The root is named by the document title, which is not page content. Text that matches it stays.
+function contentName({ role, name }) {
+  return role === 'RootWebArea' ? undefined : name;
 }
 
 function publicEntry({ role, state, level }, { name, value, href, manual, actionable }) {
