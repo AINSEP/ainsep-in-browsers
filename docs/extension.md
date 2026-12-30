@@ -243,7 +243,7 @@ Each `browser_read_page` reply has a `readId` for the tree page in that reply. R
 
 The refresh returns `changes` in place of `tree`, along with current metadata and a new `readId`. To apply the changes, flatten the earlier tree in depth-first preorder. Record each node as `{ depth, node }`, with depth zero for top-level nodes and with `children` removed from `node`. Apply each change in the order received by deleting `deleteCount` entries at the zero-based `index` and inserting `nodes` there. Restore the tree from the resulting depths. An empty `changes` array means the nodes stayed the same. Use the new `readId` to refresh again, or pass the new `nextCursor` as `cursor` to read further into the current tree.
 
-`PAGE_READ_EXPIRED` with `retryable: true` means the old read is unavailable. Navigation, document replacement, a removed subtree, and eviction from the recent-read cache can expire it. Make a fresh call without `since` or `cursor` to get a new starting tree. Box coordinates in a refresh use the `coordinateSpace` in that reply.
+`PAGE_READ_EXPIRED` with `retryable: true` means the old read is unavailable. Navigation, document replacement, a removed subtree, a new `browser_snapshot`, a handoff to the user, and eviction from the recent-read cache can expire it. Make a fresh call without `since` or `cursor` to get a new starting tree. Box coordinates in a refresh use the `coordinateSpace` in that reply.
 
 ## Build scope
 
