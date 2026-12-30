@@ -36,7 +36,6 @@ const packageMetadata = { type: 'module' };
 
 const expectedArchiveFiles = {
   'README.md': 'Release fixture',
-  'docs/parity.md': 'Parity fixture',
   'agent-plugin/README.md': 'Plugin fixture',
   'agent-plugin/.agents/plugins/marketplace.json': '{}',
   'agent-plugin/ainsep-browser/.claude-plugin/plugin.json': JSON.stringify({ version }),

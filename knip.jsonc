@@ -9,7 +9,7 @@
     "src/chrome/visual/visual-pointer.js",
     "src/companion/ainsep.mjs",
     "apps/chrome-native-host/ainsep.mjs",
-    "scripts/{build,capture-baseline,lint-firefox,release,test-browser}.mjs",
+    "scripts/{build,lint-firefox,release,test-browser}.mjs",
     "scripts/coverage/{coverage,baseline-guard,register,loader}.mjs",
     "eslint.config.mjs",
     "test/**/*.test.mjs",
