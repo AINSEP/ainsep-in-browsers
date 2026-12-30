@@ -35,7 +35,32 @@ test('rows that look alike stay unchanged when a new one appears before them', (
   assert.deepEqual(diffTree([...added, ...before], before), [{ index: 0, deleteCount: 2, nodes: [] }]);
 });
 
-test('no splice deletes a row and inserts the same row again', () => {
+// The plain table method, as an independent check that the diff keeps as many rows as possible.
+function longestCommonLength(before, after) {
+  let previous = Array(after.length + 1).fill(0);
+  for (const row of before) {
+    const current = [0];
+    for (const [at, other] of after.entries()) {
+      current.push(row.node.name === other.node.name ? previous[at] + 1 : Math.max(previous[at + 1], current[at]));
+    }
+    previous = current;
+  }
+  return previous.at(-1);
+}
+
+// Applies the splices and checks that none of them deletes a row and inserts the same row again.
+function replay(before, changes) {
+  const current = [...before];
+  let deleted = 0;
+  for (const { index, deleteCount, nodes } of changes) {
+    const removed = new Set(current.splice(index, deleteCount, ...nodes).map((row) => row.node.name));
+    assert.ok(!nodes.some((row) => removed.has(row.node.name)));
+    deleted += deleteCount;
+  }
+  return { current, deleted };
+}
+
+test('every diff keeps a longest run of rows and never reinserts a deleted row', () => {
   // Every list of up to five rows drawn from three, so repeated rows meet in every order.
   const lists = [[]];
   for (let at = 0; lists[at].length < 5; at++) {
@@ -43,14 +68,40 @@ test('no splice deletes a row and inserts the same row again', () => {
   }
   for (const before of lists) {
     for (const after of lists) {
-      const current = [...before];
-      for (const { index, deleteCount, nodes } of diffTree(before, after)) {
-        const removed = current.splice(index, deleteCount, ...nodes).map((row) => row.node.name);
-        assert.ok(!nodes.some((row) => removed.includes(row.node.name)));
+      const unchanged = longestCommonLength(before, after);
+      // A pair limit of 0 takes the edit search, which the default keeps for long lists of look-alike rows.
+      for (const options of [{}, { pairLimit: 0 }]) {
+        const { current, deleted } = replay(before, diffTree(before, after, options));
+        assert.deepEqual(current, after);
+        assert.equal(deleted, before.length - unchanged);
       }
-      assert.deepEqual(current, after);
     }
   }
+});
+
+test('a reordered list of distinct rows keeps one of them and moves the others', () => {
+  const before = Array.from({ length: 20_000 }, (_, at) => node(`Item ${at}`));
+  const after = before.toReversed();
+  const { current, deleted } = replay(before, diffTree(before, after));
+  assert.deepEqual(current, after);
+  assert.equal(deleted, before.length - 1);
+});
+
+test('a very long list of look-alike rows reports only its changes', () => {
+  const same = (length) => Array.from({ length }, () => node('Same'));
+  const before = same(20_000);
+  const after = [node('First'), ...same(10_000), node('Middle'), ...same(9999), node('Last')];
+  const changes = diffTree(before, after);
+  const { current, deleted } = replay(before, changes);
+  assert.deepEqual(current, after);
+  // One look-alike row gave its place to the middle row.
+  assert.equal(deleted, 1);
+  assert.deepEqual(
+    changes.flatMap(({ nodes }) => nodes),
+    [node('First'), node('Middle'), node('Last')],
+  );
+  assert.deepEqual(diffTree(after, after), []);
+  assert.deepEqual(diffTree(same(20_000), same(20_002)), [{ index: 20_000, deleteCount: 0, nodes: same(2) }]);
 });
 
 test('incremental reads replace changed fields and return a chainable read ID', async (t) => {
