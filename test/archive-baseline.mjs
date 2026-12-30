@@ -100,6 +100,8 @@ const sharedAdditions = [
   'core/controller/network-tools.js',
   'core/controller/dialog-watches.js',
   'core/controller/dispatch.js',
+  // Added for incremental page tree reads.
+  'core/controller/tree-diff.js',
   'core/controller/handoff.js',
   'core/controller/input-tools.js',
   'core/controller/pointer-session.js',

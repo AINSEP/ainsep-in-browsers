@@ -306,6 +306,9 @@ export const toolChecks = {
     if (input.cursor && Object.keys(input).some((key) => key !== 'tabId' && key !== 'cursor')) {
       throw new Error('Continue a page read with only its cursor.');
     }
+    if (input.since && Object.keys(input).some((key) => key !== 'tabId' && key !== 'since')) {
+      throw new Error('Refresh a page read with only its read ID.');
+    }
   },
   browser_wait(input) {
     if (input.until === 'download_started') return validateDownloadStart(input);

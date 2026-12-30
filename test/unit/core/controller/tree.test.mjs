@@ -39,6 +39,7 @@ test('a page tree read registers references and continues with a cursor in the s
     url: root.url,
     title: 'root',
     tree: [{ role: 'text', name: 'root' }],
+    readId: firstId,
     nodeCount: 1,
     nextCursor: `${firstId}:2`,
     frameId: 0,
@@ -267,6 +268,31 @@ test('engine reads select the optional port and keep the source on both kinds of
   assert.equal(capture.mock.calls[1].arguments[0].documentId, child.documentId);
   assert.equal(capture.mock.calls[1].arguments[0].frameId, child.frameId);
   assert.equal((await call('browser_read_page', { source: 'dom' })).source, undefined);
+});
+
+test('a refresh of an engine read captures the engine tree again and reports its changes', async (t) => {
+  const { browser, call } = await controllerFixture(t);
+  const operations = treeReads(browser, [
+    { refs: [1] },
+    { tree: [{ role: 'button', name: 'Added' }] },
+    { expired: true },
+  ]);
+  const capture = t.mock.fn((scope, operation) => browser.runInPage(scope.tabId, scope.documentId, operation));
+  browser.readAccessibilityTree = capture;
+  const first = await call('browser_read_page', { source: 'engine', frameId: 0 });
+  const second = await call('browser_read_page', { since: first.readId });
+  assert.equal(capture.mock.calls.length, 2, 'a refresh must not diff a DOM read against an engine baseline');
+  assert.equal(operations[1].incremental, true);
+  assert.equal(second.source, 'engine');
+  assert.match(second.refSupport, /Only nodes with a ref/);
+  assert.equal(second.tree, undefined);
+  assert.deepEqual(second.changes, [
+    { index: 0, deleteCount: 1, nodes: [{ depth: 0, node: { role: 'button', name: 'Added' } }] },
+  ]);
+  await assert.rejects(call('browser_read_page', { since: second.readId }), (error) => {
+    assert.equal(error.failure.code, 'PAGE_READ_EXPIRED');
+    return true;
+  });
 });
 
 test('a missing engine port returns an unsupported capability without reading a DOM tree', async (t) => {

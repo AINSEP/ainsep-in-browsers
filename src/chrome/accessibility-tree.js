@@ -99,7 +99,9 @@ export async function readAccessibilityTree(api, scope, { runInPage, operation }
   const { snapshotId, ref, filter, depth } = operation;
   const key = `__ainsepAx_${snapshotId}`;
   const run = (kind, args = {}) => runInPage(tabId, documentId, { kind, key, origin, ...args });
-  const { index } = await run('engine-tree-open', { ref });
+  const { index, expired } = await run('engine-tree-open', { ref, incremental: operation.incremental });
+  // A refresh of a removed subtree reports an expired baseline, as the DOM source does.
+  if (expired) return { expired };
   try {
     const captured = await captureAccessibility(api, { ...scope, key });
     if (!captured) throw unavailable();
