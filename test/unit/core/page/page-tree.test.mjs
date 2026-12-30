@@ -786,6 +786,16 @@ test('engine DOM anchors bind refs and independently verify names and values', (
   assert.equal(document[key], undefined);
 });
 
+test('the engine tree reads nothing from an element inside a sensitive field', (t) => {
+  const { document } = treePage(t, '<div contenteditable aria-label="API key"><span>fake-test-key</span></div>');
+  const key = '__ainsepAx_test';
+  const run = (kind, options) => operateOnDocument({ origin, kind, key, ...options });
+  run('engine-tree-open');
+  const index = document[key].indexOf(document.querySelector('span'));
+  const { facts } = run('engine-tree-facts', { entries: [{ index, name: 'fake-test-key' }] });
+  assert.deepEqual(facts, [{ manual: true }]);
+});
+
 test('the space inside a split value does not mask the engine tree’s empty names', (t) => {
   const groups = ['4111', '1111', '1111', '1111'].map((group) => `<span style="display:inline">${group}</span>`);
   const { document } = treePage(t, `<div></div><p>${groups.join(' ')}</p>`);
