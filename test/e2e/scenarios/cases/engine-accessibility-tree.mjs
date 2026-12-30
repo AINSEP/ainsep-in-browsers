@@ -85,7 +85,7 @@ async function checkFrameReads(mcp, tabId, cursor) {
 async function checkRefresh(mcp, { tabId, page }) {
   const args = { tabId, source: 'engine', frameId: 0, filter: 'interactive' };
   const first = await mcp.call('browser_read_page', args);
-  await page.evaluate(`document.querySelector('main input:not([type])').value = 'Changed contact'`);
+  await page.evaluate(`document.querySelector('main input[value="Public contact"]').value = 'Changed contact'`);
   const delta = await mcp.call('browser_read_page', { tabId, since: first.readId });
   assert.equal(delta.source, 'engine');
   assert.equal(delta.tree, undefined);
