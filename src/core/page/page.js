@@ -4542,7 +4542,7 @@ export function operateOnDocument(operation) {
     const nodes = [document, ...readableNodes(document.documentElement)];
     const root = operation.ref && globalThis.__ainsepDocumentNodes?.get(operation.ref)?.el;
     const index = root ? nodes.indexOf(root) : -1;
-    if (operation.ref && index < 0) return { error: 'This reference is no longer available. Take a fresh snapshot.' };
+    if (operation.ref && index < 0) return missingTreeRoot();
     // Chrome's debugger joins by exact DOM identity through this extension-world property.
     document[operation.key] = nodes;
     return root ? { index } : {};

@@ -724,6 +724,7 @@ test('engine DOM anchors bind refs and independently verify names and values', (
   const ref = read().tree.find(({ name }) => name === 'Act').ref;
   assert.deepEqual(run('engine-tree-open'), {});
   assert.match(run('engine-tree-open', { ref: `${readId}:999` }).error, /no longer available/);
+  assert.deepEqual(run('engine-tree-open', { ref: `${readId}:999`, incremental: true }), { expired: true });
   const { index } = run('engine-tree-open', { ref });
   assert.equal(document[key][index], get('action'));
   const at = (node) => document[key].indexOf(node);

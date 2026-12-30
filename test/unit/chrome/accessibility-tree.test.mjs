@@ -39,7 +39,7 @@ function nodes(rootId, buttonId) {
   ];
 }
 
-function fixture({ wanted = 'top', subtree, failure } = {}) {
+function fixture({ wanted = 'top', subtree, expired, failure } = {}) {
   const calls = [];
   const operations = [];
   const listeners = new Set();
@@ -110,6 +110,7 @@ function fixture({ wanted = 'top', subtree, failure } = {}) {
         operations.push({ documentId, ...input });
         let result = {};
         if (input.kind === 'engine-tree-open' && subtree !== undefined) result = { index: subtree };
+        if (input.kind === 'engine-tree-open' && expired) result = { expired };
         if (input.kind === 'engine-tree-facts') {
           result = { facts: input.entries.map(({ index, name, value }) => ({ actionable: index === 1, name, value })) };
         }
@@ -161,6 +162,14 @@ test('Chrome matches backend nodes to isolated-world anchors and projects engine
   assert.ok(entries.some(({ index, node }) => index === undefined && node.role === 'separator'));
   assert.ok(calls.some(([name]) => name === 'Runtime.releaseObjectGroup'));
   assert.equal(calls.at(-1)[0], 'detach');
+});
+
+test('Chrome reports an expired refresh of a removed subtree without attaching the debugger', async () => {
+  const { capture, calls, operations } = fixture({ expired: true });
+  assert.deepEqual(await capture(0, { ref: `${snapshotId}:1`, incremental: true, offset: 0 }), { expired: true });
+  assert.equal(operations.length, 1);
+  assert.equal(operations[0].incremental, true);
+  assert.deepEqual(calls, []);
 });
 
 test('Chrome chooses the exact embedded document and handles a subtree by its backend identity', async () => {
