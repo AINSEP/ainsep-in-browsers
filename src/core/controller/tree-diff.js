@@ -32,30 +32,27 @@ export function flattenTree(tree, depth = 0, entries = []) {
   return entries;
 }
 
-function treeIdentity({ node }) {
-  // References keep changed control names aligned. Other nodes align in order by role and name.
-  return node.ref ?? JSON.stringify([node.role, node.name, node.continued]);
-}
-
-function nodePositions(entries) {
+// Each row's before positions, last first, so that one after row cannot match twice in an increasing sequence.
+function rowPositions(rows) {
   const positions = new Map();
-  for (let index = entries.length - 1; index >= 0; index--) {
-    const key = treeIdentity(entries[index]);
-    const matches = positions.get(key) ?? [];
+  for (let index = rows.length - 1; index >= 0; index--) {
+    const matches = positions.get(rows[index]) ?? [];
     matches.push(index);
-    positions.set(key, matches);
+    positions.set(rows[index], matches);
   }
   return positions;
 }
 
+// The longest run of unchanged rows that is in order in both reads. Every equal pair is a candidate: many rows look
+// alike, and pairing them by occurrence would make one new row shift all later pairs and report them as changes.
 function orderedMatches(before, after) {
-  const positions = nodePositions(before);
+  const positions = rowPositions(before.map((entry) => JSON.stringify(entry)));
   const tails = [];
   for (const [at, entry] of after.entries()) {
-    const from = positions.get(treeIdentity(entry))?.pop();
-    if (from === undefined) continue;
-    const rank = matchRank(tails, from);
-    tails[rank] = { at, from, previous: tails[rank - 1] };
+    for (const from of positions.get(JSON.stringify(entry)) ?? []) {
+      const rank = matchRank(tails, from);
+      tails[rank] = { at, from, previous: tails[rank - 1] };
+    }
   }
   const ordered = [];
   for (let match = tails.at(-1); match; match = match.previous) ordered.push(match);
@@ -75,14 +72,7 @@ function matchRank(tails, from) {
 }
 
 function spliceTree(changes, { index, deleteCount, nodes }) {
-  if (!deleteCount && !nodes.length) return;
-  const last = changes.at(-1);
-  if (last && last.index + last.nodes.length === index) {
-    last.deleteCount += deleteCount;
-    last.nodes.push(...nodes);
-  } else {
-    changes.push({ index, deleteCount, nodes });
-  }
+  if (deleteCount || nodes.length) changes.push({ index, deleteCount, nodes });
 }
 
 export function diffTree(before, after) {
@@ -90,11 +80,7 @@ export function diffTree(before, after) {
   let from = 0;
   let index = 0;
   for (const { at, from: match } of orderedMatches(before, after)) {
-    const entry = after[at];
     spliceTree(changes, { index, deleteCount: match - from, nodes: after.slice(index, at) });
-    if (JSON.stringify(before[match]) !== JSON.stringify(entry)) {
-      spliceTree(changes, { index: at, deleteCount: 1, nodes: [entry] });
-    }
     from = match + 1;
     index = at + 1;
   }

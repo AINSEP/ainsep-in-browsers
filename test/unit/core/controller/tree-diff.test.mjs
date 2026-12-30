@@ -27,6 +27,32 @@ test('tree splices retain unchanged nodes during a move and apply in order', () 
   assert.deepEqual(applyChanges(before, changes), after);
 });
 
+test('rows that look alike stay unchanged when a new one appears before them', () => {
+  const words = (name) => [node(name), { depth: 1, node: { role: 'InlineTextBox' } }];
+  const before = ['First', 'Second', 'Third', 'Fourth', 'Fifth'].flatMap(words);
+  const added = words('New');
+  assert.deepEqual(diffTree(before, [...added, ...before]), [{ index: 0, deleteCount: 0, nodes: added }]);
+  assert.deepEqual(diffTree([...added, ...before], before), [{ index: 0, deleteCount: 2, nodes: [] }]);
+});
+
+test('no splice deletes a row and inserts the same row again', () => {
+  // Every list of up to five rows drawn from three, so repeated rows meet in every order.
+  const lists = [[]];
+  for (let at = 0; lists[at].length < 5; at++) {
+    for (const name of ['a', 'b', 'c']) lists.push([...lists[at], node(name)]);
+  }
+  for (const before of lists) {
+    for (const after of lists) {
+      const current = [...before];
+      for (const { index, deleteCount, nodes } of diffTree(before, after)) {
+        const removed = current.splice(index, deleteCount, ...nodes).map((row) => row.node.name);
+        assert.ok(!nodes.some((row) => removed.includes(row.node.name)));
+      }
+      assert.deepEqual(current, after);
+    }
+  }
+});
+
 test('incremental reads replace changed fields and return a chainable read ID', async (t) => {
   const { browser, call } = await controllerFixture(t);
   const before = [{ role: 'main', children: [text('Stable'), control, text('Removed')] }];

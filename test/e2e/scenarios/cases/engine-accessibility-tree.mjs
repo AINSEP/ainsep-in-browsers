@@ -5,6 +5,20 @@ function flatten(tree) {
   return tree.flatMap((node) => [node, ...flatten(node.children ?? [])]);
 }
 
+// The depth-first rows that a refresh splices.
+function rows(tree, depth = 0) {
+  return tree.flatMap(({ children = [], ...node }) => [{ depth, node }, ...rows(children, depth + 1)]);
+}
+
+function assertNoEmptyRows(tree) {
+  for (const { role, name, children = [] } of flatten(tree)) {
+    assert.ok(role !== 'InlineTextBox' && role !== 'LineBreak', role);
+    assert.ok(role !== 'StaticText' || name, 'A text row without text was returned.');
+    if (role === 'RootWebArea' || !name) continue;
+    assert.ok(!children.some((child) => child.role === 'StaticText' && child.name === name), `Repeated text: ${name}`);
+  }
+}
+
 async function installFixture(session) {
   const { tabId, page } = await session.openFixture();
   const url = session.fixture.url('/parity');
@@ -16,7 +30,8 @@ async function installFixture(session) {
       + '<label>Password <input type="password" value="fictional-password-value"></label>'
       + '<label>Card number <input autocomplete="cc-number" value="4111111111111111"></label>'
       + '<label>Contact <input value="Public contact"></label>'
-      + '<div contenteditable aria-label="API key">fictional-sensitive-editor</div>';
+      + '<div contenteditable aria-label="API key">fictional-sensitive-editor</div>'
+      + '<div><p>Plain <b>engine</b> paragraph</p></div>';
     document.body.prepend(main);
     main.querySelector('button').onclick = event => { event.target.textContent = 'Engine action completed'; };
   })()`);
@@ -93,6 +108,27 @@ async function checkRefresh(mcp, { tabId, page }) {
   assert.doesNotMatch(JSON.stringify(delta), /fictional-password-value|4111111111111111|fictional-sensitive-editor/);
 }
 
+async function checkQuietRows(mcp, { tabId, page }) {
+  const args = { tabId, source: 'engine', frameId: 0 };
+  const first = await mcp.call('browser_read_page', args);
+  assertNoEmptyRows(first.tree);
+  const names = flatten(first.tree).map(({ name }) => name);
+  for (const text of ['Plain', 'engine', 'paragraph']) assert.ok(names.includes(text), text);
+  // Text before the other text rows must not make any of them look changed.
+  await page.evaluate(
+    `document.querySelector('main').insertAdjacentHTML('afterbegin', '<button>Added first</button>')`,
+  );
+  const delta = await mcp.call('browser_read_page', { tabId, since: first.readId });
+  assert.match(JSON.stringify(delta.changes), /Added first/);
+  const current = rows(first.tree);
+  for (const { index, deleteCount, nodes } of delta.changes) {
+    const removed = current.splice(index, deleteCount, ...nodes).map((row) => JSON.stringify(row));
+    const repeated = nodes.filter((row) => removed.includes(JSON.stringify(row)));
+    assert.deepEqual(repeated, [], 'An unchanged row was reported as changed.');
+  }
+  assert.deepEqual(current, rows((await mcp.call('browser_read_page', args)).tree));
+}
+
 async function run(session) {
   const { mcp, browser } = session;
   const tab = await installFixture(session);
@@ -110,6 +146,7 @@ async function run(session) {
   const { cursor, ref } = await checkMainRead(mcp, tabId);
   await checkFrameReads(mcp, tabId, cursor);
   await checkRefresh(mcp, tab);
+  await checkQuietRows(mcp, tab);
   await mcp.call('browser_navigate', { tabId, url: session.fixture.url('/next') });
   const error = await mcp.callRaw('browser_element', { tabId, ref });
   assert.equal(error.isError, true);
