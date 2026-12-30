@@ -55,7 +55,7 @@
  * @property {(tabId: number) => Promise<void>} ungroupTab
  * @property {(tabId: number, state: 'off' | 'hidden' | 'idle' | 'active') => Promise<void>} setAgentGlow
  * @property {(tabId: number, documentId: string, operation: object) => Promise<object>} runInPage Run a page operation,
- *   such as a snapshot or an accessibility tree read, in one exact document.
+ *   such as a snapshot or an accessibility tree read, in one exact document. A tree refresh can start at the earlier page offset.
  * @property {(scope: object, operation: object) => Promise<object>} [readAccessibilityTree] Read the engine accessibility tree in one exact document.
  * @property {(tabId: number, targets: object[], operation: object) => Promise<object[]>} runInFrames Observe permitted documents.
  * @property {(tabId: number, documentId: string, operation: object) => Promise<object>} fillField Fill a control in one exact document.

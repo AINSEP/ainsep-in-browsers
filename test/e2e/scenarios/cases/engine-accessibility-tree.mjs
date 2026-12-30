@@ -20,7 +20,7 @@ async function installFixture(session) {
     document.body.prepend(main);
     main.querySelector('button').onclick = event => { event.target.textContent = 'Engine action completed'; };
   })()`);
-  return tabId;
+  return { tabId, page };
 }
 
 async function checkMainRead(mcp, tabId) {
@@ -82,9 +82,21 @@ async function checkFrameReads(mcp, tabId, cursor) {
   assert.ok(continued.frameId > 0);
 }
 
+async function checkRefresh(mcp, { tabId, page }) {
+  const args = { tabId, source: 'engine', frameId: 0, filter: 'interactive' };
+  const first = await mcp.call('browser_read_page', args);
+  await page.evaluate(`document.querySelector('main input:not([type])').value = 'Changed contact'`);
+  const delta = await mcp.call('browser_read_page', { tabId, since: first.readId });
+  assert.equal(delta.source, 'engine');
+  assert.equal(delta.tree, undefined);
+  assert.match(JSON.stringify(delta.changes), /Changed contact/);
+  assert.doesNotMatch(JSON.stringify(delta), /fictional-password-value|4111111111111111|fictional-sensitive-editor/);
+}
+
 async function run(session) {
   const { mcp, browser } = session;
-  const tabId = await installFixture(session);
+  const tab = await installFixture(session);
+  const { tabId } = tab;
   if (browser === 'firefox') {
     const error = await mcp.callRaw('browser_read_page', { tabId, source: 'engine' });
     assert.equal(error.isError, true);
@@ -97,6 +109,7 @@ async function run(session) {
   }
   const { cursor, ref } = await checkMainRead(mcp, tabId);
   await checkFrameReads(mcp, tabId, cursor);
+  await checkRefresh(mcp, tab);
   await mcp.call('browser_navigate', { tabId, url: session.fixture.url('/next') });
   const error = await mcp.callRaw('browser_element', { tabId, ref });
   assert.equal(error.isError, true);

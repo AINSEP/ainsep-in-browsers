@@ -1,5 +1,6 @@
 export const toolFailures = Object.freeze({
   staleRef: Object.freeze({ code: 'STALE_REF', retryable: true }),
+  pageReadExpired: Object.freeze({ code: 'PAGE_READ_EXPIRED', retryable: true }),
   navigation: Object.freeze({ code: 'NAVIGATION_CHANGED', retryable: false }),
   noAccess: Object.freeze({ code: 'NO_ACCESS', retryable: false }),
   timeout: Object.freeze({ code: 'TIMEOUT', retryable: false }),
