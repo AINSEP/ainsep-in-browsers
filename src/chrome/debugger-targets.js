@@ -172,7 +172,7 @@ function attachChildren({ targets, watches, remove }, send) {
       }
       child.verified = true;
       watches.attached(child);
-      void configureChild(child, watches.types(), watches.markPartial);
+      await configureChild(child, watches.types(), watches.markPartial);
     } catch (error) {
       if (unsupportedAutoAttach(error)) watches.markPartial();
       if (targets.get(sessionId) === child) remove(sessionId);
@@ -183,8 +183,19 @@ function attachChildren({ targets, watches, remove }, send) {
 export function createDebuggerTargets(send) {
   const root = createTarget(send);
   const targets = new Map([[undefined, root]]);
+  const attaching = new Set();
   const watches = targetWatches({ root, targets, serialize: root.serialize });
   const attach = attachChildren({ targets, watches, remove }, send);
+  function trackAttachment(target, event) {
+    const pending = attach(target, event);
+    attaching.add(pending);
+    const finished = () => attaching.delete(pending);
+    void pending.then(finished, finished);
+  }
+  // Initial auto-attach events arrive before the command replies. Verification can queue nested attachments.
+  async function settleAttachments() {
+    while (attaching.size) await Promise.allSettled(attaching);
+  }
   function remove(sessionId) {
     const target = targets.get(sessionId);
     targets.delete(sessionId);
@@ -195,7 +206,7 @@ export function createDebuggerTargets(send) {
   function receive(sessionId, method, params = {}) {
     const target = targets.get(sessionId);
     if (!target) return;
-    if (method === 'Target.attachedToTarget') void attach(target, params);
+    if (method === 'Target.attachedToTarget') trackAttachment(target, params);
     if (method === 'Target.detachedFromTarget' && targets.get(params.sessionId)?.parent === target) {
       remove(params.sessionId);
     }
@@ -210,7 +221,7 @@ export function createDebuggerTargets(send) {
     watches.end();
     targets.clear();
   }
-  return { root, watch: watches.watch, receive, end };
+  return { root, watch: watches.watch, settleAttachments, receive, end };
 }
 
 function syncChildren(targets, { types, markPartial }) {

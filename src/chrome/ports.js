@@ -18,6 +18,7 @@ import { createVisualRecording } from './visual/visual-recording.js';
 import { createOffscreenDocument } from './offscreen/document.js';
 import { createRecordingFiles } from './visual/recording-files.js';
 import { createChromeExports } from './exports.js';
+import { readAccessibilityTree } from './accessibility-tree.js';
 
 function createDevtools(api, { frames: getFrames, pageOperation, evaluateElement }) {
   const readWorker = ({ tabId, documentId, origin }) =>
@@ -61,6 +62,19 @@ function chromeTabIcon(api, tab) {
   return icon.href;
 }
 
+function chromeBrowser(api, browser, options) {
+  return {
+    ...browser,
+    pdfCrypto: options.pdfCrypto,
+    tabIcon: (tab) => chromeTabIcon(api, tab),
+    readAccessibilityTree: (scope, operation) =>
+      readAccessibilityTree(api, scope, {
+        runInPage: browser.runInPage,
+        operation,
+      }),
+  };
+}
+
 export function createChromePorts(api, options = {}) {
   const capabilities = capabilityProfile('chrome');
   setStorePages(capabilities.storePages);
@@ -80,7 +94,7 @@ export function createChromePorts(api, options = {}) {
   let files;
   return {
     ...shared,
-    browser: { ...browser, pdfCrypto: options.pdfCrypto, tabIcon: (tab) => chromeTabIcon(api, tab) },
+    browser: chromeBrowser(api, browser, options),
     label: 'AINSEP in Chrome',
     capabilities,
     ui: {

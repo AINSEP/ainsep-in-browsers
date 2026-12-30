@@ -392,6 +392,9 @@ for (const [name, label, buildPorts, toolCount] of [
     assert.equal(ports.capabilities.tools().length, toolCount);
     verifyRequired(ports);
     verifyOptional(ports);
+    assert.equal(typeof ports.browser.readAccessibilityTree === 'function', name === 'chrome');
+    const read = ports.capabilities.tools().find((tool) => tool.name === 'browser_read_page');
+    assert.deepEqual(read.inputSchema.properties.source.enum, ['dom', 'engine']);
   });
 
   test(`${label} passes probe functions and operations to the exact document`, async () => {

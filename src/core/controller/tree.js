@@ -1,4 +1,4 @@
-import { staleRefError } from '../../protocol/errors.js';
+import { BrowserToolError, staleRefError, toolFailures } from '../../protocol/errors.js';
 import { maxMessageBytes } from '../../protocol/tools.js';
 import { encodedSize, fitEncoded } from '../bounded-text.js';
 import { documentScope, frameScope, mapObservationOrigin, observationTargets } from './scopes.js';
@@ -10,7 +10,7 @@ const metadataBudget = maxMessageBytes - treeBudget - 1024;
 // Cursors belong to the references they were read with, and expire when a tab replaces those.
 const treeCursors = new WeakMap();
 
-export async function readPage(context, owner, { input }) {
+export async function readPage(context, owner, { input, signal }) {
   const { browser, tabs, newId } = context;
   const { tabId } = input;
   const main = await documentScope(context, owner, tabId);
@@ -19,13 +19,31 @@ export async function readPage(context, owner, { input }) {
   const { target } = plan;
   const scope = await treeScope(context, owner, { main, target });
   const id = newId();
-  const { refs, nextOffset, ...read } = await browser.runInPage(tabId, target.documentId, treeOperation({ id, plan }));
+  const { refs, nextOffset, ...read } = await readTree(browser, scope, {
+    id,
+    plan,
+    signal: signal ? AbortSignal.any([signal, main.documentSignal]) : main.documentSignal,
+  });
   await scope.check();
   const coordinateSpace = plan.boxes && (await placeBoxes(context, scope, read.tree));
   for (const ref of refs) state.refs.set(ref, { ...target, stable: true });
   const next = nextTreePage(plan, { id, nextOffset });
   if (next) keepCursor(state.refs, next);
-  return treeReply({ tabId, read, target }, { next, frames: plan.frames, coordinateSpace });
+  const reply = treeReply({ tabId, read, target }, { next, frames: plan.frames, coordinateSpace });
+  if (plan.source !== 'engine') return reply;
+  return { ...reply, source: 'engine', refSupport: 'Only nodes with a ref can be used with tools that take a ref.' };
+}
+
+async function readTree(browser, scope, { id, plan, signal }) {
+  const { frameId, documentId, origin } = plan.target;
+  const operation = treeOperation({ id, plan });
+  if (plan.source !== 'engine' || plan.cursor) return browser.runInPage(scope.tabId, documentId, operation);
+  if (!browser.readAccessibilityTree)
+    throw new BrowserToolError(
+      'The browser engine accessibility tree is unavailable in this browser. Use source dom.',
+      toolFailures.unsupportedCapability,
+    );
+  return browser.readAccessibilityTree({ tabId: scope.tabId, documentId, frameId, origin, signal }, operation);
 }
 
 function keepCursor(refs, next) {
@@ -43,7 +61,7 @@ function treeScope(context, owner, { main, target }) {
 }
 
 function nextTreePage(plan, { id, nextOffset }) {
-  const { target, remaining, filter, depth, boxes } = plan;
+  const { target, remaining, filter, depth, boxes, source } = plan;
   if (nextOffset !== undefined) {
     const readId = plan.cursor?.id ?? id;
     return {
@@ -53,12 +71,13 @@ function nextTreePage(plan, { id, nextOffset }) {
       filter,
       depth,
       boxes,
+      source,
       cursor: { id: readId, offset: nextOffset },
     };
   }
   const [next, ...rest] = remaining;
   // A positive offset is required by the cursor format. This token starts a fresh frame read.
-  if (next) return { token: `${id}:1`, target: next, remaining: rest, filter, depth, boxes };
+  if (next) return { token: `${id}:1`, target: next, remaining: rest, filter, depth, boxes, source };
 }
 
 function boxNumber(value) {
@@ -131,13 +150,14 @@ function addFrameMetadata(header, frames) {
 async function readPlan(browser, { input, main, state }) {
   if (input.cursor) return cursorPlan(state, input.cursor);
   const targets = await observationTargets(browser, main);
-  const { ref, frameId, filter = 'all', depth, includeBoxes } = input;
+  const { ref, frameId, filter = 'all', depth, includeBoxes, source } = input;
   const target = locateTreeTarget(targets, { state, ref, frameId });
   const wholePage = ref === undefined && frameId === undefined;
   const remaining = wholePage ? targets.slice(1) : [];
   return {
     target,
     ref,
+    source,
     filter,
     depth,
     boxes: includeBoxes === true,
